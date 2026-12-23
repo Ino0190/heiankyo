@@ -1,4 +1,4 @@
-import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from './core.js';
+import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col, bytes } from './core.js';
 import { LOD } from './ledger.js';
 import { MAT } from './materials.js';
 import { scene } from './scatter.js';
@@ -21,7 +21,7 @@ for (const w of workers)
 const read = (name) =>
   new Promise(async (ok) => {
     waiting.set(name, ok);
-    const buf = await (await fetch(`data/${name}.bin.gz`)).arrayBuffer();
+    const buf = await bytes(`${name}.bin.gz`);
     workers[turn++ % workers.length].postMessage({ name, buf }, [buf]);
   });
 async function mesh(name) {
