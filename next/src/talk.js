@@ -1,0 +1,141 @@
+import { THREE, hypot, round } from './core.js';
+import { $ } from './core.js';
+import { TALK } from './ledger.js';
+import * as quest from './quest.js';
+import * as cast from './cast.js';
+/* 話す：近づくと名前が出て、押す（E・クリック）と会話の窓。吹き出し（say）もここ。
+   相手は cast.js の near（名前のある人）から選ぶ。人の一覧は別に作らない。
+   置き物の場面の人（cast.js の外で描く人）だけ add() で足す。{ id, name, pos(): Vector3, setpiece?, hidden?() } */
+const extra = [];
+export const add = (p) => extra.push(p);
+const seen = new Map(); // id → near の1人（このコマの位置）
+const fromCast = (n) => {
+  let o = seen.get(n.p.id);
+  if (!o) seen.set(n.p.id, (o = { id: n.p.id, name: n.p.name, v: new THREE.Vector3(), pos: () => o.v, hidden: () => !o.live }));
+  o.v.set(n.now.x, n.y, n.now.z);
+  o.doing = n.now.doing;
+  o.live = true;
+  return o;
+};
+let L = null,
+  near = null,
+  open = null; // { who, d, node }
+export const ready = (lines) => (L = lines);
+export const isOpen = () => !!open;
+
+const ui = document.createElement('div');
+ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><h2></h2><p></p><div class="cs"></div></section><div id="bubbles"></div>`;
+document.body.append(ui);
+const btn = $('talkBtn'),
+  box = $('talkBox'),
+  bubbles = $('bubbles');
+btn.onclick = () => start(near);
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyE' && near && !open && e.target.tagName !== 'INPUT') start(near);
+  if (e.code === 'Escape' && open) close();
+});
+
+const pick = (t) => (Array.isArray(t) ? t[Math.floor(Math.random() * t.length)] : t) ?? '…';
+function start(p) {
+  if (!p || !L) return;
+  let d = quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece);
+  if (!d) {
+    // 会話の無い人は、今の版と同じく、その人の lines[していること] から1つ話す
+    const ls = L.people.find((q) => q.id === p.id)?.lines?.[p.doing];
+    if (!ls?.length) {
+      quest.note('会話も台詞も無い', p.id + ' ' + (p.doing || ''));
+      bubble(p, '……');
+      return;
+    }
+    d = { id: 'lines:' + p.id, title: p.name, start: 's', nodes: { s: { t: ls, end: true } } };
+  }
+  if (!p.setpiece) Object.assign(cast.hold, { id: p.id, at: null }); // 話している間は立ち止まってこちらを向く
+  open = { p, d };
+  box.hidden = false;
+  btn.hidden = true;
+  box.querySelector('h2').textContent = d.title || p.name;
+  show(d.start || 's');
+}
+function show(id) {
+  const { d, p } = open,
+    n = d.nodes[id];
+  if (!n) {
+    quest.note('無い節', d.id + '.' + id);
+    return close();
+  }
+  box.querySelector('p').textContent = pick(n.t);
+  if (n.set) quest.set(n.set);
+  for (const k of ['give', 'take', 'gate']) if (n[k] != null) quest.note('まだ扱わない', k);
+  const cs = box.querySelector('.cs');
+  cs.replaceChildren();
+  const choice = (label, go) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = () => (go === '$end' ? close() : show(go));
+    cs.append(b);
+  };
+  for (const c of n.c || []) {
+    if (c[2]?.if != null) {
+      const ok = quest.cond(c[2].if, { hour: hourNow(), who: p.id });
+      if (ok !== true) continue;
+    }
+    if (c[1] !== '$end' && !d.nodes[c[1]]) {
+      quest.note('行き先の無い選択肢', d.id + '→' + c[1]);
+      continue;
+    }
+    choice(c[0], c[1]);
+  }
+  if (n.end || !cs.childElementCount) choice('閉じる', '$end');
+  cs.firstElementChild?.focus();
+}
+function close() {
+  open = null;
+  Object.assign(cast.hold, { id: null, at: null }); // 予定の場所へ戻す
+  box.hidden = true;
+}
+
+// 吹き出し：人の頭の上に出す。同時に TALK.bubbles まで、TALK.bubbleSec 秒で消える
+const live = [];
+export function bubble(p, text) {
+  if (live.length >= TALK.bubbles) live.shift().el.remove();
+  const el = document.createElement('div');
+  el.className = 'bubble';
+  el.textContent = text;
+  bubbles.append(el);
+  live.push({ p, el, until: performance.now() + TALK.bubbleSec * 1000 });
+}
+
+let hourNow = () => 12;
+export const clock = (f) => (hourNow = f);
+const V = new THREE.Vector3();
+export function tick(now, eye, cam) {
+  let best = null,
+    bd = TALK.reach;
+  for (const o of seen.values()) o.live = false;
+  const cands = [...cast.near.filter((n) => n.d < TALK.reach * 3).map(fromCast), ...extra];
+  for (const p of cands) {
+    if (p.hidden?.()) continue;
+    const q = p.pos(),
+      d = hypot(q.x - eye.x, q.z - eye.z);
+    if (d < bd) (best = p), (bd = d);
+  }
+  if (best !== near) {
+    near = best;
+    btn.textContent = near ? '話す　' + near.name : '';
+  }
+  btn.hidden = !near || !!open || !L;
+  if (open && open.p.pos().distanceTo(V.set(eye.x, open.p.pos().y, eye.z)) > TALK.reach * 2.5) close(); // 離れたら閉じる
+  for (let i = live.length - 1; i >= 0; i--) {
+    const b = live[i];
+    if (now > b.until || b.p.hidden?.()) {
+      b.el.remove();
+      live.splice(i, 1);
+      continue;
+    }
+    V.copy(b.p.pos()).y += 2.0;
+    V.project(cam);
+    const off = V.z > 1 || Math.abs(V.x) > 1.1 || Math.abs(V.y) > 1.1;
+    b.el.hidden = off;
+    if (!off) b.el.style.transform = `translate(${round((V.x * 0.5 + 0.5) * innerWidth)}px,${round((-V.y * 0.5 + 0.5) * innerHeight)}px) translate(-50%,-100%)`;
+  }
+}
