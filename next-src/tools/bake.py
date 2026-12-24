@@ -30,7 +30,7 @@ def ground(x, z):
     return np.where(u + v <= 1, a + (b - a) * u + (d - a) * v, e + (d - e) * (1 - u) + (b - e) * (1 - v))
 
 # ---- 素材の対応表：今の版の「色・模様・名前」→ 新しい表面の種類と色
-S = dict(無地=0, 瓦=1, 檜皮=2, 板葺=3, 垂木=4, 土壁=5, 板壁=6, 石=7, 水=8, 地=9, 棟=10, 焼き物=11, 茅負=12, 瓦x=13, 瓦z=14, 町家壁=15)
+S = dict(無地=0, 瓦=1, 檜皮=2, 板葺=3, 垂木=4, 土壁=5, 板壁=6, 石=7, 水=8, 地=9, 棟=10, 焼き物=11, 茅負=12, 瓦x=13, 瓦z=14, 町家壁=15, 乱石=16)
 def hexrgb(h): return np.array([(h >> 16) & 255, (h >> 8) & 255, h & 255], float) / 255
 def lin(c): return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
 def srgb(c): c = np.clip(c, 0, 1); return np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055)
@@ -38,11 +38,13 @@ def surface(name, tex, col):
     """→ (表面, 置き換える色 or None)"""
     if tex == 'tile96-v2': return S['瓦'], {0x7cffc2: 0x3f6b58}.get(col, 0x5b636a)
     if tex == 'hiwada96-v1': return S['檜皮'], 0x6a5543
+    if tex == 'heian-stone-rubble': return S['乱石'], 0x8f897b # 堀・大宮川・朱雀大路の側溝の法面。大きさも形も不ぞろいな石（今の版の heianStoneRubbleTextureCanvas）
+    if tex == 'heian-stone-wall': return S['石'], 0xa39c8d # 道の側溝の縁石。名前の「縁」で板と取り違えないように、先に見る
     if 'roof' in name or '板葺屋根' in name: return S['板葺'], None
     if name == 'row body': return S['町家壁'], None # 庶民の長屋：下から土台の石・下見板・土壁（今の版の heianRowWallPatch。模様は src/presentation/materials.js）
     if name == 'official body' or '塀体' in name or '壁体' in name or name == 'fence body' or col in (0xb69a70, 0xe8e1d2): return S['土壁'], {0xffffff: None}.get(col, col)
     if 'board' in name or '板扉' in name or '縁' in name or 'shutter' in name or col in (0xc9a977, 0x7a5c3e): return S['板壁'], None
-    if tex == 'heian-stone-rubble' or col == 0xaaa18d: return S['石'], 0xa39c8d
+    if col == 0xaaa18d: return S['石'], 0xa39c8d
     if col == 0x4b9fbe or 'water' in name or '水面' in name: return S['水'], 0x35585c
     if 'ground' in name: return S['地'], None
     return S['無地'], None
