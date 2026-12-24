@@ -24,6 +24,8 @@ import * as talk from './talk.js';
 import * as setpiece from './setpiece.js';
 import * as voices from './voices.js';
 import * as laundry from './laundry.js';
+import * as town from './town.js';
+import * as questlist from './questlist.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
 const T0 = performance.now(),
   { eye, view } = controls,
@@ -78,6 +80,7 @@ export function frame(now, still) {
   cast.tick(cam.position, light.sky.hour, (c) => c === 'east'); // 日付ができるまでは、いつも東市の日
   if (story) {
     setpiece.tick(now, dt, eye);
+    town.tick(eye, light.sky.hour);
     voices.tick(now, eye, cam); // talk.tick より先（出した吹き出しを同じコマで置く）
     talk.tick(now, eye, cam);
   }
@@ -139,6 +142,9 @@ window.heian = {
   setpieces: setpiece.info,
   voices,
   laundry,
+  town,
+  talk,
+  questlist,
   boot: () => boot,
   pixels: R.domElement,
 }; // 検査（tools/shot.mjs）用
@@ -154,6 +160,12 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       setpiece.load(L);
       voices.clock(() => light.sky.hour);
       voices.load(L, places, life.crowd);
+      quest.setNames(L.quests);
+      town.load(L, () => light.sky.hour);
+      talk.source(town.folk); // 物語の人を先に、通行人を後に
+      talk.source(voices.passers);
+      talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
+      questlist.load(L, places, () => light.sky.hour, eye);
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));

@@ -8,6 +8,11 @@ import * as cast from './cast.js';
    置き物の場面の人（cast.js の外で描く人）だけ add() で足す。{ id, name, pos(): Vector3, setpiece?, hidden?() } */
 const extra = [];
 export const add = (p) => extra.push(p);
+// ほかの相手（物語の人・通行人）を出す関数。{ key, hid?, id?, who, tags, name, pos(), hidden(), stop?(on) } の配列を返す
+const sources = [];
+export const source = (f) => sources.push(f);
+let other = {}; // { roles(役)→役の一覧, remark(相手)→ひとこと }
+export const helpers = (o) => (other = o);
 const seen = new Map(); // id → near の1人（このコマの位置）
 const fromCast = (n) => {
   let o = seen.get(n.p.id);
@@ -38,7 +43,14 @@ addEventListener('keydown', (e) => {
 const pick = (t) => (Array.isArray(t) ? t[Math.floor(Math.random() * t.length)] : t) ?? '…';
 function start(p) {
   if (!p || !L) return;
-  let d = quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece);
+  let d = p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
+  if (!d && !p.setpiece && (p.hid || !p.id)) {
+    d = quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key }, hourNow());
+    if (!d) {
+      const t = other.remark(p);
+      d = { id: 'say:' + p.key, title: p.name, start: 's', nodes: { s: { t: t || 'またな', end: true } } };
+    }
+  }
   if (!d) {
     // 会話の無い人は、今の版と同じく、その人の lines[していること] から1つ話す
     const ls = L.people.find((q) => q.id === p.id)?.lines?.[p.doing];
@@ -49,7 +61,8 @@ function start(p) {
     }
     d = { id: 'lines:' + p.id, title: p.name, start: 's', nodes: { s: { t: ls, end: true } } };
   }
-  if (!p.setpiece) Object.assign(cast.hold, { id: p.id, at: null }); // 話している間は立ち止まってこちらを向く
+  p.stop?.(true);
+  if (p.id && !p.setpiece) Object.assign(cast.hold, { id: p.id, at: null }); // 話している間は立ち止まってこちらを向く
   open = { p, d };
   box.hidden = false;
   btn.hidden = true;
@@ -65,7 +78,9 @@ function show(id) {
   }
   box.querySelector('p').textContent = pick(n.t);
   if (n.set) quest.set(n.set);
-  for (const k of ['give', 'take', 'gate']) if (n[k] != null) quest.note('まだ扱わない', k);
+  quest.gate(n.gate);
+  quest.give(n.give);
+  quest.give(n.take, -1);
   const cs = box.querySelector('.cs');
   cs.replaceChildren();
   const choice = (label, go) => {
@@ -89,6 +104,7 @@ function show(id) {
   cs.firstElementChild?.focus();
 }
 function close() {
+  open?.p.stop?.(false);
   open = null;
   Object.assign(cast.hold, { id: null, at: null }); // 予定の場所へ戻す
   box.hidden = true;
@@ -119,6 +135,16 @@ export function tick(now, eye, cam) {
       d = hypot(q.x - eye.x, q.z - eye.z);
     if (d < bd) (best = p), (bd = d);
   }
+  if (!best) // 名前のある人がいなければ、物語の人、通行人の順
+    for (const f of sources) {
+      for (const p of f()) {
+        if (p.hidden?.()) continue;
+        const q = p.pos(),
+          d = hypot(q.x - eye.x, q.z - eye.z);
+        if (d < bd) (best = p), (bd = d);
+      }
+      if (best) break;
+    }
   if (best !== near) {
     near = best;
     btn.textContent = near ? '話す　' + near.name : '';
