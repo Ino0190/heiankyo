@@ -102,7 +102,7 @@ export function bubble(p, text) {
   el.className = 'bubble';
   el.textContent = text;
   bubbles.append(el);
-  live.push({ p, el, until: performance.now() + TALK.bubbleSec * 1000 });
+  live.push({ p, el, w: el.offsetWidth / 2 + 6, until: performance.now() + TALK.bubbleSec * 1000 });
 }
 
 let hourNow = () => 12;
@@ -136,6 +136,6 @@ export function tick(now, eye, cam) {
     V.project(cam);
     const off = V.z > 1 || Math.abs(V.x) > 1.1 || Math.abs(V.y) > 1.1;
     b.el.hidden = off;
-    if (!off) b.el.style.transform = `translate(${round((V.x * 0.5 + 0.5) * innerWidth)}px,${round((-V.y * 0.5 + 0.5) * innerHeight)}px) translate(-50%,-100%)`;
+    if (!off) b.el.style.transform = `translate(${round(Math.max(b.w, Math.min(innerWidth - b.w, (V.x * 0.5 + 0.5) * innerWidth)))}px,${round((-V.y * 0.5 + 0.5) * innerHeight)}px) translate(-50%,-100%)`;
   }
 }

@@ -22,6 +22,7 @@ import * as legacy from './legacy.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as setpiece from './setpiece.js';
+import * as voices from './voices.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
 const T0 = performance.now(),
   { eye, view } = controls,
@@ -75,6 +76,7 @@ export function frame(now, still) {
   cast.tick(cam.position, light.sky.hour, (c) => c === 'east'); // 日付ができるまでは、いつも東市の日
   if (story) {
     setpiece.tick(now, dt, eye);
+    voices.tick(now, eye, cam); // talk.tick より先（出した吹き出しを同じコマで置く）
     talk.tick(now, eye, cam);
   }
   pickLevels(cam);
@@ -132,6 +134,7 @@ window.heian = {
   quest: quest.Q,
   unknown: quest.unknown,
   setpieces: setpiece.info,
+  voices,
   boot: () => boot,
   pixels: R.domElement,
 }; // 検査（tools/shot.mjs）用
@@ -145,6 +148,8 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.ready(L);
       talk.clock(() => light.sky.hour);
       setpiece.load(L);
+      voices.clock(() => light.sky.hour);
+      voices.load(L, places, life.crowd);
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));
