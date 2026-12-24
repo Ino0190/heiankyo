@@ -1,11 +1,11 @@
 // 手元で開く: node tools/serve.mjs → http://localhost:8080
-// /legacy/〜 は今の版の台詞・人物・頼みごとのファイル（読むだけ。写さない）。場所は環境変数 HEIAN_LEGACY、無ければ ../平安京/terrain
+// /legacy/〜 は今の版の台詞・人物・頼みごとのファイル（読むだけ。写さない）。場所は環境変数 HEIAN_LEGACY、無ければ ../平安京/terrain か ../heiankyo/terrain（このリポジトリ）
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'),
-  legacy = path.resolve(process.env.HEIAN_LEGACY || path.join(root, '..', '平安京', 'terrain')),
+  legacy = path.resolve(process.env.HEIAN_LEGACY || ['平安京', 'heiankyo'].map((d) => path.join(root, '..', d, 'terrain')).find((d) => fs.existsSync(d)) || '.'),
   T = { '.html': 'text/html;charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 export const server = http.createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]),

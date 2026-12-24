@@ -19,6 +19,7 @@ export const U = {
   uRain: 0, // いま降っている強さ（0〜1。light.js）
   uSnowG: 0, // 地面に積もった雪（0〜1。light.js）
   uWet: 0, // 地面の濡れ具合（0〜1。降ると30分、止むと1時間半かけて変わる。light.js）
+  uStop: new THREE.Vector4(1e9, 1e9, 0, -99), // 話していて引き止めている人（x・z＝形を置いた場所、z＝止めている秒、w＝向く方角）。people/body.js が書く
   uEye: new THREE.Vector3(), // 見ている目の位置（影の地図を描くときの cameraPosition は光の位置になるので、別に持つ）
   uWillowNear: 45, // 柳はここまで（TREES.willow）
   uTreeNear: 70, // ここより近い桜・松・雑木は今の版の形（treeshapes.js）、遠いものは丸い塊（ledger.js の TREES.near と同じ値を main.js が入れる）

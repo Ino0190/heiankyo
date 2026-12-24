@@ -4,11 +4,14 @@
 
    知らせの一覧（足したらここにも書く）
    hour        { h }           時刻が変わった（environment/light.js）
-   talk.start  { id, setpiece } 話し始めた（story/talk.js）
+   talk.start  { id, setpiece, body, pos } 話し始めた（story/talk.js）。body＝名前のある人のほか（通行人・場面の人・物語の人）の、形を置いた場所
    talk.end    { id }          話し終えた（story/talk.js）
    scene.take  { who }         置き物の場面がこの人を使う。いつもの場所には出さない（story/setpiece.js）
    scene.free  { who }         場面が終わった。いつもの場所に戻す（story/setpiece.js）
-   quest.set   { key, value }  頼みごとの進み具合が変わった（story/quest.js） */
+   quest.set   { key, value }  頼みごとの進み具合が変わった（story/quest.js）
+   quest.gate  { id }          門の許しが出た（story/quest.js）
+   quest.item  { name, n }     品をもらった・渡した（story/quest.js）
+   notice      { t }           画面の上に短く出す（story/carry.js → story/questlist.js） */
 const ears = new Map();
 export function on(type, fn) {
   if (!ears.has(type)) ears.set(type, []);

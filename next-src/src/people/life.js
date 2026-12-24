@@ -32,9 +32,9 @@ const card = (list, w, h, frag, o = {}) => {
   scene.add(x);
   return x;
 };
+export const crowd = { 官: [], 庶: [], 女: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
 export function load() {
-  const crowd = { 官: [], 庶: [], 女: [] },
-    carts = [],
+  const carts = [],
     add = (i, x, z, r, len, lane, slow) => {
       const t = i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
         k = robe(t, hash(i, 3)), // 衣の色・形は body.js（名前のある人・場面の人と同じ）

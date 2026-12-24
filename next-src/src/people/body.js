@@ -1,5 +1,7 @@
-import { THREE, col } from '../core/core.js';
+import { THREE, sin, cos, col } from '../core/core.js';
 import { PERSON } from '../core/ledger.js';
+import * as bus from '../core/bus.js';
+import { U } from '../environment/air.js';
 import { Y } from '../world/terrain.js';
 import { floorAt } from '../world/solid.js';
 import { person, personNear, personKinds } from './people.js';
@@ -48,4 +50,45 @@ export function bodies(geo, n) {
   m.matrixAutoUpdate = false;
   scene.add(m);
   return m;
+}
+
+// ── よける・引き止める ──。形を動かすのは materials.js の「人」の頂点シェーダー。ここは同じ式で、吹き出しや話す相手さがしに使う位置を出す（片方を直したら、もう片方も直す）
+const ease = (a, b, x) => ((x = Math.min(1, Math.max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
+// 歩く人 q＝{x,z,yaw} が、行く手にいるこちらをよけた位置にする（q を書き換えて返す）
+export function aside(q) {
+  const E = U.uEye.value,
+    f = [sin(q.yaw), cos(q.yaw)],
+    dx = q.x - E.x,
+    dz = q.z - E.z,
+    e = dx * f[1] - dz * f[0];
+  if (dx * dx + dz * dz >= 25) return q;
+  const k = Math.max(0, 1.05 - Math.abs(e)) * (1 - ease(1.2, 4, Math.abs(dx * f[0] + dz * f[1]))) * (e < 0 ? -1 : 1);
+  q.x += f[1] * k;
+  q.z -= f[0] * k;
+  return q;
+}
+// 雨で家に入った通行人か（walk[2] は1人ずつの乱数）
+export const indoors = (o) => (o.walk[2] * 7.31) % 1 > 1 - 0.6 * U.uRain.value;
+// 話している相手（通行人・場面の人・物語の人）を止めて、こちらへ向ける。1人だけ。知らせ talk.start の body＝{ x, z }（形を置いた場所）と pos＝いまの位置
+const stop = U.uStop.value;
+let held = false,
+  since = 0;
+const isHeld = (o) => Math.abs(o.x - stop.x) < 0.01 && Math.abs(o.z - stop.y) < 0.01;
+export const clockOf = (o) => U.uT.value - (isHeld(o) ? stop.z : 0); // その人の時計（止まっているぶん遅れる）
+bus.on('talk.start', ({ body, pos }) => {
+  if (!body) return;
+  const E = U.uEye.value,
+    late = isHeld(body) ? stop.z : 0; // 追いつく途中の人なら、いまの所で止める
+  held = true;
+  since = U.uT.value - late;
+  stop.set(body.x, body.z, late, Math.atan2(E.x - pos.x, E.z - pos.z));
+});
+bus.on('talk.end', () => {
+  held = false;
+  stop.w = -99;
+});
+// 毎フレーム（main.js の tick.every）。話し終えた人は、少し急いで元の歩みに追いつく
+export function tick(dt) {
+  if (held) stop.z = Math.max(0, U.uT.value - since);
+  else if (stop.z > 0) stop.z = Math.max(0, stop.z - dt * 1.2);
 }

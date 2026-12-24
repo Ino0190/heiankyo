@@ -12,15 +12,18 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 out = os.path.abspath(sys.argv[1])
 if os.path.exists(out) and os.listdir(out):
     sys.exit('出力先が空ではありません: ' + out)
-files = subprocess.run(['git', '-C', root, 'ls-files', '-z'], capture_output=True, check=True).stdout.decode().split('\0')
-files = sorted(f for f in files if f and (f == 'index.html' or f.split('/')[0] in ('src', 'vendor', 'data')))
+# 区画ごとのデータは大きいので git に入れていない（.gitignore）。そのため git の一覧ではなく、フォルダの中を直接見る
+files = ['index.html']
+for top in ('src', 'vendor', 'data'):
+    for d, _, fs in os.walk(os.path.join(root, top)):
+        files += [os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/') for f in fs if not f.startswith('.')]
+files = sorted(f for f in files if f != 'data/packs.json')
 cell = re.compile(r'data/([012werq])_(-?\d+)_(-?\d+)(\.bin)?\.gz$')
 groups, loose = {}, []
 for f in files:

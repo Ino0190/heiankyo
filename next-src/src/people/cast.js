@@ -1,7 +1,7 @@
 import * as bus from '../core/bus.js';
 import { THREE, hypot, hash } from '../core/core.js';
 import { PERSON } from '../core/ledger.js';
-import { robe, standY, nearShape, farShape, bodies } from './body.js';
+import { robe, standY, nearShape, farShape, bodies, aside } from './body.js';
 import { whereAt } from './day.js';
 /* 名前のある人を、予定どおりの場所に描く。どこで何をしているかは day.js が答え、ここは描くだけ */
 // 描く距離は PERSON.reach、今の版の姿にする距離は PERSON.named（core/ledger.js）。姿・色・立つ高さは body.js
@@ -47,7 +47,11 @@ export function tick(cam, hour, on) {
     if (!now || now.hidden) continue;
     if (hold.id === p.id) {
       if (hold.at) Object.assign(now, hold.at);
-      else hold.at = { x: now.x, z: now.z };
+      else {
+        if (now.walking) aside(now); // よけている途中なら、その場で止まる
+        hold.at = { x: now.x, z: now.z };
+        Object.assign(now, hold.at);
+      }
       now.walking = false;
       now.yaw = Math.atan2(cam.x - now.x, cam.z - now.z);
     } // 話し終えたら hold.id を null にし、予定の場所へ戻す

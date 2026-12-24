@@ -71,7 +71,7 @@ function build(sp) {
     else if (p.kind === 'person') {
       m = figure(typeOf({ who: p.whoKind }), p.robe ?? 0x6b6a45);
       const ch = L.people.find((q) => q.id === p.who);
-      talk.add({ id: p.who, name: p.name || ch?.name || p.who, pos: () => m.userData.pos || new THREE.Vector3(), setpiece: sp.q, hidden: () => !m.visible });
+      talk.add({ id: p.who, name: p.name || ch?.name || p.who, pos: () => m.userData.pos || new THREE.Vector3(), setpiece: sp.q, get body() { return m.userData.pos; }, hidden: () => !m.visible });
     } else {
       quest.note('置き物の kind', p.kind);
       continue;

@@ -79,16 +79,17 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
 
   // 歩く道のりを頂点シェーダーが計算する。CPU は人数が増えても働かない
   人: dress(base({ side: 2 }), {
-    head: 'attribute vec4 iW;attribute vec4 iC;attribute float iW2;varying vec3 vR;uniform float uRain;',
-    move: `vR=iC.rgb;float s=iW.x*(uT+iW.z*400.),L=iW.y,R=iW.w,per=2.*L+6.28318*R,q=mod(s,per),hd;vec2 c;
+    head: 'uniform vec3 uEye;uniform vec4 uStop;attribute vec4 iW;attribute vec4 iC;attribute float iW2;varying vec3 vR;uniform float uRain;',
+    move: `vR=iC.rgb;bool held=distance(instanceMatrix[3].xz,uStop.xy)<.02;float s=iW.x*(uT-(held?uStop.z:0.)+iW.z*400.),L=iW.y,R=iW.w,per=2.*L+6.28318*R,q=mod(s,per),hd;vec2 c;
     if(q<L){c=vec2(R,q-L*.5);hd=0.;}else if(q<L+3.14159*R){float a=(q-L)/R;c=vec2(R*cos(a),L*.5+R*sin(a));hd=-a;}else if(q<2.*L+3.14159*R){c=vec2(-R,L*.5-(q-L-3.14159*R));hd=-3.14159;}else{float a=(q-2.*L-3.14159*R)/R;c=vec2(-R*cos(a),-L*.5-R*sin(a));hd=-3.14159-a;}
-    if(iC.a<1.5&&fract(I*5.31+.2)>mix(1.,.4,uRain))P=vec3(0.); // 雨の日は、名前のない通行人が4割に減る（名前のある人は予定の rain の段）
+    if(iC.a<1.5&&fract(iW.z*7.31)>mix(1.,.4,uRain))P=vec3(0.); // 雨の日は、名前のない通行人が4割に減る。だれが残るかは body.js の indoors() と同じ式（名前のある人は予定の rain の段）
     bool own=iC.a>2.5;if(own){c=vec2(0.);hd=0.;} // iC.a：1=人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人用。位置と向きは行列で決める）
     float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x);int id=int(aM+.5);
     if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
     if(id==22){float a=s/.95,y=P.y-.95,z=P.z;P.y=.95+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);}
-    if(iC.a<1.5||own)P.y+=abs(sw)*.03;float ch=cos(hd),sh=sin(hd);P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2;`,
+    if(iC.a<1.5||own)P.y+=abs(sw)*.03;float fd=held&&uStop.w>-9.?uStop.w-atan(instanceMatrix[2].x,instanceMatrix[2].z):hd,ch=cos(fd),sh=sin(fd); /* 話している間はこちらを向く */ P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2;
+    if((iC.a<1.5||own)&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<25.){ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,1.05-abs(e))*(1.-smoothstep(1.2,4.,abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）`,
     paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>30.5&&vM<31.5){if(h21(floor(gl_FragCoord.xy))>.38)discard;}if(vM>31.5&&vM<32.5){vec2 t=vQ*8.,e=fract(t),c=floor(t);float k=1.-smoothstep(.3,1.,max(fwidth(t.x),fwidth(t.y)));float g=mod(c.x+c.y,4.)<2.?e.x:e.y;float b=g<.5?mix(.54,1.,g*2.):mix(1.,.59,g*2.-1.);float l=min(min(e.x,1.-e.x),min(e.y,1.-e.y));b*=mix(1.,.6,step(l,.0625));C*=mix(.78,b,k);} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
     C*=.8+.3*smoothstep(0.,1.4,vL.y);`,
   }),

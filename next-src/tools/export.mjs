@@ -1,5 +1,9 @@
 // 今の版の都を、配置と形のまま書き出す（3分ほど）。今の版のフォルダには何も書かない
 // 使い方: node tools/export.mjs <今の版のフォルダ（heiankyo と CadKit がある所）> <exp>
+// 注意: 今の版の建物の形（CadKit/index.html）を直したときは、写しの heiankyo/terrain/heian-baked-manifest.js を外してから動かす。
+//       焼いた建物は一覧の鍵だけで確かめるので、一覧があると、ページを直しても古い焼き込みがそのまま使われる
+//       写しの heiankyo/index.html の HEIAN_BUILD も "__local__" にする（公開番号があると、焼いた建物が無いときに起動を止める）
+//       作り直しに5分より長くかかる機械では、写しの heiankyo/index.html の見張り（loadStartedAt>=3e5 と 9e5）も延ばす（途中で読み直してしまう）
 // 仕組み: 今の版をブラウザで動かし、組み上がった場面から、建物・塀・道・川・木の「形」と「置き場所」を名前つきで取り出す
 import http from 'node:http';
 import fs from 'node:fs';
@@ -63,6 +67,7 @@ const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } }),
   p = await ctx.newPage();
 p.setDefaultTimeout(0);
 p.on('pageerror', (e) => console.log('今の版のエラー', String(e).slice(0, 300)));
+if (process.env.EXPORT_LOG) p.on('console', (m) => /HEIAN_|CADKIT_/.test(m.text()) && console.log('  ', m.text().slice(0, 200)));
 p.on('crash', () => {
   console.log('メモリ不足で落ちました。ほかのアプリを閉じて、もう一度動かしてください');
   process.exit(1);
@@ -74,6 +79,8 @@ if (!process.env.EXPORT_CDN)
     (r) => r.abort(),
   );
 await ctx.addInitScript(() => {
+  // 焼いた建物を使わずに作り直すと、今の版の自動試験用の検査（navigator.webdriver のときだけ）が起動を止めるので、ふつうのブラウザとして開く
+  Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
   localStorage.setItem('heian-quality', 'high');
   window.__noR = true;
 });
@@ -107,9 +114,14 @@ const res = await f.evaluate(async () => {
       const p = o.name || '';
       if (o.isLine || o.isLineSegments || /^(平安京群衆|平安京・暮らしの営み|朝堂院の蹴鞠と後宮女官)$|^平安京Mob/.test(p)) kill.push(o);
     });
+    // 残す物と形を共有していることがある（牛舎の牛と、動く牛車の牛）。共有している形は空にしない
+    const gone = new Set(),
+      keep = new Set();
+    for (const o of kill) o.traverse((q) => gone.add(q));
+    S.traverse((q) => q.geometry && !gone.has(q) && keep.add(q.geometry));
     for (const o of kill) {
       o.traverse((q) => {
-        if (q.geometry) {
+        if (q.geometry && !keep.has(q.geometry)) {
           for (const k in q.geometry.attributes) q.geometry.attributes[k].array = new Float32Array(0);
           if (q.geometry.index) q.geometry.index.array = new Uint32Array(0);
         }

@@ -11,6 +11,8 @@ import * as rows from './world/rows.js';
 import * as oni from './world/oni.js';
 import * as green from './world/green.js';
 import * as props from './world/props.js';
+import * as laundry from './world/laundry.js';
+import * as body from './people/body.js';
 import * as life from './people/life.js';
 import * as light from './environment/light.js';
 import * as clock from './environment/clock.js';
@@ -26,6 +28,10 @@ import * as legacy from './story/legacy.js';
 import * as quest from './story/quest.js';
 import * as talk from './story/talk.js';
 import * as setpiece from './story/setpiece.js';
+import * as voices from './story/voices.js';
+import * as town from './story/town.js';
+import * as carry from './story/carry.js';
+import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
 import './ui/clock.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
@@ -102,8 +108,13 @@ tick.every('軒先の瓦', 0, (f) => eaves.tick(f.cam.position)); // 目が4m動
 tick.every('暮らしの小物', 250, (f) => props.tick(f.cam.position));
 tick.every('丸瓦の列', 0, (f) => rows.tick(f.cam.position));
 tick.every('鬼瓦', 0, (f) => oni.tick(f.cam.position));
+tick.every('洗濯物', 0, (f) => laundry.tick(f.cam, f.now)); // 目が6m動いたときだけ詰め直す（laundry.js）
+tick.every('引き止めている人', 0, (f) => body.tick(f.dt));
 tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now().hour, (c) => clock.on(c))); // 予定の条件（東市の日・雨…）は clock.js が答える
 tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
+tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
+tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
+tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
 await Promise.all([terrain.load(), clock.load()]);
@@ -124,6 +135,7 @@ await Promise.all([
   tiles.load((p) => say(`都を建てています　${round(p * 100)}％`)),
 ]);
 life.load();
+laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
 light.settle();
 controls.go('楼上');
@@ -148,6 +160,11 @@ window.heian = {
   quest: quest.Q,
   unknown: quest.unknown,
   setpieces: setpiece.info,
+  voices,
+  laundry,
+  town,
+  carry,
+  questlist,
   boot: () => boot,
   ticks: tick.report,
   pixels: R.domElement,
@@ -162,6 +179,14 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.ready(L);
       talk.clock(() => clock.now().hour);
       setpiece.load(L);
+      quest.setNames(L.quests);
+      voices.load(L, places, life.crowd);
+      town.load(L);
+      carry.load(L);
+      talk.source(town.folk); // 物語の人を先に、通行人を後に
+      talk.source(voices.passers);
+      talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
+      await questlist.load(L, places, eye);
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));
