@@ -5,6 +5,8 @@ import { Y } from '../world/terrain.js';
 import { roads } from '../world/land.js';
 import { oxcart } from './people.js';
 import { robe, levels, variants } from './body.js';
+import { walkAt } from './day.js';
+import { openAt } from '../world/water.js';
 import * as bus from '../core/bus.js';
 import { PLANT } from '../environment/season.js';
 import { MAT } from '../presentation/materials.js';
@@ -32,6 +34,15 @@ const card = (list, w, h, frag, o = {}) => {
   scene.add(x);
   return x;
 };
+// 歩く道のりが、堀や側溝の口の上を通るか（橋や辻は通ってよい）
+const overWater = (o) => {
+  for (let i = 0, [v, L, , R] = o.walk, per = 2 * (L + PI * R); i < 48; i++) {
+    const p = walkAt(o, v ? (i / 48) * (per / v) : 0);
+    if (openAt(p.x, p.z)) return true;
+    if (!v) return false;
+  }
+  return false;
+};
 export const crowd = { 官: [], 庶: [], 女: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
 export function load() {
   const carts = [],
@@ -39,14 +50,18 @@ export function load() {
       const t = i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
         k = robe(t, hash(i, 3)), // 衣の色・形は body.js（名前のある人・場面の人と同じ）
         kid = t === '女' && hash(i, 4) > 0.6 ? 0.82 : 1;
-      crowd[t].push({
+      const o = {
         x,
         z,
         r,
         s: kid * (0.94 + hash(i, 8) * 0.1),
         walk: [slow ? 0 : 0.8 + hash(i, 5) * 0.5, len, hash(i, 10), lane],
         tint: [k.r, k.g, k.b, 1],
-      });
+      };
+      if (overWater(o)) o.r = r ? 0 : PI / 2; // 溝を渡ってしまう人は、溝に沿って歩かせる
+      if (overWater(o)) return false;
+      crowd[t].push(o);
+      return true;
     };
   for (let i = 0; i < 620; i++)
     add(
@@ -66,8 +81,7 @@ export function load() {
     const ew = [-24, -12, 12, 24].every((d) => isRoad(x + d, z)),
       ns = [-24, -12, 12, 24].every((d) => isRoad(x, z + d));
     if ((!ew && !ns) || ![-3, 3].every((d) => isRoad(x + d, z) && isRoad(x, z + d))) continue;
-    n++;
-    add(i, x, z, ns ? 0 : PI / 2, 34, 1.4, hash(i, 6) < 0.12);
+    if (add(i, x, z, ns ? 0 : PI / 2, 34, 1.4, hash(i, 6) < 0.12)) n++;
   }
   // 25mまでは今の版の姿（目・髪・袖の細かい形。その先は新しい土台の形）。1人ずつ、どの姿かを場所の乱数で決める
   for (const t in crowd)

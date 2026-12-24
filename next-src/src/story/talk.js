@@ -28,6 +28,8 @@ let L = null,
   open = null; // { who, d, node }
 export const ready = (lines) => (L = lines);
 export const isOpen = () => !!open;
+let rest = false; // ほかの画面（釣りなど）が開いている間は、話しかけない
+export const pause = (v) => (rest = v);
 
 const ui = document.createElement('div');
 ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><h2></h2><p></p><div class="cs"></div></section><div id="bubbles"></div>`;
@@ -125,7 +127,7 @@ export const clock = (f) => (hourNow = f);
 const V = new THREE.Vector3();
 export function tick(now, eye, cam) {
   let best = null,
-    bd = TALK.reach;
+    bd = rest ? 0 : TALK.reach;
   for (const o of seen.values()) o.live = false;
   const cands = [...cast.near.filter((n) => n.d < TALK.reach * 3).map(fromCast), ...extra];
   for (const p of cands) {

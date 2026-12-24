@@ -4,6 +4,7 @@ import { AVENUE } from '../core/ledger.js';
 import { willow, crown, tuft, bush } from './plants.js';
 import { MAT, farTree } from '../presentation/materials.js';
 import { scatter } from '../presentation/scatter.js';
+import { openAt } from './water.js';
 /* 草木：場所・高さ・種類は data/trees.gz（今の版の配置のまま）。柳・藪・草は新しい土台の形。
    桜・松・雑木は、TREES.near より近い1本だけ treeshapes.js が今の版の形（葉の板）で描き、ここの丸い塊はそこで潰す（MAT.遠木） */
 export async function load() {
@@ -63,5 +64,5 @@ export async function load() {
       q = hash(i, 61);
     grass.push({ x: s * (38 - q * q * 12), z: AVENUE.from + 16 + hash(i, 62) * 3800, s: 0.7 + hash(i, 63) * 1.1, r: i });
   }
-  scatter(grass, [[tuft(9), 75]], MAT.草, { cell: 62, shadow: false });
+  scatter(grass.filter((g) => !openAt(g.x, g.z)), [[tuft(9), 75]], MAT.草, { cell: 62, shadow: false });
 }

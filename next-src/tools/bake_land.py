@@ -68,3 +68,29 @@ for (a, b) in sorted(near):
     fl[bl] = 255
     if fl.any(): z = gzip.compress(fl.tobytes(), 9, mtime=0); open(f'{OUT}/{name.replace("0_", "w_", 1)}.gz', 'wb').write(z); total += len(z); idx[name] = idx[name][:6] + [1]
 json.dump(idx, open(f'{OUT}/tiles.json', 'w'), separators=(',', ':')); print('歩ける床', total)
+# ---- 地面にあける溝の口（堀川・西堀川・大宮川と御溝水・朱雀大路の側溝）と、道が溝の上を渡る所。src/world/water.js が使う
+# 溝の底と法面は建物のデータ（0_・1_）に入っている。地面をくり抜かないと、地面の下に隠れて見えない
+def rects(P):
+    """四角い面の集まりを、[x0,x1,z0,z1] の一覧にする（同じ幅で続く物はつなぐ）"""
+    r = {}
+    for t in P: r.setdefault((round(t[:, 0].min(), 1), round(t[:, 0].max(), 1)), []).append((t[:, 2].min(), t[:, 2].max()))
+    out = []
+    for (x0, x1), v in r.items():
+        for a, b in sorted(v):
+            if out and out[-1][:2] == [x0, x1] and a <= out[-1][3] + .05: out[-1][3] = max(out[-1][3], b)
+            else: out.append([x0, x1, a, b])
+    return out
+OPEN = {'京内の運河・開渠川底': .72, '大宮川・川底': .26, '朱雀大路側溝・溝底': .42} # 川底の名前 → 法面の口の広がり(m)。地面は法面の上の縁まで切る
+road = np.concatenate([tri(m) for m in H if m['k'] == 'm' and not m.get('count') and m['name'] == '条坊街路']); road = np.c_[road[:, :, 0].min(1), road[:, :, 0].max(1), road[:, :, 2].min(1), road[:, :, 2].max(1)]
+holes, covers = [], []
+for name, w in OPEN.items():
+    for x0, x1, a, b in rects(np.concatenate([tri(m) for m in H if m['k'] == 'm' and m['name'] == name])):
+        if x1 - x0 < 9: holes.append([x0 - w, x1 + w, a, b])
+        else: holes.append([x0, x1, a - w, b + w]) # 東西に流れる短い所
+        if '運河' in name: continue # 堀川は橋で渡る
+        r = road[(road[:, 0] < x0) & (road[:, 1] > x1) & (road[:, 3] > a) & (road[:, 2] < b)]; run = []
+        for z0, z1 in sorted(map(tuple, np.clip(r[:, 2:], a, b))):
+            if run and z0 <= run[-1][1] + 1: run[-1][1] = max(run[-1][1], z1)
+            else: run.append([z0, z1])
+        covers += [[x0 - w - .3, x1 + w + .3, *q] for q in run]
+json.dump({'holes': np.round(holes, 2).tolist(), 'covers': np.round(covers, 2).tolist()}, open(f'{OUT}/water.json', 'w'), separators=(',', ':')); print('溝の口', len(holes), '道が渡る所', len(covers))

@@ -1,9 +1,10 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { image } from '../core/core.js';
 import { STEP, Y } from './terrain.js';
-import { AVENUE } from '../core/ledger.js';
+import { AVENUE, LOD } from '../core/ledger.js';
 import { dress, U } from '../environment/air.js';
 import { scene } from '../presentation/scatter.js';
+import * as water from './water.js';
 /* 地面と山。道・草・川の場所は data/city.png（2.5m/画素）と data/wide.png（10m/画素）に描いてある。R=道 G=草 B=水（薄いBは河原） */
 export let roads; // 人を道に立たせるときに使う（city.png の画素）
 const PAINT = `
@@ -25,9 +26,12 @@ if(uWet>.01&&city){float road=max(smoothstep(.35,.65,g.r+edge*.6),step(X,AV_HALF
   C*=mix(1.,mix(.78,.58,road),uWet);vec3 v=normalize(cameraPosition-vW);C=mix(C,vec3(.03,.035,.035),pd*.85);
   glow+=pd*(mix(uZen,uHaze,.6)*mix(.15,.7,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,normalize(vec3((vn(w*2.+uT*.6)-.5)*.06,1.,(vn(w*2.3-uT*.5)-.5)*.06))),uSun),0.),80.)*.4)*(1.-.6*uRain);}
 if(uSnowG>.01)C=mix(C,vec3(.80,.82,.86)*(.9+.15*n2),uSnowG*smoothstep(.25,.75,fbm(w*.08+7.)+uSnowG*.6)*(1.-hill*.4)); // 雪：むらに積もる
-C=mix(C,vec3(.50,.47,.41)*(.8+.3*n2),smoothstep(.22,.40,b.b+edge*.3)*(1.-hill));float wt=smoothstep(.60,.80,b.b+edge*.15)*step(X,20000.);
-if(wt>.01&&!city){vec3 v=normalize(cameraPosition-vW);C=mix(C,vec3(.02,.05,.05),wt);glow=wt*(mix(uZen,uHaze,.6)*mix(.12,.6,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,normalize(vec3((vn(w*.5+uT*.2)-.5)*.1,1.,(vn(w*.6-uT*.2)-.5)*.1))),uSun),0.),60.)*.6);}
+C=mix(C,vec3(.50,.47,.41)*(.8+.3*n2),smoothstep(.22,.40,b.b+edge*.3)*(1.-hill));float wt=smoothstep(.60,.80,(city?g.b:b.b)+edge*.15)*step(X,20000.);
+if(wt>.01){vec3 v=normalize(cameraPosition-vW);C=mix(C,vec3(.02,.05,.05),wt);glow=wt*(mix(uZen,uHaze,.6)*mix(.12,.6,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,normalize(vec3((vn(w*.5+uT*.2)-.5)*.1,1.,(vn(w*.6-uT*.2)-.5)*.1))),uSun),0.),60.)*.6);}
 `;
+// 溝の口：近くは地面をくり抜いて、下にある底・石積み・水面を見せる。溝の形が出ていない遠くでは、水の色で塗る。道が渡る所の面（vM=1）は抜かない
+const HOLE = `float ditch=0.;if(vM<.5)for(int i=0;i<HOLES;i++){vec4 h=uHole[i];if(vW.x>h.x&&vW.x<h.y&&vW.z>h.z&&vW.z<h.w)ditch=1.;}if(ditch>.5&&length(vW-cameraPosition)<DITCH_NEAR)discard;`;
+const HOLE_FAR = `if(ditch>.5){C=vec3(.02,.05,.05);glow=mix(uZen,uHaze,.6)*mix(.12,.6,pow(1.-max(normalize(cameraPosition-vW).y,0.),4.));}`;
 export async function load() {
   const tex = async (n, keep) => {
     const im = await image(n);
@@ -55,8 +59,15 @@ export async function load() {
       AV_WZ: AVENUE.willowZ,
       AV_WS: AVENUE.willowStep,
     },
-    m = dress(new THREE.MeshLambertMaterial(), { paint: PAINT.replace(/AV_\w+/g, (k) => num[k].toFixed(3)) });
-  {
+    paint = PAINT.replace(/AV_\w+/g, (k) => num[k].toFixed(3)),
+    m0 = dress(new THREE.MeshLambertMaterial(), { paint }),
+    cut = dress(new THREE.MeshLambertMaterial(), {
+      paint: HOLE.replace('HOLES', water.holes.length).replace('DITCH_NEAR', LOD.ditch.toFixed(1)) + paint + HOLE_FAR,
+      fhead: `uniform vec4 uHole[${water.holes.length}];`,
+      uni: { uHole: { value: water.holes.map((h) => new THREE.Vector4(...h)) } },
+    });
+  cut.customProgramCacheKey = () => '溝';
+  for (const m of [m0, cut]) {
     const f = m.onBeforeCompile;
     m.onBeforeCompile = (s) => {
       f(s);
@@ -69,6 +80,7 @@ export async function load() {
       nz = round((bz - az) / st) + 1,
       p = new Float32Array(nx * nz * 3),
       ix = [],
+      near = [], // 溝の通るマス
       g = new THREE.BufferGeometry();
     for (let r = 0; r < nz; r++)
       for (let c = 0; c < nx; c++) {
@@ -86,18 +98,47 @@ export async function load() {
         p[i + 2] = z;
         if (r < nz - 1 && c < nx - 1 && !(skip && x >= x0 && x < x1 && z >= z0 && z < z1)) {
           const a = r * nx + c;
-          ix.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
+          (st === STEP && water.touches(x, x + st, z, z + st) ? near : ix).push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
         }
       }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nx * nz * 2), 2));
     g.setAttribute('aM', new THREE.BufferAttribute(new Float32Array(nx * nz), 1));
-    g.setIndex(ix);
+    g.setIndex([...ix, ...near]);
     g.computeVertexNormals();
-    const t = new THREE.Mesh(g, m);
+    g.addGroup(0, ix.length, 0);
+    if (near.length) g.addGroup(ix.length, near.length, 1);
+    const t = new THREE.Mesh(g, [m0, cut]);
     t.receiveShadow = true;
     scene.add(t);
   };
+  // 道が溝を渡る所：地面と同じ高さ・同じ塗りの面を、溝の幅だけ置く
+  {
+    const p = [],
+      nm = [],
+      ix = [];
+    for (const [ax, bx, az, bz] of water.covers) {
+      const n = Math.ceil((bz - az) / 2.5),
+        o = p.length / 3;
+      for (let i = 0; i <= n; i++)
+        for (const x of [ax, bx]) {
+          const z = lerp(az, bz, i / n),
+            v = new THREE.Vector3(Y(x - 25, z) - Y(x + 25, z), 50, Y(x, z - 25) - Y(x, z + 25)).normalize();
+          p.push(x, Y(x, z), z);
+          nm.push(v.x, v.y, v.z);
+          if (i < n && x === ax) ix.push(o + i * 2, o + i * 2 + 2, o + i * 2 + 1, o + i * 2 + 1, o + i * 2 + 2, o + i * 2 + 3);
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nm, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((p.length / 3) * 2), 2));
+    g.setAttribute('aM', new THREE.BufferAttribute(new Float32Array(p.length / 3).fill(1), 1));
+    g.setIndex(ix);
+    const t = new THREE.Mesh(g, cut);
+    t.receiveShadow = true;
+    scene.add(t);
+  }
   grid(x0, x1, z0, z1, STEP);
   grid(-9900, 9900, -14850, 14850, 150, true);
 }

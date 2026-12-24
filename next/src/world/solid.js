@@ -1,6 +1,7 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import { has } from './tiles.js';
+import { openAt } from './water.js';
 /* 歩ける床：0.5mのマスごとの表（data/w_*.gz）。255=通れない、ほかは地面からの床の高さ。建物の形から自動で作るので、手で直さない */
 const maps = new Map(),
   STEP = 0.75; // 登れる段の高さ(m)。寺の門の石段を上がれる値
@@ -23,14 +24,17 @@ export const floorAt = (x, z) => {
   return v === 255 ? 0 : v * 0.015;
 };
 // 人を立たせる所の確かめ用（cast.js・setpiece.js）。ready＝そのマスの表が届いている（タイルが無い所も届いた扱い）
-export const wallAt = (x, z) => at(x, z) === 255;
+const wall = (x, z) => {
+  const v = at(x, z);
+  return v === 255 || (v === 0 && openAt(x, z)); // 溝の口は、橋（床がある）の上だけ通れる
+};
+export const wallAt = wall;
 wallAt.ready = (x, z) => {
   const a = floor(x / 240),
     b = floor(z / 240);
   return get(a, b) != null || !has('0_' + a + '_' + b);
 };
-const wall = (x, z) => at(x, z) === 255,
-  tight = (x, z, r) => wall(x, z) || wall(x + r, z) || wall(x - r, z) || wall(x, z + r) || wall(x, z - r);
+const tight = (x, z, r) => wall(x, z) || wall(x + r, z) || wall(x - r, z) || wall(x, z + r) || wall(x, z - r);
 export function move(eye, dx, dz, r = 0.3) {
   // ぶつかったら、壁に沿ってすべる。段は STEP まで登り降りする
   const n = Math.ceil(hypot(dx, dz) / 0.25),

@@ -4,6 +4,7 @@ import { GATE_N, GATE_S, TREES } from './core/ledger.js';
 import { U } from './environment/air.js';
 import { scene, pickLevels } from './presentation/scatter.js';
 import * as terrain from './world/terrain.js';
+import * as water from './world/water.js';
 import * as land from './world/land.js';
 import * as tiles from './world/tiles.js';
 import * as eaves from './world/eaves.js';
@@ -31,6 +32,8 @@ import * as setpiece from './story/setpiece.js';
 import * as voices from './story/voices.js';
 import * as town from './story/town.js';
 import * as carry from './story/carry.js';
+import * as kemari from './story/kemari.js';
+import * as fish from './story/fish.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
 import './ui/clock.js';
@@ -114,10 +117,12 @@ tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now()
 tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
 tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
 tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
+tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
+tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
-await Promise.all([terrain.load(), clock.load()]);
+await Promise.all([terrain.load(), clock.load(), water.load()]);
 season.settle(); // その日の草木の様子
 U.uTreeNear.value = TREES.near;
 U.uWillowNear.value = TREES.willow;
@@ -164,6 +169,8 @@ window.heian = {
   laundry,
   town,
   carry,
+  fish,
+  kemari,
   questlist,
   boot: () => boot,
   ticks: tick.report,
@@ -183,6 +190,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       voices.load(L, places, life.crowd);
       town.load(L);
       carry.load(L);
+      fish.load(L);
       talk.source(town.folk); // 物語の人を先に、通行人を後に
       talk.source(voices.passers);
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });

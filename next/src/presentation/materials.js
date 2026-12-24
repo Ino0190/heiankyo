@@ -24,6 +24,13 @@ else if(M<5.5&&M>4.5){C*=.80+.36*fbm(vW.xz*.6+vW.y*vec2(1.7,.9));C*=mix(.62,1.,s
 else if(M<6.5&&M>5.5){float u=Q.x/.26,k=1.-smoothstep(.3,1.,px/.26);C*=mix(.85,.62+.5*h21(vec2(floor(u),floor(vW.y))),k);}
 else if(M<7.5&&M>6.5){vec2 q=Q/vec2(1.1,.5);q.x+=.5*mod(floor(q.y),2.);float k=1.-smoothstep(.2,.7,px);vec2 e=fract(q);C*=mix(.9,(.74+.4*h21(floor(q)))*smoothstep(0.,.06,e.x)*smoothstep(0.,.1,e.y)*.9+.1,k)*(.8+.4*g1);}
 else if(M>7.5&&M<8.5){float n=vn(vW.xz*1.7+uT*.3)+vn(vW.xz*3.1-uT*.4);vec3 v=normalize(cameraPosition-vW);wn=normalize(vec3((n-1.)*.10,1.,(vn(vW.zx*2.3+uT*.35)-.5)*.14));C=vec3(.018,.04,.038);glow=mix(uZen,uHaze,.55)*mix(.10,.62,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,wn),uSun),0.),90.)*.8;}
+else if(M>15.5){ // 不ぞろいな石積み（今の版の heianStoneRubbleTextureCanvas と同じ並べ方：約50cmの升に1つずつ、位置・大きさ・縦横の比をずらした石を置き、境を目地にする）
+ vec2 q=Q/vec2(.48,.533),c=floor(q),near=vec2(0.),at=vec2(0.);float a=9.,b=9.,k=1.-smoothstep(.12,.45,max(px,py)/.5);
+ if(k>.01)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=c+vec2(float(i),float(j)),o=g+.15+.7*vec2(h21(g),h21(g+31.7)),r=q-o;float w=h21(g+57.3),d=length(r*vec2(.75+.5*h21(g+83.1),1.))-w*w*.3;if(d<a){b=a;a=d;near=g;at=r;}else b=min(b,d);}
+ float e=(b-a)*.5,aa=.02+max(px,py),t=.74+.52*h21(near+11.9);
+ vec3 stone=vec3(1.04,1.01+.03*h21(near+7.7),.95)*t*(.90+.2*vn(Q*19.))*(1.-.28*(1.-smoothstep(.0,.14,e)))*(1.-.12*clamp(-at.y,0.,1.));
+ C*=mix(vec3(.86),mix(vec3(.30,.28,.25),stone,smoothstep(.03-aa*.5,.03+aa,e)),k)*(.84+.32*g1);
+ wn=normalize(wn+(ax*at.x+vec3(0.,at.y,0.))*(1.-smoothstep(.02,.20,e))*.9*k);} // 石の角は丸い
 else if(M>14.5){ // 庶民の長屋の壁（今の版の heianRowWallPatch と同じ段）: 下から土台の石（25cm）→ 下見板（縦板・幅34cm）→ 土壁（むらと雨だれ）。柱は約2.2mおき、貫は板と土壁の境
  if(abs(wn.y)<.5){float u=Q.x,h=vH,sd=h21(floor(vW.xz/5.7)),bl=1.0+.25*sd,px2=1.-smoothstep(.3,1.,px/.34);
   float n1=vn(vec2(u*2.2,h*2.2)),n2=vn(vec2(u*11.,h*5.)),st=vn(vec2(u*7.,h*.4+sd*9.));
@@ -87,6 +94,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x);int id=int(aM+.5);
     if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
+    if(iC.a>3.5&&(id==20||id==23)){float h=id==20?.8:.9,y=min(P.y-h,0.),z=P.z,a=iW.w;P.z=z*cos(a)-y*sin(a);P.y=h+(P.y-h-y)+y*cos(a)+z*sin(a);} // 4＝置いた場所で、片足を前へ振り上げる人（蹴鞠）。iW.w＝角度
     if(id==22){float a=s/.95,y=P.y-.95,z=P.z;P.y=.95+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);}
     if(iC.a<1.5||own)P.y+=abs(sw)*.03;float fd=held&&uStop.w>-9.?uStop.w-atan(instanceMatrix[2].x,instanceMatrix[2].z):hd,ch=cos(fd),sh=sin(fd); /* 話している間はこちらを向く */ P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2;
     if((iC.a<1.5||own)&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<25.){ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,1.05-abs(e))*(1.-smoothstep(1.2,4.,abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）`,
