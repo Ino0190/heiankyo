@@ -1,0 +1,109 @@
+import { hypot, round, $ } from './core.js';
+import { whereAt } from './day.js';
+import * as quest from './quest.js';
+import * as town from './town.js';
+/* 頼みごとの一覧：受けている頼みごとと、次に会う人。まだ受けていない頼みごとの、近くの入口も出す。
+   次に会う人は書き置きを持たず、会話の条件（quest.leads）から毎回さがす。進んだことの知らせ（受けた・手がかり・済ませた・品）もここ */
+const ui = document.createElement('div');
+ui.innerHTML = `<style>
+#qBtn{position:fixed;top:calc(14px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));background:var(--pane);padding:0 16px}
+#qBox{position:fixed;top:calc(66px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));width:min(360px,calc(100% - 28px));max-height:min(62vh,560px);overflow:auto;background:rgba(30,18,14,.92);border-radius:8px;padding:14px 16px;z-index:6}
+#qBox h2{font-size:16px;color:#e8b48c;margin:14px 0 4px}#qBox h2:first-child{margin-top:0}
+#qBox p{font-size:15px;line-height:1.6}#qBox li{list-style:none;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.14);font-size:17px}
+#qBox ul{padding:0}#qBox small{display:block;font-size:14px;opacity:.85}
+#qToast{position:fixed;top:calc(74px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:grid;gap:6px;justify-items:center;pointer-events:none;z-index:7;width:max-content;max-width:calc(100% - 28px)}
+#qToast div{background:rgba(250,244,232,.96);color:#2a1a12;border-radius:8px;padding:8px 16px;font-size:16px}
+</style><button id="qBtn" hidden aria-expanded="false">頼みごと</button><section id="qBox" hidden aria-label="頼みごと"></section><div id="qToast" role="status"></div>`;
+document.body.append(ui);
+const btn = $('qBtn'),
+  box = $('qBox');
+let L, places, hourNow, eye, world;
+btn.onclick = () => {
+  box.hidden = !box.hidden;
+  btn.setAttribute('aria-expanded', String(!box.hidden));
+  if (!box.hidden) draw();
+};
+export async function load(lines, spots, hour, e) {
+  [L, places, hourNow, eye] = [lines, spots, hour, e];
+  world = await (await fetch('data/people.json')).json();
+  btn.hidden = false;
+}
+function toast(t) {
+  const el = document.createElement('div');
+  el.textContent = t;
+  $('qToast').append(el);
+  setTimeout(() => el.remove(), 4200);
+}
+quest.onChange((kind, id, v) => {
+  if (kind === 'item') toast(v > 0 ? `${id}をもらった` : `${id}を渡した`);
+  else if (kind === 'gate') toast('門籍に名が載った');
+  else if (quest.nameOf(id)) toast(`${quest.done(id) ? '頼みごとを済ませた' : v === 1 ? '頼みごとを受けた' : '手がかりを得た'}：${quest.nameOf(id)}`);
+  if (!box.hidden) draw();
+});
+const DIRS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
+// 会話の相手が、いまどこにいるか
+function spot(d) {
+  const h = hourNow();
+  if (d.char) {
+    const p = world.people.find((q) => q.id === d.char),
+      now = p && whereAt(p, h, (c) => (c === 'east' || c === 'west' ? quest.world(h).open === c : quest.cond(c, { hour: h }) === true), world);
+    if (!p) return null;
+    return now && !now.hidden ? { name: p.name, x: now.x, z: now.z } : { name: p.name, away: '今は会えない。時刻を変えてみよう' };
+  }
+  if (d.hid) {
+    const o = town.whereIs(d.hid);
+    if (o) return { name: o.name, x: o.x, z: o.z };
+  }
+  if (!d.who) return null;
+  const at = [].concat(d.at || []).find((a) => places[a]);
+  return { name: [].concat(d.who)[0], x: places[at]?.x, z: places[at]?.z, any: true, place: places[at]?.name };
+}
+const far = (s) => (s.x == null ? Infinity : hypot(s.x - eye.x, s.z - eye.z));
+function way(s) {
+  if (s.away) return s.away;
+  if (s.x == null) return '町のどこかで';
+  const d = far(s),
+    k = DIRS[(round((Math.atan2(s.x - eye.x, eye.z - s.z) / Math.PI) * 4) + 8) % 8];
+  return (s.place ? s.place + 'のあたり。' : '') + (d < 15 ? 'すぐ近く' : `${k}へ ${d < 1000 ? round(d / 10) * 10 + 'm' : (d / 1000).toFixed(1) + 'km'}`);
+}
+export function next(id) {
+  const s = quest
+    .leads(L, id, hourNow())
+    .map(spot)
+    .filter(Boolean)
+    .sort((a, b) => far(a) - far(b));
+  return s[0] || null;
+}
+export function lists() {
+  const ids = Object.keys(L.quests).filter((k) => !k.includes(':')),
+    going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id) })),
+    fresh = ids
+      .filter((k) => quest.get(k) < 1)
+      .map((id) => ({ id, s: next(id) }))
+      .filter((q) => q.s && q.s.x != null)
+      .sort((a, b) => far(a.s) - far(b.s))
+      .filter((q, i, l) => l.findIndex((o) => o.s.name === q.s.name) === i); // 同じ人は1度だけ
+  return { going, fresh, done: ids.filter(quest.done), all: ids.length };
+}
+function draw() {
+  const { going, fresh, done } = lists(),
+    el = (t, x) => Object.assign(document.createElement(t), { textContent: x }),
+    row = (a, b) => {
+      const li = el('li', a);
+      li.append(el('small', b));
+      return li;
+    },
+    list = (rows) => {
+      const u = document.createElement('ul');
+      u.append(...rows);
+      return u;
+    };
+  box.replaceChildren(el('h2', '受けている頼みごと'));
+  box.append(going.length ? list(going.map((q) => row(quest.nameOf(q.id), q.s ? `${q.s.name}に会う。${way(q.s)}` : '今は進められない。時刻や日が変わると進むことがある'))) : el('p', 'まだありません'));
+  box.append(el('h2', '近くで困っている人'), fresh.length ? list(fresh.slice(0, 5).map((q) => row(q.s.name, way(q.s)))) : el('p', '今の時刻にはいません'));
+  const it = Object.entries(quest.items());
+  if (it.length) box.append(el('h2', '持ち物'), el('p', it.map(([n, k]) => n + (k > 1 ? '×' + k : '')).join('、')));
+  box.append(el('h2', `済ませた頼みごと ${done.length}`));
+  if (done.length) box.append(el('p', done.map(quest.nameOf).join('、')));
+}
+setInterval(() => box.hidden || draw(), 3000);

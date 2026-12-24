@@ -23,23 +23,9 @@ export const VOICE = {
   max: 2, // 町の声が同時に出る数
 };
 
-// ── いまの都のようす。知らない条件は null のままにすると、その台詞は出さない ──
-const plain = (hour) => ({ hour, season: 'spring', sakura: true, weather: 'clear', open: 'east', era: 'shotai' });
-let envOf = plain;
-export const env = (f) => (envOf = (h) => ({ ...plain(h), ...f(h) }));
-
-const ERA = ['shotai', 'yocho', 'zenya', 'tojitsu', 'chokugo', 'yoha', 'engi', 'koki'];
-const eraOK = (spec, era) =>
-  spec == null ||
-  [].concat(spec).some((s) => {
-    const m = /^(>=|<=|<|>)?(\w+)$/.exec(String(s)),
-      a = ERA.indexOf(era),
-      b = m ? ERA.indexOf(m[2]) : -1;
-    if (a < 0 || b < 0) return false;
-    return m[1] === '>=' ? a >= b : m[1] === '<=' ? a <= b : m[1] === '<' ? a < b : m[1] === '>' ? a > b : a === b;
-  });
-
-const bucket = (h) => (h >= 4 && h < 6 ? 'dawn' : h >= 6 && h < 11 ? 'morning' : h >= 11 && h < 14 ? 'noon' : h >= 14 && h < 17 ? 'afternoon' : h >= 17 && h < 19 ? 'dusk' : 'night');
+// いまの都のようす（季節・天気・市の日・時代）は quest.js の world() にそろえてある
+const { eraOK, bucket } = quest;
+export const env = quest.env;
 // 文の中の言葉から、言ってよい時間帯を決める（今の版の HEIAN_SPEECH_TIME_WORDS と同じ）
 const WORDS = [
   [/今朝|お早う|朝のうち|朝の鐘|朝餉|夜明け/, ['dawn', 'morning']],
@@ -192,8 +178,28 @@ const roleOf = (w, tags, h) => {
 };
 // 歩いている人は、行く手にこちらがいると脇へよける。materials.js の「人」の頂点シェーダーと同じ式（片方を直したら、もう片方も直す）
 const step = (a, b, x) => ((x = Math.min(1, Math.max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
+// 話している間だけ、その通行人の時計を止める（materials.js の「人」が同じ値を見る）。話し終えたら、少し急いで元の歩みに追いつく
+const stop = (U.uStop = { value: new THREE.Vector4(1e9, 1e9, 0, -99) }).value;
+let held = null,
+  heldAt = 0;
+function hold(w, on) {
+  if (on) {
+    const v = place(w),
+      E = U.uEye.value;
+    held = w;
+    heldAt = U.uT.value - (w.o.x === stop.x && w.o.z === stop.y ? stop.z : 0); // 追いつく途中の人なら、いまの所で止める
+    stop.set(w.o.x, w.o.z, U.uT.value - heldAt, Math.atan2(E.x - v.x, E.z - v.z));
+  } else {
+    held = null;
+    stop.w = -99;
+  }
+}
+function easeStop(dt) {
+  if (held) stop.z = Math.max(0, U.uT.value - heldAt);
+  else if (stop.z > 0) stop.z = Math.max(0, stop.z - dt * 1.2);
+}
 const place = (w) => {
-  const q = walkAt(w.o, U.uT.value),
+  const q = walkAt(w.o, U.uT.value - (w.o.x === stop.x && w.o.z === stop.y ? stop.z : 0)),
     E = U.uEye.value;
   if (w.o.walk[0] > 0.01) {
     const f = [sin(q.yaw), cos(q.yaw)],
@@ -214,7 +220,8 @@ function collect(eye) {
       d = hypot(v.x - eye.x, v.z - eye.z);
     if (d > VOICE.reach) continue;
     const tags = tagsAt(v.x, v.z);
-    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => hidden(w.o) }, { d, tags, who: roleOf(w, tags, hourNow()) })));
+    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => hidden(w.o), stop: (on) => hold(w, on) }, { d, tags, who: roleOf(w, tags, hourNow()) })));
+    w.p.name = w.p.who === '庶民' ? '町の人' : w.p.who;
   }
   for (const n of cast.near) {
     if (n.d > VOICE.reach || n.now.doing === '寝る') continue;
@@ -341,7 +348,14 @@ function chat(now, e, ok) {
   }
   return false;
 }
+// 話しかけられる通行人（talk.js が、手の届く所だけ見る）。台詞が無いときのひとことも、ここから出す
+export const passers = () => cands.filter((p) => !p.id && p.d < 12);
+export const remark = (p) => lineFor(p, quest.world(hourNow()));
+export const rolesOf = (who) => WHO[who] || [who];
+let before = 0;
 export function tick(now, eye, cam) {
+  easeStop(Math.min(0.2, (now - before) / 1000));
+  before = now;
   if (!L || eye.fly) return;
   if (now - scanned > VOICE.scan) {
     scanned = now;
@@ -363,7 +377,7 @@ export function tick(now, eye, cam) {
     c.next = now + Math.min(TALK.bubbleSec, 2.2 + l[1].length * 0.09) * 1000;
   }
   if (chats.length) return;
-  const e = envOf(hourNow()),
+  const e = quest.world(hourNow()),
     ok = (q) => (rest.get(q.key) || 0) < now && free(q, cam, eye);
   // 近くまで寄った人は、間をおかずに声をかけてくる（1人1回）
   if (now - spoke > 700 && live.length < VOICE.max + 1) {
