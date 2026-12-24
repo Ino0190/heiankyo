@@ -2,6 +2,8 @@ import { hypot, round, $ } from './core.js';
 import { whereAt } from './day.js';
 import * as quest from './quest.js';
 import * as town from './town.js';
+import * as carry from './carry.js';
+import * as cast from './cast.js';
 /* 頼みごとの一覧：受けている頼みごとと、次に会う人。まだ受けていない頼みごとの、近くの入口も出す。
    次に会う人は書き置きを持たず、会話の条件（quest.leads）から毎回さがす。進んだことの知らせ（受けた・手がかり・済ませた・品）もここ */
 const ui = document.createElement('div');
@@ -28,7 +30,7 @@ export async function load(lines, spots, hour, e) {
   world = await (await fetch('data/people.json')).json();
   btn.hidden = false;
 }
-function toast(t) {
+export function toast(t) {
   const el = document.createElement('div');
   el.textContent = t;
   $('qToast').append(el);
@@ -48,13 +50,21 @@ function spot(d) {
     const p = world.people.find((q) => q.id === d.char),
       now = p && whereAt(p, h, (c) => (c === 'east' || c === 'west' ? quest.world(h).open === c : quest.cond(c, { hour: h }) === true), world);
     if (!p) return null;
+    // 置き物の場面（泥にはまった牛車など）に出ている間は、その場所
+    const sp = cast.away.has(d.char) && Object.values(L.setpieces || {}).find((s) => (s.parts || []).some((q) => q.who === d.char));
+    if (sp) return { name: p.name, x: sp.at.x * 0.1, z: sp.at.z * 0.1 };
     return now && !now.hidden ? { name: p.name, x: now.x, z: now.z } : { name: p.name, away: '今は会えない。時刻を変えてみよう' };
   }
   if (d.hid) {
     const o = town.whereIs(d.hid);
     if (o) return { name: o.name, x: o.x, z: o.z };
   }
-  if (!d.who) return null;
+  // 決まった役・仕草の人（闇市の売り手・紙を数える官人など）
+  const roles = [].concat(d.who || []),
+    one = town.whereIs((q) => !q.hid && roles.includes(q.who) && (d.life ? [].concat(d.life).includes(q.life) : q.who === '闇市の売り手'));
+  if (one) return { name: one.name, x: one.x, z: one.z };
+  if (roles.includes('闇市の売り手')) return { name: '闇市の売り手', away: '七条の辻に、夜（戌の刻を過ぎて）' };
+  if (!d.who || d.life) return null;
   const at = [].concat(d.at || []).find((a) => places[a]);
   return { name: [].concat(d.who)[0], x: places[at]?.x, z: places[at]?.z, any: true, place: places[at]?.name };
 }
@@ -76,7 +86,7 @@ export function next(id) {
 }
 export function lists() {
   const ids = Object.keys(L.quests).filter((k) => !k.includes(':')),
-    going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id) })),
+    going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id), c: carry.hint(id) })),
     fresh = ids
       .filter((k) => quest.get(k) < 1)
       .map((id) => ({ id, s: next(id) }))
@@ -99,7 +109,7 @@ function draw() {
       return u;
     };
   box.replaceChildren(el('h2', '受けている頼みごと'));
-  box.append(going.length ? list(going.map((q) => row(quest.nameOf(q.id), q.s ? `${q.s.name}に会う。${way(q.s)}` : '今は進められない。時刻や日が変わると進むことがある'))) : el('p', 'まだありません'));
+  box.append(going.length ? list(going.map((q) => row(quest.nameOf(q.id), q.c ? `${q.c.text}。${way(q.c)}` : q.s ? `${q.s.name}に会う。${way(q.s)}` : '今は進められない。時刻や日が変わると進むことがある'))) : el('p', 'まだありません'));
   box.append(el('h2', '近くで困っている人'), fresh.length ? list(fresh.slice(0, 5).map((q) => row(q.s.name, way(q.s)))) : el('p', '今の時刻にはいません'));
   const it = Object.entries(quest.items());
   if (it.length) box.append(el('h2', '持ち物'), el('p', it.map(([n, k]) => n + (k > 1 ? '×' + k : '')).join('、')));
