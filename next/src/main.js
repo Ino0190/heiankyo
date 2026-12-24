@@ -23,6 +23,7 @@ import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as setpiece from './setpiece.js';
 import * as voices from './voices.js';
+import * as laundry from './laundry.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
 const T0 = performance.now(),
   { eye, view } = controls,
@@ -73,6 +74,7 @@ export function frame(now, still) {
   eaves.tick(cam.position);
   rows.tick(cam.position);
   oni.tick(cam.position);
+  laundry.tick(cam, now);
   cast.tick(cam.position, light.sky.hour, (c) => c === 'east'); // 日付ができるまでは、いつも東市の日
   if (story) {
     setpiece.tick(now, dt, eye);
@@ -113,6 +115,7 @@ await Promise.all([
   tiles.load((p) => say(`都を建てています　${round(p * 100)}％`)),
 ]);
 life.load();
+laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 light.setHour(6.8);
 controls.go('楼上');
 frame(performance.now(), true);
@@ -135,6 +138,7 @@ window.heian = {
   unknown: quest.unknown,
   setpieces: setpiece.info,
   voices,
+  laundry,
   boot: () => boot,
   pixels: R.domElement,
 }; // 検査（tools/shot.mjs）用
