@@ -1,32 +1,39 @@
-import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from './core.js';
-import { $ } from './core.js';
-import { GATE_N, GATE_S, TREES } from './ledger.js';
-import { U } from './air.js';
-import { scene, pickLevels } from './scatter.js';
-import * as terrain from './terrain.js';
-import * as land from './land.js';
-import * as tiles from './tiles.js';
-import * as eaves from './eaves.js';
-import * as rows from './rows.js';
-import * as oni from './oni.js';
-import * as green from './green.js';
-import * as life from './life.js';
-import * as light from './light.js';
-import * as controls from './controls.js';
-import { floorAt, move } from './solid.js';
-import './sky.js';
-import * as models from './models.js';
-import * as treeshapes from './treeshapes.js';
-import * as cast from './cast.js';
-import * as legacy from './legacy.js';
-import * as quest from './quest.js';
-import * as talk from './talk.js';
-import * as setpiece from './setpiece.js';
-import * as voices from './voices.js';
-import * as laundry from './laundry.js';
-import * as town from './town.js';
-import * as questlist from './questlist.js';
-import * as carry from './carry.js';
+import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from './core/core.js';
+import { $ } from './core/core.js';
+import { GATE_N, GATE_S, TREES } from './core/ledger.js';
+import { U } from './environment/air.js';
+import { scene, pickLevels } from './presentation/scatter.js';
+import * as terrain from './world/terrain.js';
+import * as land from './world/land.js';
+import * as tiles from './world/tiles.js';
+import * as eaves from './world/eaves.js';
+import * as rows from './world/rows.js';
+import * as oni from './world/oni.js';
+import * as green from './world/green.js';
+import * as props from './world/props.js';
+import * as laundry from './world/laundry.js';
+import * as body from './people/body.js';
+import * as life from './people/life.js';
+import * as light from './environment/light.js';
+import * as clock from './environment/clock.js';
+import * as season from './environment/season.js';
+import * as rain from './environment/rain.js';
+import * as controls from './player/controls.js';
+import { floorAt, move } from './world/solid.js';
+import './environment/sky.js';
+import * as models from './presentation/models.js';
+import * as treeshapes from './world/treeshapes.js';
+import * as cast from './people/cast.js';
+import * as legacy from './story/legacy.js';
+import * as quest from './story/quest.js';
+import * as talk from './story/talk.js';
+import * as setpiece from './story/setpiece.js';
+import * as voices from './story/voices.js';
+import * as town from './story/town.js';
+import * as carry from './story/carry.js';
+import * as questlist from './story/questlist.js';
+import * as tick from './core/tick.js';
+import './ui/clock.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
 const T0 = performance.now(),
   { eye, view } = controls,
@@ -73,19 +80,7 @@ export function frame(now, still) {
   cam.updateMatrixWorld();
   U.uEye.value.copy(cam.position);
   light.aim(eye, half, far ? 760 : half * 0.82, ground);
-  tiles.tick(now, eye, far ? eye.up : 0, z);
-  eaves.tick(cam.position);
-  rows.tick(cam.position);
-  oni.tick(cam.position);
-  laundry.tick(cam, now);
-  cast.tick(cam.position, light.sky.hour, (c) => c === 'east'); // 日付ができるまでは、いつも東市の日
-  if (story) {
-    setpiece.tick(now, dt, eye);
-    town.tick(eye, light.sky.hour);
-    carry.tick(eye, cam);
-    voices.tick(now, eye, cam); // talk.tick より先（出した吹き出しを同じコマで置く）
-    talk.tick(now, eye, cam);
-  }
+  tick.run({ now, dt, eye, cam, zoom: z, far });
   pickLevels(cam);
   R.info.reset();
   R.render(scene, cam);
@@ -104,9 +99,28 @@ export function frame(now, still) {
     resize();
   } // 重い機種では解像度を下げる
 }
+// 毎フレームの仕事の一覧（core/tick.js）。上から順に動く。2つ目の数＝何msおきか（0＝毎フレーム）
+const told = () => story;
+tick.every('時計', 0, (f) => clock.tick(f.dt));
+tick.every('雨', 250, () => rain.tick());
+tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom));
+tick.every('軒先の瓦', 0, (f) => eaves.tick(f.cam.position)); // 目が4m動いたときだけ詰め直す（eaves.js）
+tick.every('暮らしの小物', 250, (f) => props.tick(f.cam.position));
+tick.every('丸瓦の列', 0, (f) => rows.tick(f.cam.position));
+tick.every('鬼瓦', 0, (f) => oni.tick(f.cam.position));
+tick.every('洗濯物', 0, (f) => laundry.tick(f.cam, f.now)); // 目が6m動いたときだけ詰め直す（laundry.js）
+tick.every('引き止めている人', 0, (f) => body.tick(f.dt));
+tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now().hour, (c) => clock.on(c))); // 予定の条件（東市の日・雨…）は clock.js が答える
+tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
+tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
+tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
+tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
+tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
-await terrain.load();
+await Promise.all([terrain.load(), clock.load()]);
+season.settle(); // その日の草木の様子
 U.uTreeNear.value = TREES.near;
+U.uWillowNear.value = TREES.willow;
 U.uSlope.value = (terrain.Y(0, GATE_S) - terrain.Y(0, GATE_N)) / (GATE_S - GATE_N);
 await models.load(); // 今の版から書き出した形（牛車・人）。人の形は cast.js が読む前にそろえておく
 await Promise.all([
@@ -117,11 +131,13 @@ await Promise.all([
   rows.load(),
   oni.load(),
   cast.load(),
+  props.load(),
   tiles.load((p) => say(`都を建てています　${round(p * 100)}％`)),
 ]);
 life.load();
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
-light.setHour(6.8);
+clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
+light.settle();
 controls.go('楼上');
 frame(performance.now(), true);
 boot = (performance.now() - T0) / 1000;
@@ -134,10 +150,12 @@ window.heian = {
   scene,
   go: controls.go,
   gaze: controls.gaze,
-  setHour: light.setHour,
+  setHour: (h) => (clock.setHour(h), light.settle()),
+  setDay: (d) => (clock.setDay(d), light.settle()),
+  clock: clock.now,
   move: (x, z) => move(eye, x, z),
   near: cast.near,
-  busy: () => tiles.busy() || eaves.busy() || rows.busy(),
+  busy: () => tiles.busy() || eaves.busy() || rows.busy() || props.busy(),
   story: () => story,
   quest: quest.Q,
   unknown: quest.unknown,
@@ -146,9 +164,9 @@ window.heian = {
   laundry,
   town,
   carry,
-  talk,
   questlist,
   boot: () => boot,
+  ticks: tick.report,
   pixels: R.domElement,
 }; // 検査（tools/shot.mjs）用
 if (!new URLSearchParams(location.search).has('still')) R.setAnimationLoop(() => frame(performance.now()));
@@ -159,17 +177,16 @@ if (new URLSearchParams(location.search).get('story') !== '0')
     .then(async ({ L, P }) => {
       const places = await (await fetch('data/places.json')).json();
       talk.ready(L);
-      talk.clock(() => light.sky.hour);
+      talk.clock(() => clock.now().hour);
       setpiece.load(L);
-      voices.clock(() => light.sky.hour);
-      voices.load(L, places, life.crowd);
       quest.setNames(L.quests);
-      town.load(L, () => light.sky.hour);
-      carry.load(L, () => light.sky.hour, questlist.toast);
+      voices.load(L, places, life.crowd);
+      town.load(L);
+      carry.load(L);
       talk.source(town.folk); // 物語の人を先に、通行人を後に
       talk.source(voices.passers);
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
-      questlist.load(L, places, () => light.sky.hour, eye);
+      await questlist.load(L, places, eye);
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));
