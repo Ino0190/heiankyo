@@ -36,6 +36,11 @@ export function set(expr) {
     }
   save();
 }
+// ほかの頼みごとが済むと、いっしょに済むもの。今の版の手ほどきは、牛車の礼をもらうと終わる
+const WITH = [{ if: { lesson_rajomon: 1, kuruma_nukarumi: 9 }, set: 'lesson_rajomon=9' }];
+bus.on('quest.set', () => {
+  for (const w of WITH) if (Object.entries(w.if).every(([k, v]) => get(k) >= v)) set(w.set);
+});
 export const DONE = { koi_jama: 15 }; // これだけ終わりの値が違う（今の版の HEIAN_QUEST_DONE）。ほかは 9
 export const done = (id) => get(id) >= (DONE[id] || 9);
 let names = {};
@@ -94,6 +99,9 @@ function one(p, ctx) {
   }
   if ((m = /^gate:(\w+)$/.exec(p))) return !!Q.gate?.[m[1]];
   if ((m = /^has:(.+)$/.exec(p))) return !!bag[m[1]];
+  // 羅城門の下の流れ者が都にいるか（nm_hama の 3・4＝南へ下った）
+  if (p === 'hama:here') return get('nm_hama') < 3;
+  if (p === 'hama:gone') return get('nm_hama') >= 3;
   if (p === 'robot') return true;
   if ((m = /^robot(Tin|Maru|Spider)$/.exec(p))) return m[1] === 'Tin'; // ロボットを選べるようになるまでは、いつも鉄の童
   // 暦・時刻・天気・季節・市の日の言葉は clock.js（予定・声と同じ答え）

@@ -25,7 +25,7 @@ export const VIEWS = {
   羅城門: { x: 20, z: 4470, up: 1.6, yaw: PI - 0.2, pitch: 0.02, fov: 58, walk: true }, // 作業5の試し：泥にはまった牛車のそば
   空: { x: -150, z: 5230, up: 330, yaw: 0.05, pitch: -0.19, fov: 48, fly: true },
 };
-export const LOD = { near: 110, mid: 620 }; // 建物の「近」「中」に替える距離
+export const LOD = { near: 110, mid: 620, ditch: 460 }; // 建物の「近」「中」に替える距離。ditch＝堀や側溝を、地面をくり抜いて見せる距離（その先は水の色で塗る。mid より近くする）
 export const TALK = { reach: 3, bubbles: 3, bubbleSec: 6 }; // 話せる距離(m)・吹き出しの同時の数・出ている秒
 export const EAVES = { reach: 70, fine: 22, step: 4 }; // 軒先の瓦を描く距離、細かい形にする距離、詰め直すまでに動く距離
 export const TREES = { near: 70, willow: 45 }; // 今の版の木の形（葉の板）を使う距離(m)。その先は新しい土台の丸い塊（treeshapes.js）。willow＝柳の距離（今の版の柳は1本 3,600 三角形と重く、70m では楼上で上限を超えた）。季節（花・紅葉・落葉）は environment/season.js
