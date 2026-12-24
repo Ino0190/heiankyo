@@ -9,7 +9,13 @@ import { tagsAt } from './voices.js';
 import * as quest from './quest.js';
 /* 物語の人：頼みごとのために町に立っている人。置き場所・服・出る時刻・出る条件は、今の版の HEIAN_LINES.town のまま（長さは 0.1m 単位）。
    近くへ来たときに1人ずつ形を作り、条件が外れたら隠す。話す相手としては talk.js に渡す
-   まだ扱わない項目：拾う物（pickup）・運ぶ物（lift・deliver・things）・渡す橋（bridge）・出来事（moment）・見回り（patrol）・店（site） */
+   拾う物・運ぶ物（pickup・lift・deliver）は carry.js。まだ扱わない項目：小物（things）・渡す橋（bridge）・出来事（moment）・見回り（patrol）・店（site） */
+// 今の版では別のプログラムが立たせている人。頼みごとの入口になる人だけ、ここに書く
+const MORE = [
+  { id: 'yamiichi', hours: [20, 4], people: [{ x: 8470, z: 34300, who: '闇市の売り手', name: '闇市の売り手', robe: 6048310, face: 0 }, { x: 8500, z: 34330, who: '闇市の売り手', name: '闇市の売り手', robe: 6969928, face: 1.57 }] },
+  { id: 'zusho', hours: [7, 17], people: [{ x: -3750, z: -3620, who: '官人', name: '図書寮の官人', life: 'paper-count', tags: ['zusho'], robe: 0x24405f, face: 0 }] },
+  { id: 'kamiyain', hours: [7, 17], people: [{ x: -9010, z: -700, who: '人夫', name: '紙干しの人夫', life: 'dry', tags: ['kamiyain'], robe: 8021584, face: 0 }] },
+];
 const D = 0.1,
   DRAW = 160,
   UP = new THREE.Vector3(0, 1, 0);
@@ -18,7 +24,7 @@ let hourNow = () => 12,
   looked = 0;
 export function load(L, hour) {
   hourNow = hour;
-  for (const e of L.town || [])
+  for (const e of [...(L.town || []), ...MORE])
     (e.people || []).forEach((p, i) =>
       all.push({
         e,
@@ -32,7 +38,8 @@ export function load(L, hour) {
         z: p.z * D,
         on: false,
         m: null,
-        tags: tagsAt(p.x * D, p.z * D),
+        life: p.life,
+        tags: new Set([...tagsAt(p.x * D, p.z * D), ...(p.tags || [])]),
         v: new THREE.Vector3(p.x * D, 0, p.z * D),
         pos() {
           return this.v;
@@ -94,7 +101,7 @@ export function tick(eye, hour, now = performance.now()) {
 }
 // 一覧（questlist.js）用：その hid の人が、いま（または時刻だけ合わずに）いる所
 export const whereIs = (hid) => {
-  const o = all.filter((q) => q.hid === hid),
+  const o = all.filter((q) => (typeof hid === 'function' ? hid(q) : q.hid === hid)),
     h = hourNow();
   return o.find((q) => present(q, h)) || null;
 };

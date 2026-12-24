@@ -45,7 +45,7 @@ function start(p) {
   if (!p || !L) return;
   let d = p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
   if (!d && !p.setpiece && (p.hid || !p.id)) {
-    d = quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key }, hourNow());
+    d = quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key, life: p.life }, hourNow());
     if (!d) {
       const t = other.remark(p);
       d = { id: 'say:' + p.key, title: p.name, start: 's', nodes: { s: { t: t || 'またな', end: true } } };
@@ -76,7 +76,7 @@ function show(id) {
     quest.note('無い節', d.id + '.' + id);
     return close();
   }
-  box.querySelector('p').textContent = pick(n.t);
+  box.querySelector('p').textContent = quest.said(pick(n.t));
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
   quest.give(n.give);

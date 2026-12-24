@@ -109,7 +109,7 @@ function one(p, ctx) {
       b = +m[3];
     return m[2] === '>=' ? a >= b : m[2] === '<=' ? a <= b : m[2] === '<' ? a < b : m[2] === '>' ? a > b : a === b;
   }
-  if ((m = /^chance:(\d+)$/.exec(p))) return fnv(String(ctx.who || '') + '|' + today()) % 100 < +m[1];
+  if ((m = /^chance:(\d+)$/.exec(p))) return fnv(String(ctx.who || '') + '|' + world().day) % 100 < +m[1];
   if (p === 'day') return ctx.hour >= 6 && ctx.hour < 18; // 今の版と同じ区切り
   if (p === 'night') return ctx.hour >= 19 || ctx.hour < 4.5;
   if ((m = /^done>=(\d+)$/.exec(p))) return Object.keys(names).filter((k) => !k.includes(':') && done(k)).length >= +m[1];
@@ -142,7 +142,18 @@ export function cond(c, ctx) {
 }
 
 // 文に @（プログラムが文を作る印）があるか。あれば、その会話は出さない
-const atText = (t) => [].concat(t ?? []).some((s) => typeof s === 'string' && s.startsWith('@'));
+// プログラムが作る文のうち、扱えるもの
+const MADE = {
+  '@tanomiDobu': () => {
+    if (get('kazari') < 1) {
+      give('撫子');
+      set('kazari=1');
+    }
+    return '子らが摘んできた撫子よ。部屋にでも飾っとくれ';
+  },
+};
+export const said = (t) => MADE[t]?.() ?? t;
+const atText = (t) => [].concat(t ?? []).some((s) => typeof s === 'string' && s.startsWith('@') && !MADE[s]);
 const LATER = ['life', 'spot']; // まだ扱わない項目（決まった仕草の人・場所そのものとの会話）
 
 // 人に出す会話を1本選ぶ（今の版の heianDialogFor の、名前のある人の部分と同じ順番）
@@ -197,9 +208,9 @@ export const entryOf = (L, d) => {
   }
   return null;
 };
-const usable = (d, hour, who) => !LATER.some((k) => d[k] != null) && !Object.values(d.nodes || {}).some((n) => atText(n.t)) && timeOK(d, hour) && cond(d.if, { hour, who }) === true;
+const usable = (d, hour, who, life) => !LATER.some((k) => d[k] != null && !(k === 'life' && [].concat(d.life).includes(life))) && !Object.values(d.nodes || {}).some((n) => atText(n.t)) && timeOK(d, hour) && cond(d.if, { hour, who }) === true;
 export function dialogForOther(L, c, hour) {
-  const ok = L.dialogs.filter((d) => !d.char && usable(d, hour, c.key));
+  const ok = L.dialogs.filter((d) => !d.char && usable(d, hour, c.key, c.life) && (!c.life || d.life));
   if (c.hid) {
     const d = ok.find((d) => d.hid === c.hid && d.if);
     if (d) return d;
@@ -219,7 +230,7 @@ export function leads(L, id, hour) {
     for (const d of L.dialogs)
       for (const m of new Set([...String(d.if || '').matchAll(/(?:^|&)\s*q:(\w+)/g)].map((m) => m[1]))) about.has(m) ? about.get(m).push(d) : about.set(m, [d]);
   return (about.get(id) || []).filter((d) => {
-    if (!usable(d, hour, d.char || d.hid || '')) return false;
+    if (!usable(d, hour, d.char || d.hid || '', [].concat(d.life || [])[0])) return false;
     if (v < 1) return entryOf(L, d) === id;
     return new RegExp('(^|&)\\s*q:' + id + '\\b').test(String(d.if || '')) && Object.values(d.nodes).some((n) => [].concat(n.set || []).some((e) => new RegExp('^' + id + '=(\\d+)').exec(e)?.[1] > v || !String(e).startsWith(id + '=')));
   });

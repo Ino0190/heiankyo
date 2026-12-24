@@ -26,6 +26,7 @@ import * as voices from './voices.js';
 import * as laundry from './laundry.js';
 import * as town from './town.js';
 import * as questlist from './questlist.js';
+import * as carry from './carry.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
 const T0 = performance.now(),
   { eye, view } = controls,
@@ -81,6 +82,7 @@ export function frame(now, still) {
   if (story) {
     setpiece.tick(now, dt, eye);
     town.tick(eye, light.sky.hour);
+    carry.tick(eye, cam);
     voices.tick(now, eye, cam); // talk.tick より先（出した吹き出しを同じコマで置く）
     talk.tick(now, eye, cam);
   }
@@ -143,6 +145,7 @@ window.heian = {
   voices,
   laundry,
   town,
+  carry,
   talk,
   questlist,
   boot: () => boot,
@@ -162,6 +165,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       voices.load(L, places, life.crowd);
       quest.setNames(L.quests);
       town.load(L, () => light.sky.hour);
+      carry.load(L, () => light.sky.hour, questlist.toast);
       talk.source(town.folk); // 物語の人を先に、通行人を後に
       talk.source(voices.passers);
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
