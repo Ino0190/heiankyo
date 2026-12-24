@@ -36,7 +36,7 @@ export const nearShape = (type, variant = 0) => {
 };
 export const farShape = (type) => person(type, true).geo();
 // 描くための形の入れ物。歩き方 iW（速さ・道のり・ずらし・横幅）と色 iC（rgb・どう動くか）と坂 iW2 を、1人ずつ持つ
-// iC.a：1=道を往復する人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人・場面の人）
+// iC.a：1=道を往復する人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人・場面の人） 4=置いた場所で片足を振り上げる人（蹴鞠）
 export function bodies(geo, n) {
   for (const [name, size] of [
     ['iW', 4],

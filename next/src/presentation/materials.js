@@ -94,6 +94,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x);int id=int(aM+.5);
     if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
+    if(iC.a>3.5&&(id==20||id==23)){float h=id==20?.8:.9,y=min(P.y-h,0.),z=P.z,a=iW.w;P.z=z*cos(a)-y*sin(a);P.y=h+(P.y-h-y)+y*cos(a)+z*sin(a);} // 4＝置いた場所で、片足を前へ振り上げる人（蹴鞠）。iW.w＝角度
     if(id==22){float a=s/.95,y=P.y-.95,z=P.z;P.y=.95+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);}
     if(iC.a<1.5||own)P.y+=abs(sw)*.03;float fd=held&&uStop.w>-9.?uStop.w-atan(instanceMatrix[2].x,instanceMatrix[2].z):hd,ch=cos(fd),sh=sin(fd); /* 話している間はこちらを向く */ P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2;
     if((iC.a<1.5||own)&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<25.){ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,1.05-abs(e))*(1.-smoothstep(1.2,4.,abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）`,

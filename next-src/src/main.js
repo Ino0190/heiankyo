@@ -32,6 +32,7 @@ import * as setpiece from './story/setpiece.js';
 import * as voices from './story/voices.js';
 import * as town from './story/town.js';
 import * as carry from './story/carry.js';
+import * as kemari from './story/kemari.js';
 import * as fish from './story/fish.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
@@ -117,6 +118,7 @@ tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), to
 tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
 tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
 tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
+tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
@@ -168,6 +170,7 @@ window.heian = {
   town,
   carry,
   fish,
+  kemari,
   questlist,
   boot: () => boot,
   ticks: tick.report,

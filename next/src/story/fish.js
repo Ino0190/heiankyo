@@ -35,7 +35,7 @@ ui.innerHTML = `<style>
 #fishBox .cs{display:flex;gap:8px}#fishBox .cs button{flex:1;min-height:52px;font-size:18px;background:rgba(255,255,255,.12)}
 #fishBox .cs button.main{flex:2;background:#2f6a8f;touch-action:none;user-select:none;-webkit-user-select:none}#fishBox .cs button.main.on{background:#4a90bb}
 #fishBox [hidden]{display:none!important}
-body.fishing :is(#talkBtn,#actBtn,#liftBtn,#stick,footer){display:none!important}
+body.playing :is(#talkBtn,#actBtn,#liftBtn,#stick,footer){display:none!important}
 @media (max-width:600px){#fishBtn{left:calc(50% - 65px);padding:0 16px;font-size:16px;white-space:nowrap}}
 </style><button id="fishBtn" hidden></button><section id="fishBox" hidden aria-label="釣り"><h2></h2><p aria-live="polite"></p><div class="fight"><span>寄せた</span><div class="bar"><i style="background:#4a90bb"></i></div><span>糸の張り</span><div class="bar"><i></i></div></div><div class="cs"></div></section>`;
 document.body.append(ui);
@@ -57,7 +57,7 @@ function open(S, eye) {
   if (!quest.items()[ROD]) return bus.emit('notice', { t: 'そばの釣り人に話しかけて、竿を借りよう' });
   const a = Math.atan2(S.lx - S.x, S.lz - S.z);
   Object.assign(eye, { x: S.x, z: S.z, yaw: a + Math.PI, pitch: S.dy < -1 ? -0.38 : -0.24 });
-  document.body.classList.add('fishing');
+  document.body.classList.add('playing');
   talk.pause(true);
   F = { S, fx: sin(a), fz: cos(a), hx: S.x + sin(a) * S.cast, hz: S.z + cos(a) * S.cast, wy: Y(S.x, S.z) + S.dy };
   box.hidden = false;
@@ -65,7 +65,7 @@ function open(S, eye) {
   cast();
 }
 function close() {
-  document.body.classList.remove('fishing');
+  document.body.classList.remove('playing');
   talk.pause(false);
   F = null;
   box.hidden = true;
