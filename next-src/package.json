@@ -1,0 +1,1 @@
+{"type":"module","private":true,"scripts":{"start":"node tools/serve.mjs","shot":"node tools/shot.mjs"},"devDependencies":{"playwright-core":"1.57.0"}}

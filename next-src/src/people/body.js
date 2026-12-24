@@ -1,0 +1,51 @@
+import { THREE, col } from '../core/core.js';
+import { PERSON } from '../core/ledger.js';
+import { Y } from '../world/terrain.js';
+import { floorAt } from '../world/solid.js';
+import { person, personNear, personKinds } from './people.js';
+import { MAT } from '../presentation/materials.js';
+import { scene } from '../presentation/scatter.js';
+/* 人の体：どの人も、ここで決めた同じやり方で描く。
+   名前の無い通行人（life.js）・名前のある人（cast.js）・置き物の場面の人（figure.js）は、行き先と動きの決め方だけが違う。
+   官人・庶民・女の見分け方、衣の色、距離ごとの形、立つ高さ、描くための形の準備は、ここにしか書かない */
+
+// 衣の色（種類ごと）。robe(種類, f) の f は 0〜1 の乱数
+export const ROBES = {
+  官: [0x5b2a55, 0x8f2f2a, 0x2f5a44, 0x24405f, 0x28242a],
+  庶: [0x7a3b3a, 0x3f5574, 0x6b6a45, 0x8c6a45, 0x4d4a55, 0x9a8f7c, 0x5a6d58, 0xa5603f],
+  女: [0xb5566a, 0xd59a5a, 0x7f5a8c, 0x5f8a7a, 0xc9b48a, 0xa84a3c],
+};
+export const robe = (type, f) => col(ROBES[type][Math.floor(f * ROBES[type].length) % ROBES[type].length]);
+// 呼び名・役目の言葉から、官人・庶民・女のどれの姿にするか
+export const kindOf = (text = '') => (/女|刀自|媼|尼|姫|娘|妻/.test(text) ? '女' : /官|衛士|史生|門番|検非違使|看督|舎人|兵|侍/.test(text) ? '官' : '庶');
+// 人が立つ高さ（地面＋その場所の床）
+export const standY = (x, z) => Y(x, z) + floorAt(x, z);
+// 種類ごとの、近くで見る姿の数（今の版の群衆の姿。variant はこの数で割った余り）
+export const variants = personKinds;
+// 距離ごとの形。近く（PERSON.near）は今の版の姿、その先は新しい土台の簡単な形
+export const levels = (type, variant = 0) => [
+  [personNear(type, variant), PERSON.near],
+  [person(type), PERSON.mid],
+  [person(type, true), PERSON.far],
+];
+export const nearShape = (type, variant = 0) => {
+  const s = personNear(type, variant);
+  return s.geo ? s.geo() : s.clone();
+};
+export const farShape = (type) => person(type, true).geo();
+// 描くための形の入れ物。歩き方 iW（速さ・道のり・ずらし・横幅）と色 iC（rgb・どう動くか）と坂 iW2 を、1人ずつ持つ
+// iC.a：1=道を往復する人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人・場面の人）
+export function bodies(geo, n) {
+  for (const [name, size] of [
+    ['iW', 4],
+    ['iC', 4],
+    ['iW2', 1],
+  ])
+    geo.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(n * size), size));
+  const m = new THREE.InstancedMesh(geo, MAT.人, n);
+  m.customDepthMaterial = MAT.人.userData.shadow;
+  m.castShadow = m.receiveShadow = true;
+  m.matrixAutoUpdate = false;
+  scene.add(m);
+  return m;
+}

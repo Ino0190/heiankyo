@@ -1,0 +1,83 @@
+import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
+import { $ } from '../core/core.js';
+import { VIEWS, GATE_S } from '../core/ledger.js';
+import { move } from '../world/solid.js';
+/* 見る場所・歩く・見回す・眺める */
+export const eye = { x: 0, z: 0, yaw: 0, pitch: 0 },
+  view = { name: '', zoom: 0, zoomTo: 0 };
+const keys = {},
+  stick = { x: 0, y: 0 };
+export function go(name) {
+  view.name = name;
+  for (const k of ['y', 'walk', 'fly']) delete eye[k];
+  Object.assign(eye, VIEWS[name]);
+  view.zoomTo = 0;
+  document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === name));
+  $('stick').hidden = !eye.walk;
+}
+export function gaze() {
+  view.zoomTo = view.zoomTo ? 0 : 1;
+  if (view.zoomTo && !eye.fly) {
+    eye.yaw = PI - Math.atan2(-eye.x, GATE_S - eye.z) * -1;
+    eye.pitch = eye.walk ? 0.004 : -0.008;
+  }
+} // 羅城門のほうへ寄る
+document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
+$('gaze').onclick = gaze;
+{
+  let last = null;
+  const c = $('view');
+  c.onpointerdown = (e) => {
+    last = [e.clientX, e.clientY];
+    c.setPointerCapture(e.pointerId);
+  };
+  c.onpointermove = (e) => {
+    if (!last) return;
+    const s = 0.0034 * lerp(1, 0.3, view.zoom);
+    eye.yaw += (e.clientX - last[0]) * s;
+    eye.pitch = clamp(eye.pitch + (e.clientY - last[1]) * s, -1.2, 1.1);
+    last = [e.clientX, e.clientY];
+  };
+  c.onpointerup = c.onpointercancel = () => (last = null);
+  const k = $('stick'),
+    n = k.firstElementChild,
+    set = (e) => {
+      const b = k.getBoundingClientRect();
+      let x = ((e.clientX - b.x) / b.width) * 2 - 1,
+        y = ((e.clientY - b.y) / b.height) * 2 - 1;
+      const l = max(1, hypot(x, y));
+      stick.x = x / l;
+      stick.y = y / l;
+      n.style.transform = `translate(${stick.x * 34}px,${stick.y * 34}px)`;
+    };
+  k.onpointerdown = (e) => {
+    k.setPointerCapture(e.pointerId);
+    set(e);
+  };
+  k.onpointermove = (e) => {
+    if (k.hasPointerCapture(e.pointerId)) set(e);
+  };
+  k.onpointerup = k.onpointercancel = () => {
+    stick.x = stick.y = 0;
+    n.style.transform = '';
+  };
+  addEventListener('keydown', (e) => {
+    if (e.target.tagName !== 'INPUT') keys[e.code] = 1;
+  });
+  addEventListener('keyup', (e) => (keys[e.code] = 0));
+  addEventListener('blur', () => {
+    for (const q in keys) keys[q] = 0;
+  });
+}
+export function tick(dt) {
+  view.zoom += (view.zoomTo - view.zoom) * min(1, dt * 1.6);
+  if (eye.fly) {
+    eye.z -= dt * 9 * cos(eye.yaw);
+    eye.x -= dt * 9 * sin(eye.yaw);
+  }
+  const f = (keys.KeyW || keys.ArrowUp || 0) - (keys.KeyS || keys.ArrowDown || 0) - stick.y,
+    s = (keys.KeyD || keys.ArrowRight || 0) - (keys.KeyA || keys.ArrowLeft || 0) + stick.x;
+  if (!eye.walk || !(f || s)) return;
+  const v = dt * (keys.ShiftLeft ? 12 : 4.2);
+  move(eye, (-sin(eye.yaw) * f + cos(eye.yaw) * s) * v, (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v);
+}

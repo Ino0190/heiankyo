@@ -1,0 +1,19 @@
+/* 知らせの受け渡し。ある機能が「こうなった」と知らせ、ほかの機能がそれを受けて自分の仕事をする。
+   知らせる側は、だれが受けるかを知らない（土蜘蛛は「跳んだ」と知らせるだけで、音・住人・砂煙・カメラはそれぞれが受ける）。
+   ほかの機能の中の状態を直接書き換えたくなったら、代わりにここで知らせる。
+
+   知らせの一覧（足したらここにも書く）
+   hour        { h }           時刻が変わった（environment/light.js）
+   talk.start  { id, setpiece } 話し始めた（story/talk.js）
+   talk.end    { id }          話し終えた（story/talk.js）
+   scene.take  { who }         置き物の場面がこの人を使う。いつもの場所には出さない（story/setpiece.js）
+   scene.free  { who }         場面が終わった。いつもの場所に戻す（story/setpiece.js）
+   quest.set   { key, value }  頼みごとの進み具合が変わった（story/quest.js） */
+const ears = new Map();
+export function on(type, fn) {
+  if (!ears.has(type)) ears.set(type, []);
+  ears.get(type).push(fn);
+}
+export function emit(type, data = {}) {
+  for (const fn of ears.get(type) || []) fn(data);
+}

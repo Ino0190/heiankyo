@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>人の形の見比べ</title>
+<style>html,body{margin:0;background:#cbb89a}canvas{display:block}</style>
+<canvas id="c" width="1280" height="720"></canvas>
+<script type="module">
+// 上の段＝今の版の群衆から書き出した形（data/models/person*.bin.gz）、下の段＝新しい土台の people.js の person()
+import * as THREE from '../vendor/three.module.min.js';
+import { person } from '../src/people/people.js';
+const R = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }), S = new THREE.Scene();
+S.background = new THREE.Color(0xcbb89a);
+S.add(new THREE.HemisphereLight(0xffffff, 0x8a7252, 1.6)); const L = new THREE.DirectionalLight(0xffffff, 2.2); L.position.set(3, 5, 6); S.add(L);
+const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 100); cam.position.set(0, 2.2, 13); cam.lookAt(0, 1.0, 0);
+const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: 2 });
+async function cur(i) {
+  const b = new Float32Array(await new Response((await fetch('../data/models/person' + i + '.bin.gz')).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), n = b.length / 12, g = new THREE.BufferGeometry(), t = (o, k) => { const a = new Float32Array(n * k); for (let j = 0; j < n; j++) for (let q = 0; q < k; q++) a[j * k + q] = b[j * 12 + o + q]; return a; };
+  g.setAttribute('position', new THREE.BufferAttribute(t(0, 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(t(3, 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(t(6, 3), 3)); return g;
+}
+for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(await cur(i), mat); m.position.set(-5.6 + i * 1.6, 1.3, 0); m.rotation.y = +(new URLSearchParams(location.search).get('ry') || 0); S.add(m); }
+['官', '庶', '女'].forEach((k, i) => { const g = person(k).geo(); const m = new THREE.Mesh(g, mat); m.position.set(-1.6 + i * 1.6, -1.1, 0); S.add(m); });
+R.render(S, cam); window.done = true;
+</script>

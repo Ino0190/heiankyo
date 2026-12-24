@@ -1,0 +1,8 @@
+[
+ {"name": "t1_晴れ_二月二十五日", "view": "楼上", "hour": 10, "day": 54, "calls": 2000, "tris": 2000},
+ {"name": "t2_曇り", "view": "楼上", "hour": 10, "day": 77, "calls": 2000, "tris": 2000},
+ {"name": "t3_雨", "view": "楼上", "hour": 10, "day": 66, "calls": 2000, "tris": 2000},
+ {"name": "t4_春の18時半", "view": "大路", "hour": 18.5, "day": 54, "calls": 2000, "tris": 2000},
+ {"name": "t5_夏の18時半", "view": "大路", "hour": 18.5, "day": 148, "calls": 2000, "tris": 2000},
+ {"name": "t6_雨の大路", "view": "大路", "hour": 10, "day": 66, "calls": 2000, "tris": 2000}
+]

@@ -1,0 +1,71 @@
+"""公開用の一式を作る。区画ごとの小さなファイルを束ねて、ファイルの数を減らす（GitHub の画面から上げやすくする）。
+
+  python3 tools/pack.py <出力先>
+
+- 区画（240m）ごとの 0_・1_（建物と地面）、w_（歩ける床）、e_・r_（瓦）を、960m四方ごとに data/p_A_B.bin へ並べる
+- 遠景の 2_ は起動時に全部読むので、data/far.bin に1つにまとめる
+- data/packs.json に「元の名前 -> [束, 始まり, 長さ]」を書く。中身は元の gzip のまま（作り直さない）
+- index.html は <html data-packs> にして、src/core.js の bytes() が束から切り出すようにする
+- それ以外（src・vendor・data の設定・人と木の形）はそのまま写す。tools・baseline などは入れない
+手元の data/ は変えない。"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+out = os.path.abspath(sys.argv[1])
+if os.path.exists(out) and os.listdir(out):
+    sys.exit('出力先が空ではありません: ' + out)
+files = subprocess.run(['git', '-C', root, 'ls-files', '-z'], capture_output=True, check=True).stdout.decode().split('\0')
+files = sorted(f for f in files if f and (f == 'index.html' or f.split('/')[0] in ('src', 'vendor', 'data')))
+cell = re.compile(r'data/([012werq])_(-?\d+)_(-?\d+)(\.bin)?\.gz$')
+groups, loose = {}, []
+for f in files:
+    m = cell.match(f)
+    if not m:
+        loose.append(f)
+        continue
+    k, a, b = m.group(1), int(m.group(2)), int(m.group(3))
+    groups.setdefault('far.bin' if k == '2' else f'p_{a // 4}_{b // 4}.bin', []).append(f)
+LIMIT = 8_000_000  # GitHub の画面から上げると、8.5MB を超えるファイルはエラーになる（井内さん 2026-12-23）
+split = {}
+for pack, fs in groups.items():
+    part, size, n = [], 0, 1
+    for f in fs:
+        z = os.path.getsize(os.path.join(root, f))
+        assert z <= LIMIT, f
+        if part and size + z > LIMIT:
+            split[pack if n == 1 else pack.replace('.bin', f'-{n}.bin')] = part
+            part, size, n = [], 0, n + 1
+        part.append(f)
+        size += z
+    split[pack if n == 1 else pack.replace('.bin', f'-{n}.bin')] = part
+groups = split
+for f in loose:
+    assert os.path.getsize(os.path.join(root, f)) <= LIMIT, f
+index = {}
+os.makedirs(os.path.join(out, 'data'))
+for pack, fs in sorted(groups.items()):
+    o = 0
+    with open(os.path.join(out, 'data', pack), 'wb') as w:
+        for f in fs:
+            b = open(os.path.join(root, f), 'rb').read()
+            w.write(b)
+            index[f[5:]] = [pack, o, len(b)]
+            o += len(b)
+for f in loose:
+    d = os.path.join(out, f)
+    os.makedirs(os.path.dirname(d), exist_ok=True)
+    if f == 'index.html':
+        s = open(os.path.join(root, f), encoding='utf-8').read()
+        assert s.count('<html lang="ja">') == 1
+        open(d, 'w', encoding='utf-8').write(s.replace('<html lang="ja">', '<html lang="ja" data-packs>'))
+    else:
+        shutil.copy2(os.path.join(root, f), d)
+json.dump(index, open(os.path.join(out, 'data', 'packs.json'), 'w'), separators=(',', ':'))
+n = sum(len(fs) for fs in groups.values())
+big = max(os.path.getsize(os.path.join(out, 'data', p)) for p in groups)
+print(f'{len(files)} ファイル -> {len(loose) + len(groups) + 1} ファイル（{n} 個を {len(groups)} 個の束に。いちばん大きい束 {big / 1e6:.1f}MB）')
