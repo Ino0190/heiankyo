@@ -1,0 +1,139 @@
+import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
+import { AVENUE } from '../core/ledger.js';
+import { U, AIR } from '../environment/air.js';
+import { Y } from '../world/terrain.js';
+import { roads } from '../world/land.js';
+import { oxcart } from './people.js';
+import { robe, levels, variants } from './body.js';
+import * as bus from '../core/bus.js';
+import { PLANT } from '../environment/season.js';
+import { MAT } from '../presentation/materials.js';
+import { scene, scatter, M4 } from '../presentation/scatter.js';
+/* 通行人・牛車・炊煙・花びら。歩く道のりは頂点シェーダーが計算する（CPU は毎フレーム何もしない） */
+const isRoad = (x, z) => {
+  const c = floor((x + 2560) / 2.5),
+    r = floor((z + 1280) / 2.5);
+  return c >= 0 && r >= 0 && c < roads.w && r < roads.h && roads.data[(r * roads.w + c) * 4] > 200;
+};
+// 炎と炊煙（どちらも板1枚。形はシェーダー）
+const card = (list, w, h, frag, o = {}) => {
+  const g = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
+    m = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: U,
+      vertexShader: `varying vec2 q;varying vec3 vW;varying float s;void main(){q=uv;vec3 c=instanceMatrix[3].xyz;s=fract(sin(c.x*12.9+c.z*78.2)*43758.5);vec3 f=normalize(vec3(c.x-cameraPosition.x,0.,c.z-cameraPosition.z)),r=vec3(-f.z,0.,f.x);vec3 p=c+r*position.x*float(${w})+vec3(0.,position.y*float(${h}),0.);vW=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      fragmentShader: `varying vec2 q;varying vec3 vW;varying float s;${AIR}uniform float uSmoke;void main(){${frag}\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+      ...o,
+    });
+  const x = new THREE.InstancedMesh(g, m, list.length);
+  list.forEach((p, i) => x.setMatrixAt(i, M4.makeTranslation(p.x, Y(p.x, p.z) + p.up, p.z)));
+  x.frustumCulled = false;
+  scene.add(x);
+  return x;
+};
+export const crowd = { 官: [], 庶: [], 女: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
+export function load() {
+  const carts = [],
+    add = (i, x, z, r, len, lane, slow) => {
+      const t = i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
+        k = robe(t, hash(i, 3)), // 衣の色・形は body.js（名前のある人・場面の人と同じ）
+        kid = t === '女' && hash(i, 4) > 0.6 ? 0.82 : 1;
+      crowd[t].push({
+        x,
+        z,
+        r,
+        s: kid * (0.94 + hash(i, 8) * 0.1),
+        walk: [slow ? 0 : 0.8 + hash(i, 5) * 0.5, len, hash(i, 10), lane],
+        tint: [k.r, k.g, k.b, 1],
+      });
+    };
+  for (let i = 0; i < 620; i++)
+    add(
+      i,
+      (hash(i, 2) - 0.5) * 54,
+      i < 90 ? 725 + hash(i, 1) * 330 : 1000 + hash(i, 1) * 3450,
+      hash(i, 7) < 0.8 ? 0 : PI / 2,
+      26 + hash(i, 9) * 30,
+      1 + hash(i, 11) * 5,
+      hash(i, 6) < 0.16,
+    );
+  for (let i = 0, n = 0; i < 40000 && n < 1500; i++) {
+    // 都じゅうの道：地面の図で道になっている所にだけ立たせる
+    const x = (hash(i, 71) - 0.5) * 4500,
+      z = -680 + hash(i, 72) * 5230;
+    if (abs(x) < 48 || !isRoad(x, z)) continue;
+    const ew = [-24, -12, 12, 24].every((d) => isRoad(x + d, z)),
+      ns = [-24, -12, 12, 24].every((d) => isRoad(x, z + d));
+    if ((!ew && !ns) || ![-3, 3].every((d) => isRoad(x + d, z) && isRoad(x, z + d))) continue;
+    n++;
+    add(i, x, z, ns ? 0 : PI / 2, 34, 1.4, hash(i, 6) < 0.12);
+  }
+  // 25mまでは今の版の姿（目・髪・袖の細かい形。その先は新しい土台の形）。1人ずつ、どの姿かを場所の乱数で決める
+  for (const t in crowd)
+    for (let v = 0, n = variants(t); v < n; v++)
+      scatter(
+        crowd[t].filter((o) => floor(hash(o.x, o.z, 9) * n) === v),
+        levels(t, v),
+        MAT.人,
+      { cell: 300, wide: 600, reach: 40 },
+    );
+  for (let i = 0; i < 16; i++)
+    carts.push({
+      x: (i % 2 ? 1 : -1) * (9 + hash(i, 31) * 8),
+      z: i < 2 ? 800 + i * 46 : 950 + i * 215,
+      s: 1,
+      walk: [0.55, 60, hash(i, 32), 7],
+      tint: [1, 1, 1, 2],
+    });
+  scatter(
+    carts,
+    [
+      [oxcart(), 220],
+      [oxcart(true), 1300],
+    ],
+    MAT.人,
+    { cell: 300, reach: 60 },
+  );
+  // 朱雀大路の端のかがり火は置かない（当時の大路に並べて焚く火はなかった。井内さん 2026-12-23）
+  const sm = [];
+  for (let i = 0; i < 900 && sm.length < 150; i++) {
+    const x = (hash(i, 41) - 0.5) * 4400,
+      z = 760 + hash(i, 42) * 3700;
+    if (abs(x) > 60 && !isRoad(x, z)) sm.push({ x, z, up: 3 });
+  }
+  card(
+    sm,
+    16,
+    44,
+    `if(uSmoke<.02)discard;float y=q.y,x=(q.x-.5)*2.-sin(y*3.+uT*.12+s*6.)*.22*y-y*y*.35;float n=fbm(vec2(x*2.4+s*40.,y*3.2-uT*.16));float a=smoothstep(.24+y*.5,0.,abs(x))*smoothstep(0.,.05,y)*(1.-smoothstep(.3,1.,y))*smoothstep(.22,.7,n+.18);gl_FragColor=vec4(air(uHaze*.75+uSunC*.05,vW),a*.55*uSmoke);`,
+  ).renderOrder = 4;
+  {
+    const g = new THREE.InstancedBufferGeometry(),
+      n = 500,
+      a = new Float32Array(n * 3).map((_, i) => hash(i, 71));
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -0.7, 0, 1, -0.7, 0, 1, 0.7, 0, -1, 0.7, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('h', new THREE.InstancedBufferAttribute(a, 3));
+    g.instanceCount = n;
+    const m = new THREE.Mesh(
+      g,
+      new THREE.ShaderMaterial({
+        side: 2,
+        uniforms: U,
+        vertexShader: `uniform float uT;attribute vec3 h;varying float l;void main(){vec3 b=vec3(44.,11.,44.),c=h*b+vec3(uT*1.3,-uT*(.5+h.x*.4),uT*.5+sin(uT+h.y*20.)*.7);c=mod(c-cameraPosition,b)-b*.5;float a=uT*(2.+h.z*2.)+h.x*30.;vec3 p=position*.028;p=vec3(p.x*cos(a),p.y,p.x*sin(a));p.yz=mat2(cos(a*.7),sin(a*.7),-sin(a*.7),cos(a*.7))*p.yz;l=.75+.25*sin(a);gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+c+p,1.);}`,
+        fragmentShader: `uniform vec3 uSunC,uZen;uniform float uNight;varying float l;void main(){gl_FragColor=vec4(vec3(1.,.80,.84)*(uSunC*.7+uZen*.5)*l*mix(1.,.25,uNight),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+      }),
+    );
+    m.frustumCulled = false;
+    // 花びらは桜の花の頃だけ舞う（盛りを過ぎて散る頃がいちばん多い。environment/season.js）
+    const bloom = () => {
+      const b = PLANT.sakura.uPlantBloom.value;
+      m.visible = b > 0.15;
+      g.instanceCount = Math.round(n * Math.min(1, b));
+    };
+    bus.on('season', bloom);
+    bloom();
+    scene.add(m);
+  }
+}

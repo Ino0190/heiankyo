@@ -121,7 +121,9 @@
       }
       label span {
         flex: none;
-        width: 4.2em;
+        min-width: 15em;
+        font-size: 13px;
+        white-space: nowrap;
       }
       input {
         flex: 1;
@@ -161,6 +163,17 @@
       #actBtn {
         bottom: calc(190px + env(safe-area-inset-bottom));
         background: #3f5574;
+      }
+      /* 縦長のスマホでは、右の丸い操作つまみに重ならないように左へ寄せる */
+      @media (max-width: 600px) {
+        #talkBtn,
+        #actBtn,
+        #liftBtn {
+          left: calc(50% - 65px) !important;
+          padding: 0 16px !important;
+          font-size: 16px !important;
+          white-space: nowrap;
+        }
       }
       #talkBox {
         position: fixed;
@@ -224,7 +237,7 @@
     <canvas id="view" aria-label="平安京の3D風景。ドラッグで見回す"></canvas>
     <header>
       <h1>平安京</h1>
-      <p>昌泰三年 春</p>
+      <p id="era">昌泰三年（庚申）</p>
       <p id="stat"></p>
     </header>
     <div id="wait">都を建てています</div>

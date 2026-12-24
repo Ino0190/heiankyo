@@ -1,0 +1,17 @@
+node_modules
+.venv
+__pycache__
+exp
+shots
+# 区画ごとのデータは作り直せるので、ここには入れない（公開用は ../next/data）
+data/[0-9]*
+data/w_*
+data/e_*
+data/r_*
+data/q_*
+data/oni.gz
+data/city.png
+data/wide.png
+data/terrain.gz
+data/trees.gz
+data/packs.json

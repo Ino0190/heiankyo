@@ -1,0 +1,116 @@
+import { THREE, hypot, floor } from '../core/core.js';
+import { gunzip } from '../core/core.js';
+import { Y } from './terrain.js';
+import { MAT } from '../presentation/materials.js';
+import { scene } from '../presentation/scatter.js';
+/* 暮らしの小物（竈まわりの箱・薪・灰壺・籠・空地の積み物）と牛舎の牛。今の版の置き場所のまま（tools/bake_props.mjs → data/q_a_b.gz）。
+   形は数種類しか無いので、形ごとに InstancedMesh を1つだけ作り、目のまわりのタイルの物を詰め直す（描く回数は形の数だけ）。
+   遠くでは描かない（形ごとの far。小物 90m・牛 60m）。歩ける床には入れない */
+const SIZE = 240;
+let S,
+  have = new Set(),
+  at = new THREE.Vector3(1e9, 0, 0);
+const cells = new Map(), // 'a_b' → 読み終えた並び（Uint8Array）か null（読んでいる途中）
+  meshes = [],
+  M = new THREE.Matrix4(),
+  P = new THREE.Vector3(),
+  Q = new THREE.Quaternion(),
+  Z = new THREE.Vector3(),
+  C = new THREE.Color();
+export async function load() {
+  S = JSON.parse(new TextDecoder().decode(await gunzip('props.json.gz')));
+  have = new Set(S.tiles);
+  for (const s of S.shapes) {
+    const g = new THREE.BufferGeometry(),
+      n = s.p.length / 3;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(s.p, 3));
+    if (s.i) g.setIndex(s.i);
+    if (s.n) g.setAttribute('normal', new THREE.Float32BufferAttribute(s.n, 3));
+    else g.computeVertexNormals();
+    g.setAttribute('color', new THREE.Float32BufferAttribute(s.c || new Float32Array(n * 3).fill(1), 3));
+    g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
+    const m = new THREE.InstancedMesh(g, MAT.小物, 256);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(256 * 3).fill(1), 3);
+    m.count = 0;
+    m.castShadow = m.receiveShadow = true;
+    m.frustumCulled = false;
+    m.matrixAutoUpdate = false;
+    m.userData.far = s.far;
+    scene.add(m);
+    meshes.push(m);
+  }
+}
+const grow = (i, need) => {
+  const o = meshes[i];
+  if (need <= o.instanceMatrix.count) return o;
+  const cap = Math.ceil(need * 1.5),
+    m = new THREE.InstancedMesh(o.geometry, o.material, cap);
+  m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
+  Object.assign(m, { castShadow: true, receiveShadow: true, frustumCulled: false, matrixAutoUpdate: false });
+  m.userData.far = o.userData.far;
+  scene.remove(o);
+  o.dispose();
+  scene.add(m);
+  return (meshes[i] = m);
+};
+let pending = false;
+// 目が8m動いたら詰め直す（main.js の tick.every で 250ms おき）
+export function tick(eye) {
+  if (!S) return;
+  if (!pending && at.distanceTo(eye) < 8) return;
+  pending = false;
+  at.copy(eye);
+  const R = 95,
+    keep = new Set();
+  for (let a = floor((eye.x - R) / SIZE); a <= floor((eye.x + R) / SIZE); a++)
+    for (let b = floor((eye.z - R) / SIZE); b <= floor((eye.z + R) / SIZE); b++) {
+      const k = a + '_' + b;
+      if (!have.has(k)) continue;
+      keep.add(k);
+      if (!cells.has(k)) {
+        cells.set(k, null);
+        gunzip('q_' + k + '.gz').then((u) => {
+          cells.set(k, { a, b, u });
+          pending = true; // 届いたら次の回で詰め直す
+        });
+      }
+    }
+  for (const k of cells.keys()) if (!keep.has(k)) cells.delete(k);
+  const n = meshes.map(() => 0),
+    list = meshes.map(() => []);
+  for (const c of cells.values()) {
+    if (!c) continue;
+    const v = new DataView(c.u.buffer, c.u.byteOffset, c.u.byteLength);
+    for (let o = 0; o < c.u.byteLength; o += 20) {
+      const x = (c.a + v.getUint16(o, true) / 65535) * SIZE,
+        z = (c.b + v.getUint16(o + 2, true) / 65535) * SIZE,
+        si = c.u[o + 19];
+      if (hypot(x - eye.x, z - eye.z) > meshes[si].userData.far) continue;
+      list[si].push(o, c);
+      n[si]++;
+    }
+  }
+  list.forEach((L, si) => {
+    const m = grow(si, n[si]);
+    let i = 0;
+    for (let j = 0; j < L.length; j += 2) {
+      const o = L[j],
+        c = L[j + 1],
+        v = new DataView(c.u.buffer, c.u.byteOffset, c.u.byteLength),
+        x = (c.a + v.getUint16(o, true) / 65535) * SIZE,
+        z = (c.b + v.getUint16(o + 2, true) / 65535) * SIZE;
+      P.set(x, Y(x, z) + v.getInt16(o + 4, true) / 1000, z);
+      Q.set(v.getInt8(o + 6) / 127, v.getInt8(o + 7) / 127, v.getInt8(o + 8) / 127, v.getInt8(o + 9) / 127).normalize();
+      Z.set(v.getInt16(o + 10, true) / 1000, v.getInt16(o + 12, true) / 1000, v.getInt16(o + 14, true) / 1000);
+      m.setMatrixAt(i, M.compose(P, Q, Z));
+      C.setRGB(Math.pow(c.u[o + 16] / 255, 2.2), Math.pow(c.u[o + 17] / 255, 2.2), Math.pow(c.u[o + 18] / 255, 2.2));
+      m.setColorAt(i, C);
+      i++;
+    }
+    m.count = i;
+    m.visible = i > 0;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  });
+}
+export const busy = () => [...cells.values()].some((c) => c === null) || pending;
