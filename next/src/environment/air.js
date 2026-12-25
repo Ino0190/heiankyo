@@ -21,6 +21,7 @@ export const U = {
   uWet: 0, // 地面の濡れ具合（0〜1。降ると30分、止むと1時間半かけて変わる。light.js）
   uAct: new THREE.Vector4(1e9, 1e9, 0, 0), // しぐさに返す人（x・z＝こちらの場所、z＝始めた時刻 uT、w＝0 なし・1 お辞儀・2 手を振る）。story/shigusa.js が書き、人の素材が読む
   uDance: new THREE.Vector4(1e9, 1e9, 1e9, 0), // つられて踊る人（x・z＝こちらの場所…の y は z 座標、z＝踊り出す人が出始める時刻 uT、w＝終わる時刻）。story/shigusa.js が書き、人の素材と body.js の dancing() が読む
+  uKumo: 0, // 1＝こちらが土蜘蛛（人が大きくよける）。main.js が毎フレーム書く
   uYako: new THREE.Vector4(0, 0, 0, 0), // 百鬼夜行（x・z＝列の真ん中の場所、z＝この内の通行人は隠れる距離、w＝1 通っている）。story/hyakki.js が書く
   uCar: Array.from({ length: 4 }, () => new THREE.Vector4(1e9, 1e9, 0, 0)), // 近くを行く牛車と荷車（x・z＝場所の x・z、z・w＝進む向き）。people/yield.js が書き、歩く人が道を譲る
   uBeat: 0, // 踊りの拍（1＝手足が左右1回）

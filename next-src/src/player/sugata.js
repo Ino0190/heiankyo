@@ -1,4 +1,4 @@
-import { THREE, sin, cos, min, max, hypot, PI } from '../core/core.js';
+import { THREE, sin, cos, min, max, abs, floor, hypot, PI } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as yobina from '../core/yobina.js';
 import { U } from '../environment/air.js';
@@ -9,7 +9,7 @@ import * as dou from '../people/dou.js';
 import { rest } from '../people/ogi.js';
 import * as talk from '../story/talk.js';
 import * as carry from '../story/carry.js';
-/* 姿：鉄の童と鞠の童を選ぶ。うしろから見ると、体が見える（今の版の見え方）。自分の目で見る時は、体を描かない。
+/* 姿：鉄の童・鞠の童・土蜘蛛を選ぶ。うしろから見ると、体が見える（今の版の見え方）。自分の目で見る時は、体を描かない。
    どちらの姿かは覚えておく。会話・遊び・荷物を持つ間は、自分の目に戻る
    動きは people/dou.js のコマから選ぶ（歩く・スキップ・浮く・飛ぶ・しぐさ）。しぐさの間の動きは act() で受け取る（story/shigusa.js） */
 const KEY = 'heian2-sugata',
@@ -30,7 +30,9 @@ let B = null, // いま描いている体
   busy = false;
 export const kind = () => S.kind;
 export const mari = () => S.kind === 'mari';
+export const kumo = () => S.kind === 'kumo';
 export const out = () => k > 0.02; // 体が見えているか
+export const seen = () => !!B?.mesh.visible;
 export const act = (o) => (want = o);
 export const face = (a) => (yaw = a); // 体の向きを決める（踊りの回り）
 export const heading = () => yaw;
@@ -39,13 +41,13 @@ export const body = () => B;
 // ── 選ぶ ──
 const ui = document.createElement('div');
 ui.innerHTML = `<style>
-#sugata{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 28px));padding:14px;background:rgba(30,18,14,.93);border-radius:12px;z-index:7;display:grid;gap:10px}
-#sugata[hidden]{display:none}#sugata .who{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#sugata .who button{display:grid;justify-items:center;gap:2px;padding:10px 6px 12px;border-radius:10px;background:rgba(255,255,255,.08);font-size:20px}
-#sugata .who img{height:190px;max-height:32vh;object-fit:contain}#sugata .who small{font-size:14px;opacity:.8}
+#sugata{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,calc(100% - 28px));padding:14px;background:rgba(30,18,14,.93);border-radius:12px;z-index:7;display:grid;gap:10px}
+#sugata[hidden]{display:none}#sugata .who{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+#sugata .who button{display:grid;justify-items:center;gap:2px;padding:10px 4px 12px;border-radius:10px;background:rgba(255,255,255,.08);font-size:18px;min-width:0}
+#sugata .who img{width:100%;height:170px;max-height:28vh;object-fit:contain}#sugata .who small{font-size:14px;opacity:.8}
 #sugata .see{display:grid;grid-template-columns:1fr 1fr;gap:6px}#sugata .see button{min-height:48px;background:rgba(255,255,255,.08);border-radius:24px;white-space:nowrap}
 #sugata button[aria-pressed=true]{background:var(--red)}#sugata .x{min-height:48px;border-radius:24px;background:rgba(255,255,255,.08)}
-</style><section id="sugata" hidden aria-label="姿を替える"><div class="who"><button data-w="tin"><img alt="" loading="lazy" src="data/dou_tin.webp">鉄の童<small>ブリキロボ</small></button><button data-w="mari"><img alt="" loading="lazy" src="data/dou_mari.webp">鞠の童<small>風船ロボ</small></button></div><div class="see"><button data-b="1">うしろから見る</button><button data-b="">自分の目で見る</button></div><button class="x">閉じる</button></section>`;
+</style><section id="sugata" hidden aria-label="姿を替える"><div class="who"><button data-w="tin"><img alt="" loading="lazy" src="data/dou_tin.webp">鉄の童<small>ブリキロボ</small></button><button data-w="mari"><img alt="" loading="lazy" src="data/dou_mari.webp">鞠の童<small>風船ロボ</small></button><button data-w="kumo"><img alt="" loading="lazy" src="data/dou_kumo.webp">土蜘蛛<small>六脚ロボ</small></button></div><div class="see"><button data-b="1">うしろから見る</button><button data-b="">自分の目で見る</button></div><button class="x">閉じる</button></section>`;
 document.body.append(ui);
 const card = ui.querySelector('#sugata');
 const mark = () => {
@@ -83,17 +85,17 @@ export async function choose(w) {
     B = n;
     pop = 0;
     names(n);
-    bus.emit('sfx', { k: w === 'mari' ? 'mari.fuku' : 'uku.off' });
+    bus.emit('sfx', { k: w === 'mari' ? 'mari.fuku' : w === 'kumo' ? 'kumo.ochiru' : 'uku.off' });
   } catch (e) {
     console.error('体を読めません', e);
   }
   busy = false;
   mark();
 }
-const names = (n) => yobina.use(S.kind === 'mari' ? '鞠' : '', n.H.swap);
+const names = (n) => yobina.use(S.kind, n.H.swap);
 const ready = () => B || busy || ((busy = true), dou.load(S.kind).then((n) => ((B = n), names(n))).catch((e) => console.error('体を読めません', e)).finally(() => (busy = false)));
 export function load() {
-  if (S.kind === 'mari' || S.back) ready();
+  if (S.kind !== 'tin' || S.back) ready();
 }
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && e.target.tagName !== 'INPUT' && !e.repeat && !e.metaKey && !e.ctrlKey) see();
@@ -114,8 +116,8 @@ export function camera(cam, eye, feet, dt, zoom) {
   cam.rotation.x += (-0.13 - (eye.nod || 0)) * e; // うつむく分は、体で見せる
   cam.updateMatrixWorld();
   F.set(0, 0, -1).applyQuaternion(cam.quaternion);
-  const y = feet + HEAD,
-    far = DIST * (cam.aspect < 1 ? 1.12 : 1);
+  const y = feet + (kumo() ? 1.6 : HEAD),
+    far = (kumo() ? 8.2 : DIST) * (cam.aspect < 1 ? 1.12 : 1);
   let d = 0.5;
   yane.warm(eye.x, eye.z);
   for (; d < far; d += 0.2) {
@@ -133,7 +135,7 @@ export function camera(cam, eye, feet, dt, zoom) {
   return true;
 }
 // 体を置く（毎フレーム。しぐさ・飛ぶ所のあと）
-export function tick(dt, eye, feet, air) {
+export function tick(dt, eye, feet, air, nobori) {
   dt = min(dt, 0.1);
   time += dt;
   const now = [eye.x, eye.z],
@@ -143,7 +145,7 @@ export function tick(dt, eye, feet, air) {
   last = now;
   if (yaw == null || d > 3) yaw = eye.yaw + PI; // 場所のボタンで飛んだ時は、見ているほうを向く
   speed += ((d < 3 ? d / max(dt, 0.001) : 0) - speed) * min(1, dt * 12);
-  if (d > 0.004 && d < 3 && !want?.fix) {
+  if (d > 0.004 && d < 3 && !want?.fix && !/wall|eave/.test(nobori?.state()?.m)) {
     const a = Math.atan2(dx, dz) - yaw;
     yaw += Math.atan2(sin(a), cos(a)) * min(1, dt * 10);
   }
@@ -154,7 +156,8 @@ export function tick(dt, eye, feet, air) {
   if (!B.mesh.visible) return (want = null), disc && (disc.visible = false);
   let clip = 'idle',
     t = 0;
-  if (want) ({ clip, t } = want);
+  if (kumo()) [clip, t] = crawl(dt, d, nobori);
+  else if (want) ({ clip, t } = want);
   else if (air) clip = speed > 3 && air.y > 1.2 ? 'fly' : 'hover';
   else if (eye.hover) clip = 'hover';
   else if (speed > 0.25) {
@@ -169,16 +172,74 @@ export function tick(dt, eye, feet, air) {
     q = pop < 1 ? 1 - Math.pow(2, -9 * pop) * cos(pop * 11) : 1, // ふくらんで現れる
     br = soft * sin(time * 1.9) * 0.008; // 息
   m.position.set(eye.x, feet, eye.z);
-  m.rotation.set(0, yaw, 0);
-  m.scale.set(0.02 * q * (1 + br), 0.02 * q * (1 - br * 0.6), 0.02 * q * (1 + br));
+  m.rotation.set(0, yaw, 0, 'YXZ');
+  const z = B.scale * q;
+  m.scale.set(z * (1 + br), z * (1 - br * 0.6), z * (1 + br));
+  if (kumo()) lean(m, eye, dt, nobori);
   m.updateMatrixWorld();
   pool(eye, feet);
   want = null;
 }
+// ── 土蜘蛛 ── 地面では六輪で走り、壁と屋根では六本の脚で歩く。立っていると、ときどき身ぶりをする
+let roll = 0,
+  rest5 = null,
+  restAt = 3,
+  turn = 0,
+  surge = 0,
+  was = 0,
+  py = null,
+  hy = null,
+  tp = 0,
+  tr = 0;
+function crawl(dt, d, nobori) {
+  const C = nobori.state(),
+    feetY = C ? C.y : null,
+    dy = feetY != null && hy != null ? Math.abs(feetY - hy) : 0;
+  hy = feetY;
+  if (yaw != null && py != null) turn += (Math.atan2(sin(yaw - py), cos(yaw - py)) / max(dt, 0.001) - turn) * min(1, dt * 7);
+  py = yaw;
+  surge += ((speed - was) / max(dt, 0.001) - surge) * min(1, dt * 5);
+  was = speed;
+  const go = d + dy;
+  if (go > 0.002 || want || C) (rest5 = null), (restAt = time + 2.2 + Math.random() * 4);
+  if (want) return [want.clip, want.t];
+  if (C?.m === 'drop') return ['hang', 0];
+  if (C?.m === 'air') return ['jump', 0.45 * (B.H.clips.jump?.dur || 1)];
+  if (C) {
+    phase += go / 1.5;
+    return ['walk', phase];
+  }
+  if (speed > 0.25) {
+    roll += d / 0.185; // 車輪の回り（半径 4.5 × 大きさ）
+    B.spin = roll;
+    return ['drive', 0];
+  }
+  if (!rest5 && time > restAt) rest5 = { i: floor(Math.random() * 5), t: 0 };
+  if (rest5) {
+    const c = B.H.clips['rest' + rest5.i];
+    if ((rest5.t += dt) > c.dur) (rest5 = null), (restAt = time + 2.2 + Math.random() * 4);
+    else return ['rest' + rest5.i, rest5.t];
+  }
+  return ['idle', 0];
+}
+// 体の傾き：壁・軒裏・屋根の勾配と、走る時の内がわへの傾き
+function lean(m, eye, dt, nobori) {
+  const q = nobori.tilt(eye, yaw),
+    k = min(1, dt * 8);
+  if (q.yaw != null) yaw += Math.atan2(sin(q.yaw - yaw), cos(q.yaw - yaw)) * k;
+  tp += (q.p - tp) * k;
+  tr += (q.r - tr) * k;
+  const wheel = !nobori.state() ? 1 : 0;
+  m.rotation.set(tp - max(-0.07, min(0.07, surge * 0.006)) * wheel, yaw, tr - max(-0.09, min(0.09, turn * speed * 0.004)) * wheel, 'YXZ');
+  const a = Math.min(1, abs(tp) / 1.43);
+  if (nobori.state()?.m === 'air') m.position.y -= 75.7 * B.scale; // 跳ぶコマは体が上がっている。高さは noboru.js が決めるので、そのぶんを引く
+  if (q.x) (m.position.x += q.x[0] * 0.34 * a), (m.position.z += q.x[1] * 0.34 * a), (m.position.y += 0.95 * a);
+  else if (q.up) m.position.y += q.up * a;
+}
 // 鞠の童は、夜になると中から灯る。足もとに、その明かりが落ちる
 let disc = null;
 function pool(eye, feet) {
-  const on = mari() && U.uNight.value > 0.05;
+  const on = !!(mari() || (kumo() && abs(tp) < 0.6)) && U.uNight.value > 0.05;
   if (!on) return disc && (disc.visible = false);
   if (!disc) {
     const c = document.createElement('canvas');
@@ -193,7 +254,11 @@ function pool(eye, feet) {
     scene.add(disc);
   }
   disc.visible = B.mesh.visible;
-  disc.material.opacity = 0.34 * U.uNight.value;
-  disc.position.set(eye.x, feet + 0.05, eye.z);
+  disc.material.opacity = (kumo() ? 0.5 : 0.34) * U.uNight.value;
+  // 土蜘蛛は、肩の二つの灯で前を照らす
+  const f = kumo() ? 5.5 : 0;
+  disc.scale.set(kumo() ? 1.05 : 1, 1, kumo() ? 1.7 : 1);
+  disc.rotation.y = yaw;
+  disc.position.set(eye.x + sin(yaw) * f, feet + 0.05, eye.z + cos(yaw) * f);
 }
 export const info = () => ({ ...S, k: +k.toFixed(2), dist: +dist.toFixed(2), speed: +speed.toFixed(2), clip: B?.clip, ready: !!B, seen: !!B?.mesh.visible });

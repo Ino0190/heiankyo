@@ -13,6 +13,7 @@ import * as tsuite from './tsuite.js';
 import * as utsusu from './utsusu.js';
 import * as uku from './uku.js';
 import * as sugata from '../player/sugata.js';
+import * as omakase from '../player/omakase.js';
 import * as mari from './mari.js';
 import * as dou from '../people/dou.js';
 import { fan } from '../people/ogi.js';
@@ -44,6 +45,7 @@ function build() {
   const was = sugata.kind();
   if (sets[was]) return (hands = sets[was]);
   if (was === 'mari') return (hands = sets.mari = balloon());
+  if (was === 'kumo') return (hands = sets.kumo = claws());
   const tin = new THREE.MeshLambertMaterial({ color: 0x8b9298 }),
     dark = new THREE.MeshLambertMaterial({ color: 0x5d646a });
   hands = [1, -1].map((s) => {
@@ -91,6 +93,37 @@ function balloon() {
     return g;
   });
 }
+// 土蜘蛛の手：黒い腕と、橙の三本の爪
+function claws() {
+  const L = (color) => new THREE.MeshLambertMaterial({ color }),
+    dark = L(0x3a4049),
+    gold = L(0xebb446),
+    steel = L(0xc4cad1),
+    red = L(0xe07a3a);
+  if (!light) sparks();
+  return [1, -1].map((s) => {
+    const g = new THREE.Group(),
+      put = (q, m, x, y, z, rx = 0, rz = 0) => {
+        const o = new THREE.Mesh(q, m);
+        o.position.set(x, y, z);
+        o.rotation.set(rx, 0, rz);
+        g.add(o);
+      };
+    put(new THREE.CylinderGeometry(0.044, 0.05, 0.3, 16), gold, 0, -0.27, 0);
+    put(new THREE.SphereGeometry(0.036, 16, 12), dark, 0, -0.1, 0);
+    put(new THREE.CylinderGeometry(0.046, 0.032, 0.05, 16), steel, 0, -0.045, 0);
+    for (const a of [0, 2.1, 4.2]) {
+      const c = new THREE.ConeGeometry(0.016, 0.1, 10).translate(0, 0.05, 0).rotateX(0.32);
+      const o = new THREE.Mesh(c, red);
+      o.position.set(sin(a) * 0.03, -0.02, cos(a) * 0.03);
+      o.rotation.y = a;
+      g.add(o);
+    }
+    g.visible = false;
+    scene.add(g);
+    return g;
+  });
+}
 function sparks() {
   const n = 48,
     c = document.createElement('canvas');
@@ -122,7 +155,7 @@ ui.innerHTML = `<style>
 @media (max-width:600px){#actMenu{bottom:calc(192px + env(safe-area-inset-bottom))}}
 @media (max-height:800px){#actMenu div{grid-template-columns:auto auto}}
 body.playing #actMenu,body.riding #actMenu,body.indoors #actMenu{display:none}
-</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="uku">浮いて走る</button><button data-k="tsuite">ついていく</button><button data-k="utsusu">写す</button><button data-k="fue">笛を吹く</button><button data-k="mari">鞠を出す</button></div><button data-s>姿</button><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
+</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="uku">浮いて走る</button><button data-k="omakase">おまかせ</button><button data-k="tsuite">ついていく</button><button data-k="utsusu">写す</button><button data-k="fue">笛を吹く</button><button data-k="mari">鞠を出す</button></div><button data-s>姿</button><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
 document.body.append(ui);
 const menu = ui.querySelector('#actMenu'),
   list = menu.firstElementChild,
@@ -130,6 +163,7 @@ const menu = ui.querySelector('#actMenu'),
   card = ui.querySelector('#blessing');
 menu.querySelector('[data-s]').onclick = () => sugata.open();
 btn.onclick = () => {
+  if (omakase.on()) return omakase.stop();
   if (tsuite.on()) return tsuite.stop('ついていくのをやめた');
   if (uku.active() && !A) return uku.toggle();
   if (A && LONG[A.k]) return stop();
@@ -141,7 +175,7 @@ list.onclick = (e) => {
   if (k) (list.hidden = true), btn.setAttribute('aria-expanded', 'false'), act(k);
 };
 const LONG = { sit: '立つ', fue: '笛をやめる', odori: '踊りをやめる' }; // やめるまで続くしぐさ
-const KEYS = { KeyH: 'uku', KeyX: 'tsuite', KeyP: 'utsusu', KeyQ: 'odori', KeyB: 'bow', KeyG: 'wave', KeyV: 'pray', KeyC: 'sit', KeyY: 'fue' };
+const KEYS = { KeyO: 'omakase', KeyH: 'uku', KeyX: 'tsuite', KeyP: 'utsusu', KeyQ: 'odori', KeyB: 'bow', KeyG: 'wave', KeyV: 'pray', KeyC: 'sit', KeyY: 'fue' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.repeat || e.metaKey || e.ctrlKey || menu.hidden || document.body.matches('.playing,.riding,.indoors')) return;
   const k = KEYS[e.code];
@@ -153,6 +187,7 @@ let following = 'しぐさ'; // ボタンに出している言葉
 export function act(k) {
   if (!eyeNow?.walk || talk.isOpen()) return;
   if (k === 'fue' && !hasFlute()) return;
+  if (k === 'omakase') return omakase.toggle(eyeNow);
   if (k === 'mari') return mari.active() ? mari.away() : mari.out();
   if (k === 'utsusu') return utsusu.shoot();
   if (k === 'uku') return uku.toggle(eyeNow);
@@ -256,7 +291,7 @@ function endOdori() {
   O = null;
 }
 function dance(dt, eye) {
-  const T0 = odori.tunes(sugata.mari() ? sugata.body()?.H : null);
+  const T0 = odori.tunes(sugata.kind() !== 'tin' ? sugata.body()?.H : null);
   O.t += dt;
   O.x += dt;
   if (O.tune < 0 || O.x >= T0[O.tune].steps * T0[O.tune].beat) {
@@ -314,7 +349,7 @@ function hand(i, eye, x, y, z, rz, rx = 0, size = 1) {
   const h = hands[i],
     cam = _cam;
   h.visible = true;
-  h.scale.setScalar(size * (sugata.mari() && _cam.aspect < 1 ? 0.72 : 1));
+  h.scale.setScalar(size * (sugata.kind() !== 'tin' && _cam.aspect < 1 ? 0.72 : 1));
   h.position.copy(V.set(x, y, z).applyQuaternion(cam.quaternion).add(cam.position));
   h.quaternion.copy(cam.quaternion);
   h.rotateZ(rz);
@@ -333,7 +368,8 @@ export function tick(dt, eye, cam) {
   q.hidden = !sugata.mari();
   if (!q.hidden) q.textContent = mari.active() ? '鞠をしまう' : '鞠を出す';
   list.querySelector('[data-k=tsuite]').hidden = !tsuite.can();
-  const mode = tsuite.on() ? 'ついていくのをやめる' : uku.active() ? '地面に降りる' : 'しぐさ';
+  list.querySelector('[data-k=uku]').textContent = sugata.kumo() ? '突っ走る' : '浮いて走る';
+  const mode = omakase.on() ? 'おまかせをやめる' : tsuite.on() ? 'ついていくのをやめる' : uku.active() ? (sugata.kumo() ? 'ゆっくり行く' : '地面に降りる') : 'しぐさ';
   if (mode !== following && !A) (following = mode), (btn.textContent = mode);
   if (U.uAct.value.w && T - crowdAt > 6) U.uAct.value.w = 0;
   if (bless > 0 && (bless -= dt) < 0.6) card.style.opacity = 0;

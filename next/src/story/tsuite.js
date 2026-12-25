@@ -28,6 +28,7 @@ function look(eye) {
   return out.filter((o) => o.d < REACH).sort((a, b) => a.d - b.d);
 }
 export const on = () => !!F;
+export const seen = () => list; // いま近くにいる、ついていける物（player/omakase.js）
 export const can = () => list[0]?.name || null;
 export function start(eye) {
   const o = look(eye)[0];

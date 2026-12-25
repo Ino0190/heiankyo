@@ -92,8 +92,9 @@ export function aside(q) {
     dx = q.x - E.x,
     dz = q.z - E.z,
     e = dx * f[1] - dz * f[0];
-  if (dx * dx + dz * dz >= 25) return q;
-  const k = Math.max(0, 1.05 - Math.abs(e)) * (1 - ease(1.2, 4, Math.abs(dx * f[0] + dz * f[1]))) * (e < 0 ? -1 : 1);
+  const K = U.uKumo.value; // 土蜘蛛からは、遠くから大きくよける
+  if (dx * dx + dz * dz >= (K ? 400 : 25)) return q;
+  const k = Math.max(0, (K ? 3.4 : 1.05) - Math.abs(e)) * (1 - ease(K ? 3 : 1.2, K ? 16 : 4, Math.abs(dx * f[0] + dz * f[1]))) * (e < 0 ? -1 : 1);
   q.x += f[1] * k;
   q.z -= f[0] * k;
   return q;

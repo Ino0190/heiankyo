@@ -1,0 +1,270 @@
+import { THREE, sin, cos, min, max, abs, hypot, PI } from '../core/core.js';
+import * as bus from '../core/bus.js';
+import { scene } from '../presentation/scatter.js';
+import { Y } from '../world/terrain.js';
+import { floorAt, wallAt, move } from '../world/solid.js';
+import * as yane from '../world/yane.js';
+import * as talk from '../story/talk.js';
+import * as voices from '../story/voices.js';
+import * as sugata from './sugata.js';
+import { footing, STEP } from './tobu.js';
+/* 土蜘蛛の脚：壁に向かって進み続けると、壁を登る。軒の下では軒裏を伝って縁へ出て、屋根へ上がる。屋根の上は歩ける
+   屋根の縁から出ると、糸にぶら下がって降りる。「跳ぶ」で、低い塀や縁側は飛び越える
+   速さは今の版の HEIAN_ROBOT_TUNE.spider（登り 5.8m/秒、糸 8m/秒）。町の人は、怖がって道を空ける（HEIAN_SPIDER_FEAR） */
+const UP = 5.8,
+  DOWN = 8,
+  TALL = 1.7, // 平たい体なので、鉄の童より低い
+  JUMP = 7.4,
+  G = 13,
+  // 今の版の HEIAN_SPIDER_FEAR_LINES
+  FEAR = ['土蜘蛛じゃ、道を空けよ！', 'ひっ、六つ脚が来るぞ', '近寄るな、逃げよ！'];
+let C = null, // 地面にいない間 { m: 'wall' | 'eave' | 'roof' | 'drop' | 'air', y, vy, d: [x, z] 壁の向き, top }
+  DT = 0.016,
+  push = 0,
+  T = 0,
+  eyeNow = null,
+  thread = null,
+  best = 0,
+  told = 0;
+export const state = () => C;
+const can = () => eyeNow && sugata.kumo() && eyeNow.walk && !eyeNow.room && !eyeNow.ride && !talk.isOpen() && !document.body.matches('.playing,.riding,.indoors');
+
+const ui = document.createElement('div');
+ui.innerHTML = `<style>#haneru{position:fixed;right:calc(32px + env(safe-area-inset-right));bottom:calc(262px + env(safe-area-inset-bottom));width:84px;height:84px;padding:0;border-radius:50%;font-size:19px;touch-action:none;z-index:3;background:rgba(168,62,30,.95)}#haneru[hidden]{display:none}</style><button id="haneru" hidden>跳ぶ</button>`;
+document.body.append(ui);
+const btn = ui.querySelector('#haneru');
+btn.onpointerdown = (e) => (e.preventDefault(), jump());
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat || e.target.tagName === 'INPUT' || !can()) return;
+  e.preventDefault();
+  document.activeElement?.tagName === 'BUTTON' && document.activeElement.blur();
+  jump();
+});
+export function jump() {
+  if (!can() || (C && C.m !== 'roof' && C.m !== 'wall')) return;
+  const eye = eyeNow;
+  if (!yane.ready(eye.x, eye.z)) return;
+  if (C?.m === 'wall') return (C.m = 'drop'), rope(); // 壁では、糸で降りる
+  C = { m: 'air', y: C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z), vy: JUMP, d: null, s: C?.s };
+  bus.emit('sfx', { k: 'kumo.haneru' });
+}
+const clear = (x, z, y) => {
+  for (const [a, b] of [[0, 0], [0.32, 0], [-0.32, 0], [0, 0.32], [0, -0.32]]) if (yane.solid(x + a, z + b, y + STEP, y + TALL)) return false;
+  return true;
+};
+// 向かっている壁の向き。壁は東西か南北に立っているので、強く押しているほうの軸で調べる
+function wallDir(x, z, dx, dz, y) {
+  const s = [Math.sign(dx), Math.sign(dz)],
+    L = hypot(dx, dz) || 1,
+    list = abs(dx) > abs(dz) ? [0, 1] : [1, 0];
+  for (const i of list) {
+    const d = i ? [0, s[1]] : [s[0], 0];
+    if (abs(i ? dz : dx) / L < 0.55) continue;
+    for (const a of [0.45, 0.7]) {
+      const px = x + d[0] * a,
+        pz = z + d[1] * a,
+        t = yane.top(px, pz);
+      if (t != null && t > y + STEP && (y == null || yane.solid(px, pz, y + STEP, y + TALL))) return d;
+    }
+  }
+  return null;
+}
+// 押している先に屋根があるか。壁の上には屋根がかぶさっているので、手前から順に見る
+const ahead = (x, z, d) => {
+  for (let a = 0.35; a < 1.4; a += 0.25) {
+    const t = yane.top(x + d[0] * a, z + d[1] * a);
+    if (t != null) return [t, a];
+  }
+  return null;
+};
+function climb(eye, dx, dz) {
+  const along = dx * C.d[0] + dz * C.d[1],
+    L = hypot(dx, dz);
+  if (along < -0.4 * L) return (C.m = 'drop'), rope(); // 引き返すと、糸で降りる
+  if (along < 0.4 * L) {
+    // 横へ伝う
+    const x = eye.x + dx * 0.6,
+      z = eye.z + dz * 0.6;
+    if (clear(x, z, C.y) && ahead(x, z, C.d)) (eye.x = x), (eye.z = z);
+    return;
+  }
+  const u = yane.under(eye.x, eye.z),
+    v = UP * DT;
+  C.go = 0.2;
+  if (u != null && C.y < u && C.y + TALL * 0.6 + v > u) {
+    // 軒裏：縁まで、外へ伝う
+    C.m = 'eave';
+    C.y = max(C.y, u - TALL * 0.6 - 0.02);
+    eye.x -= C.d[0] * v * 0.7;
+    eye.z -= C.d[1] * v * 0.7;
+    C.out = 1;
+    return;
+  }
+  C.m = 'wall';
+  const a = ahead(eye.x, eye.z, C.d);
+  if (!a) return (C.m = 'drop'), rope();
+  if (C.y < a[0] - 0.04) return void (C.y += min(v, a[0] - C.y));
+  eye.x += C.d[0] * (a[1] + 0.2);
+  eye.z += C.d[1] * (a[1] + 0.2);
+  C.m = 'roof';
+  C.d = null;
+  bus.emit('sfx', { k: 'kumo.ashi' });
+}
+export function step(eye, dx, dz) {
+  if (C && (C.m === 'wall' || C.m === 'eave')) return climb(eye, dx, dz);
+  const want = hypot(dx, dz),
+    x0 = eye.x,
+    z0 = eye.z;
+  if (!C) move(eye, dx, dz);
+  else {
+    const k = C.m === 'drop' ? 0.3 : 1,
+      n = Math.ceil((want * k) / 0.25) || 1,
+      stuck = !clear(eye.x, eye.z, C.y),
+      ok = (x, z) => stuck || clear(x, z, C.y);
+    for (let i = 0; i < n; i++) {
+      const x = eye.x + (dx * k) / n,
+        z = eye.z + (dz * k) / n;
+      if (ok(x, z)) (eye.x = x), (eye.z = z);
+      else if (ok(x, eye.z)) eye.x = x;
+      else if (ok(eye.x, z)) eye.z = z;
+      else break;
+      if (C.m === 'roof') {
+        const [g] = footing(eye.x, eye.z, C.y);
+        if (g < C.y - STEP) {
+          C.m = 'drop'; // 縁から、糸で降りる。体の幅のぶん、軒から離れる
+          for (let j = 0; j < 7 && want; j++) {
+            const a = eye.x + (dx / want) * 0.25,
+              b = eye.z + (dz / want) * 0.25;
+            if (!clear(a, b, C.y)) break;
+            (eye.x = a), (eye.z = b);
+          }
+          rope();
+          break;
+        }
+        C.y = g;
+      }
+    }
+  }
+  // 進めずに押し続けたら、壁に取りつく
+  const got = hypot(eye.x - x0, eye.z - z0);
+  if (want > 0.001 && got < want * 0.45 && C?.m !== 'drop' && yane.ready(eye.x, eye.z)) {
+    const y = C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z),
+      d = wallDir(eye.x, eye.z, dx, dz, y);
+    push = d ? push + DT : 0;
+    if (push > 0.22) {
+      push = 0;
+      C = { m: 'wall', y, d, s: C?.s, go: 0.2 };
+      bus.emit('sfx', { k: 'kumo.ashi' });
+      bus.emit('deed', { k: 'noboru' });
+    }
+  } else push = 0;
+}
+// 糸
+function rope() {
+  if (!thread) {
+    thread = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), new THREE.MeshBasicMaterial({ color: 0xf2efe6, transparent: true, opacity: 0.8 }));
+    scene.add(thread);
+  }
+  C.anchor = C.y + 0.6;
+  C.vy = 0;
+  bus.emit('sfx', { k: 'kumo.ito' });
+}
+function off(eye) {
+  if (C?.quiet) talk.pause(false);
+  delete eye.y;
+  C = null;
+}
+export function tick(dt, eye) {
+  eyeNow = eye;
+  DT = dt = min(dt, 0.1);
+  T += dt;
+  const ok = can();
+  btn.hidden = !ok;
+  if (!sugata.kumo() || !eye.walk || eye.room || eye.ride) {
+    if (eye.step === step) delete eye.step, delete eye.low, off(eye);
+    C = null;
+    if (thread) thread.visible = false;
+    return;
+  }
+  if (eye.step !== step) {
+    if (C) off(eye); // 場所のボタンで飛んだ時
+    if (!eye.step) eye.step = step;
+    eye.low = true;
+  }
+  yane.warm(eye.x, eye.z);
+  scare(eye);
+  if (thread) thread.visible = false;
+  if (!C) return;
+  if (C.m === 'air') {
+    C.vy -= G * dt;
+    let y = C.y + C.vy * dt;
+    const u = yane.under(eye.x, eye.z);
+    if (C.vy > 0 && u != null && C.y + 1 < u && y + TALL > u) (y = max(C.y, u - TALL)), (C.vy = 0);
+    const [g, roof] = footing(eye.x, eye.z, C.y);
+    if (C.vy <= 0 && y <= g) {
+      y = g;
+      bus.emit('sfx', { k: 'kumo.ochiru', v: min(1, -C.vy / 9) });
+      if (!roof) return off(eye);
+      C.m = 'roof';
+    }
+    C.y = y;
+  } else if (C.m === 'drop') {
+    C.vy = min(DOWN, C.vy + dt * 9);
+    const [g, roof] = footing(eye.x, eye.z, C.y);
+    C.y = max(g, C.y - C.vy * dt);
+    if (thread) {
+      const h = max(0.05, C.anchor - C.y - 0.9);
+      thread.visible = sugata.seen() && h > 0.3;
+      thread.position.set(eye.x, C.y + 0.9 + h / 2, eye.z);
+      thread.scale.y = h;
+    }
+    if (C.y <= g + 0.001) {
+      bus.emit('sfx', { k: 'kumo.ochiru', v: 0.4 });
+      if (!roof) return off(eye);
+      C.m = 'roof';
+    }
+  } else if (C.m === 'wall' || C.m === 'eave') {
+    if ((C.go -= dt) > 0 && (C.tap = (C.tap || 0) - dt) < 0) (C.tap = 0.13), bus.emit('sfx', { k: 'kumo.ashi', v: 0.5 });
+    if (C.y <= footing(eye.x, eye.z, C.y)[0] - 0.01) return off(eye);
+  } else if (C.m === 'roof' && !footing(eye.x, eye.z, C.y)[1]) return off(eye);
+  const h = C.y - Y(eye.x, eye.z);
+  C.h = h;
+  if (h > best) best = h;
+  if (C.m === 'roof' && h > 10 && T > told) (told = T + 90), bus.emit('note', { t: `土蜘蛛の姿で、${Math.round(h)}mの高さの屋根へ登った。` });
+  C.s = C.s == null ? C.y : C.m === 'roof' ? C.s + (C.y - C.s) * min(1, dt * 14) : C.y;
+  eye.y = C.s;
+  eye.low = h < 5;
+  if (h > 3) talk.pause(true), (C.quiet = true);
+  else if (C.quiet) talk.pause(false), (C.quiet = false);
+}
+// 体の傾き：壁では頭を上に、軒裏ではさかさに、糸では頭を下に。屋根では、屋根の勾配に合わせる（角度は今の版の heianSpiderSurfaceTilt）
+export function tilt(eye, yaw) {
+  if (C?.m === 'wall') return { p: -1.43, r: 0, x: C.d, yaw: Math.atan2(C.d[0], C.d[1]) };
+  if (C?.m === 'eave') return { p: -2.97, r: 0, up: TALL * 0.6, yaw: Math.atan2(C.d[0], C.d[1]) };
+  if (C?.m === 'drop') return { p: 1.33, r: 0, up: 0.9 };
+  if (C?.m === 'air') return { p: -C.vy * 0.03, r: 0 };
+  const y = C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z),
+    g = (a, b) => (C ? footing(eye.x + a, eye.z + b, C.y)[0] : Y(eye.x + a, eye.z + b) + (wallAt(eye.x + a, eye.z + b) ? y - Y(eye.x, eye.z) : floorAt(eye.x + a, eye.z + b))),
+    D = 0.9,
+    fx = sin(yaw),
+    fz = cos(yaw),
+    lim = (v) => (abs(v) > 1.4 ? 0 : v), // 段や縁では傾けない
+    f = lim(g(fx * D, fz * D) - g(-fx * D, -fz * D)) / (2 * D),
+    r = lim(g(fz * D, -fx * D) - g(-fz * D, fx * D)) / (2 * D);
+  return { p: -Math.atan(f), r: Math.atan(r) };
+}
+// 町の人が怖がる：声を上げる。脇へよけるのは、素材「人」の頂点シェーダーと body.js の aside()（U.uKumo）
+const said = new Map();
+let next = 0,
+  line = 0;
+function scare(eye) {
+  if (T < next || talk.isOpen() || (C && C.h > 5)) return;
+  next = T + 0.7;
+  const p = voices.around().find((q) => q.d < 13 && (q.folk || !q.id) && !q.hidden() && !((said.get(q.key) || 0) > T));
+  if (!p) return;
+  said.set(p.key, T + 14);
+  if (said.size > 200) said.clear();
+  next = T + 2.2;
+  talk.bubble(p, FEAR[line++ % FEAR.length]);
+}
+export const info = () => ({ C: C && { m: C.m, y: +C.y.toFixed(2), h: C.h && +C.h.toFixed(2), d: C.d }, best: +best.toFixed(1), said: said.size });

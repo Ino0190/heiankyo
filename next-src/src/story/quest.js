@@ -106,7 +106,7 @@ function one(p, ctx) {
   if (p === 'hama:gone') return get('nm_hama') >= 3;
   if (words[p]) return words[p]();
   if (p === 'robot') return true;
-  if ((m = /^robot(Tin|Maru|Spider)$/.exec(p))) return m[1] === (yobina.kind() === 'mari' ? 'Maru' : 'Tin'); // いまの姿（player/sugata.js）
+  if ((m = /^robot(Tin|Maru|Spider)$/.exec(p))) return m[1] === { tin: 'Tin', mari: 'Maru', kumo: 'Spider' }[yobina.kind()]; // いまの姿（player/sugata.js）
   // 暦・時刻・天気・季節・市の日の言葉は clock.js（予定・声と同じ答え）
   return clock.word(p, ctx.place ?? null, ctx.day ?? clock.now().day, ctx.hour ?? clock.now().hour);
 }
