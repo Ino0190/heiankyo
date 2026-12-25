@@ -11,6 +11,7 @@ import * as talk from './talk.js';
 import * as post from './post.js';
 import * as tsuite from './tsuite.js';
 import * as utsusu from './utsusu.js';
+import * as uku from './uku.js';
 /* しぐさ：お辞儀・手を振る・祈る・座る・笛を吹く。お辞儀と手を振るのには、16m までの人が返す（動きは素材「人」の頂点シェーダー。知らせは U.uAct）。
    社寺や辻の神（data/sugo.json の worship 16か所）の前で祈ると、参拝になる。
    笛は「犬丸の竹笛」をもらってから。吹き続けると、9秒で笙、20秒で篳篥、32秒で鼓が加わる（今の版の HEIAN_FUE_SESSION のまま）。聞く人は、近くの道から歩いてくる
@@ -85,7 +86,7 @@ ui.innerHTML = `<style>
 @media (max-width:600px){#actMenu{bottom:calc(192px + env(safe-area-inset-bottom))}}
 @media (max-height:600px){#actMenu div{grid-template-columns:auto auto}}
 body.playing #actMenu,body.riding #actMenu,body.indoors #actMenu{display:none}
-</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="tsuite">ついていく</button><button data-k="utsusu">写す</button><button data-k="fue">笛を吹く</button></div><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
+</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="uku">浮いて走る</button><button data-k="tsuite">ついていく</button><button data-k="utsusu">写す</button><button data-k="fue">笛を吹く</button></div><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
 document.body.append(ui);
 const menu = ui.querySelector('#actMenu'),
   list = menu.firstElementChild,
@@ -93,6 +94,7 @@ const menu = ui.querySelector('#actMenu'),
   card = ui.querySelector('#blessing');
 btn.onclick = () => {
   if (tsuite.on()) return tsuite.stop('ついていくのをやめた');
+  if (uku.active() && !A) return uku.toggle();
   if (A && LONG[A.k]) return stop();
   list.hidden = !list.hidden;
   btn.setAttribute('aria-expanded', String(!list.hidden));
@@ -102,7 +104,7 @@ list.onclick = (e) => {
   if (k) (list.hidden = true), btn.setAttribute('aria-expanded', 'false'), act(k);
 };
 const LONG = { sit: '立つ', fue: '笛をやめる', odori: '踊りをやめる' }; // やめるまで続くしぐさ
-const KEYS = { KeyX: 'tsuite', KeyP: 'utsusu', KeyQ: 'odori', KeyB: 'bow', KeyG: 'wave', KeyV: 'pray', KeyC: 'sit', KeyY: 'fue' };
+const KEYS = { KeyH: 'uku', KeyX: 'tsuite', KeyP: 'utsusu', KeyQ: 'odori', KeyB: 'bow', KeyG: 'wave', KeyV: 'pray', KeyC: 'sit', KeyY: 'fue' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.repeat || e.metaKey || e.ctrlKey || menu.hidden || document.body.matches('.playing,.riding,.indoors')) return;
   const k = KEYS[e.code];
@@ -110,11 +112,12 @@ addEventListener('keydown', (e) => {
 });
 const hasFlute = () => !!quest.items()[FLUTE] || quest.done('kuruma_nukarumi');
 
-let following = false;
+let following = 'しぐさ'; // ボタンに出している言葉
 export function act(k) {
   if (!eyeNow?.walk || talk.isOpen()) return;
   if (k === 'fue' && !hasFlute()) return;
   if (k === 'utsusu') return utsusu.shoot();
+  if (k === 'uku') return uku.toggle(eyeNow);
   if (k === 'tsuite') return tsuite.on() ? tsuite.stop('ついていくのをやめた') : tsuite.start(eyeNow);
   if (A) stop();
   if (!hands) build();
@@ -135,7 +138,7 @@ function stop() {
   if (F) endFue();
   if (O) endOdori();
   A = null;
-  btn.textContent = 'しぐさ';
+  btn.textContent = following = 'しぐさ';
   for (const h of hands) h.visible = false;
 }
 // ── 参拝 ──
@@ -288,7 +291,8 @@ export function tick(dt, eye, cam) {
   menu.hidden = !eye.walk || !!eye.ride || talk.isOpen() || !!eye.room;
   list.lastElementChild.hidden = !hasFlute();
   list.querySelector('[data-k=tsuite]').hidden = !tsuite.can();
-  if (tsuite.on() !== following) (following = tsuite.on()), (btn.textContent = following ? 'ついていくのをやめる' : 'しぐさ');
+  const mode = tsuite.on() ? 'ついていくのをやめる' : uku.active() ? '地面に降りる' : 'しぐさ';
+  if (mode !== following && !A) (following = mode), (btn.textContent = mode);
   if (U.uAct.value.w && T - crowdAt > 6) U.uAct.value.w = 0;
   if (bless > 0 && (bless -= dt) < 0.6) card.style.opacity = 0;
   if (ring) listeners(dt);

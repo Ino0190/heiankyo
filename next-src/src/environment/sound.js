@@ -276,6 +276,27 @@ const SFX = {
     hiss(t, { f: 700 + rnd() * 500, q: 7, g: 0.07 * v, d: 0.8, attack: 0.25 });
     for (let i = 0; i < 5; i++) hiss(t + 0.2 + i * 0.13 + rnd() * 0.05, { f: 3000 + rnd() * 1500, q: 2, g: 0.02 * v, d: 0.1, attack: 0.03 });
   }],
+  // 浮いて走る：足の裏の風
+  'uku.on': [5, 30, (t) => {
+    hiss(t, { q: 0.9, g: 0.09, d: 0.7, attack: 0.15, sweep: [240, 1100] });
+    tone(t, { type: 'triangle', f: 90, glide: 210, g: 0.05, d: 0.6, attack: 0.1 });
+  }],
+  'uku.off': [5, 30, (t) => {
+    hiss(t, { q: 0.9, g: 0.07, d: 0.5, attack: 0.03, sweep: [1000, 200] });
+    tin(t + 0.42, 0.03);
+  }],
+  uku: [5, 30, (t, v) => {
+    hiss(t, { f: 520 + v * 700, q: 0.8, g: 0.035 * v + 0.012, d: 0.6, attack: 0.2 });
+    tone(t, { type: 'triangle', f: 150 + v * 70, g: 0.012 * v + 0.006, d: 0.6, attack: 0.2 });
+  }],
+  // 楼上：鼠が鳴く、雫が落ちる、鳥が鳴きながら飛び立つ
+  nezumi: [5, 30, (t) => {
+    for (let i = 0; i < 3; i++) tone(t + i * 0.09, { f: 3200 + i * 240, glide: 2600, g: 0.016, d: 0.06, attack: 0.004 });
+  }],
+  shizuku: [6, 30, (t, v) => {
+    tone(t, { f: 1500, glide: 620, g: 0.02 * v, d: 0.09, attack: 0.002 });
+    tone(t + 0.03, { f: 900, glide: 1300, g: 0.01 * v, d: 0.07 });
+  }],
   // 鳥が飛び立つ羽音
   habataki: [8, 40, (t, v) => {
     for (let i = 0; i < 7; i++) hiss(t + i * 0.075, { f: 1500 + rnd() * 500, q: 1.1, g: 0.05 * v * (1 - i * 0.1), d: 0.06, attack: 0.012 });
@@ -464,7 +485,7 @@ export function tick(now, dt, eye) {
   const at = eye.room || eye, // 部屋の中では、部屋の中の位置
     d = last ? hypot(at.x - last.x, at.z - last.z) : 0;
   last = { x: at.x, z: at.z };
-  if (eye.walk && !eye.ride && d > 0.001 && d < 2) {
+  if (eye.walk && !eye.ride && !eye.hover && d > 0.001 && d < 2) {
     const run = d / max(dt, 0.001) > 7;
     walked += d / (run ? 3 : 1.55);
     if (walked >= 1) {
