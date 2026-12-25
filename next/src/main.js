@@ -38,6 +38,7 @@ import * as carry from './story/carry.js';
 import * as kemari from './story/kemari.js';
 import * as fish from './story/fish.js';
 import * as yado from './story/yado.js';
+import * as uranai from './story/uranai.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
 import './ui/clock.js';
@@ -129,6 +130,7 @@ tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('宿', 0, (f) => yado.tick(f.now), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
+tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
 tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
 tick.every('曲', 200, (f) => music.tick(f.eye), told);
@@ -185,6 +187,7 @@ window.heian = {
   fish,
   kemari,
   yado,
+  uranai,
   sound,
   street,
   music,
@@ -204,6 +207,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.clock(() => clock.now().hour);
       setpiece.load(L);
       quest.setNames(L.quests);
+      uranai.load(L);
       voices.load(L, places, life.crowd);
       town.load(L);
       carry.load(L);

@@ -6,6 +6,7 @@ import * as quest from './quest.js';
 import * as town from './town.js';
 import * as carry from './carry.js';
 import * as yado from './yado.js';
+import * as uranai from './uranai.js';
 /* 頼みごとの一覧：受けている頼みごとと、次に会う人。まだ受けていない頼みごとの、近くの入口も出す。
    次に会う人は書き置きを持たず、会話の条件（quest.leads）から毎回さがす。進んだことの知らせ（受けた・手がかり・済ませた・品）もここ */
 const ui = document.createElement('div');
@@ -93,7 +94,7 @@ export function next(id) {
 }
 export function lists() {
   const ids = Object.keys(L.quests).filter((k) => !k.includes(':')),
-    going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id), c: carry.hint(id) || yado.hint(id) })),
+    going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id), c: carry.hint(id) || yado.hint(id) || uranai.hint(id) })),
     fresh = ids
       .filter((k) => quest.get(k) < 1)
       .map((id) => ({ id, s: next(id) }))

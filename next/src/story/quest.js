@@ -103,6 +103,7 @@ function one(p, ctx) {
   // 羅城門の下の流れ者が都にいるか（nm_hama の 3・4＝南へ下った）
   if (p === 'hama:here') return get('nm_hama') < 3;
   if (p === 'hama:gone') return get('nm_hama') >= 3;
+  if (words[p]) return words[p]();
   if (p === 'robot') return true;
   if ((m = /^robot(Tin|Maru|Spider)$/.exec(p))) return m[1] === 'Tin'; // ロボットを選べるようになるまでは、いつも鉄の童
   // 暦・時刻・天気・季節・市の日の言葉は clock.js（予定・声と同じ答え）
@@ -136,6 +137,10 @@ const MADE = {
     return '子らが摘んできた撫子よ。部屋にでも飾っとくれ';
   },
 };
+// ほかのファイルが、文を作る印（@…）と条件の言葉を足す口（uranai.js）
+export const made = (k, f) => (MADE[k] = f);
+const words = {};
+export const word = (k, f) => (words[k] = f);
 export const said = (t) => MADE[t]?.() ?? t;
 const atText = (t) => [].concat(t ?? []).some((s) => typeof s === 'string' && s.startsWith('@') && !MADE[s]);
 const LATER = ['life', 'spot']; // まだ扱わない項目（決まった仕草の人・場所そのものとの会話）

@@ -267,6 +267,8 @@ function speak(p, t, now, cam) {
   const [a, b] = VOICE.again;
   rest.set(p.key, now + (a + Math.random() * (b - a)) * 1000);
   spoke = now;
+  last.push({ n: ++total, t });
+  if (last.length > 20) last.shift();
   log.push({ who: p.who, key: p.key, d: p.d, t });
   if (log.length > 200) log.shift();
 }
@@ -301,6 +303,19 @@ function chat(now, hour, ok) {
 // 話しかけられる通行人（talk.js が、手の届く所だけ見る）。台詞が無いときのひとことも、ここから出す
 export const passers = () => cands.filter((p) => (!p.id || p.folk) && p.d < 12);
 export const remark = (p) => lineFor(p, clock.now().hour);
+// 夕占（uranai.js）用：これまでに出た声の数、それより後に出た最初の声、だれも話さない時に耳へ入る声
+let total = 0,
+  last = [];
+export const said = () => total;
+export const after = (n) => last.find((q) => q.n > n)?.t || null;
+export function overhear(eye) {
+  const near = cands.filter((p) => !p.id && p.d < 45).sort((a, b) => a.d - b.d);
+  for (const p of [...near, { who: '庶民', key: 'yuura', tags: tagsAt(eye.x, eye.z) }]) {
+    const t = lineFor(p, clock.now().hour);
+    if (t) return t;
+  }
+  return null;
+}
 export const rolesOf = (who) => WHO[who] || [who];
 export function tick(now, eye, cam) {
   if (!L || eye.fly) return;
