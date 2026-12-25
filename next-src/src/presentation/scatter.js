@@ -60,7 +60,13 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       scene.add(m);
       return m;
     });
-    made.push({ ms, far: levels.map((l) => l[1]), c: ms[0].boundingSphere.center, r: ms[0].boundingSphere.radius, real });
+    const k = { ms, far: levels.map((l) => l[1]), c: ms[0].boundingSphere.center, r: ms[0].boundingSphere.radius, real };
+    // 広い区画（木）は、区画の中でも1本ずつの距離で段を分ける。区画ごとに1つだと、700m四方の木がみな、いちばん細かい形になる
+    if (!w && !ic && !real && ms.length > 1 && k.r > 150) {
+      k.each = mx.array;
+      ms.forEach((m) => (m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(mx.array.length), 16)).setUsage(THREE.DynamicDrawUsage));
+    }
+    made.push(k);
   }
   CHUNKS.push(...made);
   return made; // off=true にすると描かない（閉まっている市の人）
@@ -69,10 +75,44 @@ export function pickLevels(cam) {
   const z = Math.tan((cam.fov * PI) / 360) / 0.466;
   for (const k of CHUNKS) {
     const d = max(0, cam.position.distanceTo(k.c) - k.r * 0.7) * (k.real ? 1 : z); // real＝望遠でも、目からの本当の距離で切り替える（形の切り替えをシェーダーが本当の距離でしている物）
+    if (k.each) {
+      deal(k, cam.position, z, d);
+      continue;
+    }
     let hit = false;
     k.ms.forEach((m, i) => {
       m.visible = !hit && !k.off && d < k.far[i];
       hit ||= m.visible;
     });
   }
+}
+// 1本ずつ、距離に見合う段へ配る。目が8m動くか、寄り具合が変わった時だけ配り直す
+function deal(k, eye, z, d) {
+  const last = k.ms.length - 1,
+    on = !k.off && d < k.far[last],
+    mid = k.r + k.far[last - 1] / z < eye.distanceTo(k.c); // 区画ごと遠い時は、いちばん簡単な形だけ
+  if (!on) return k.ms.forEach((m) => (m.visible = false));
+  if (!(k.at && ((mid && k.mid) || (!mid && !k.mid && k.at.distanceToSquared(eye) < 64 && abs(k.z / z - 1) < 0.04)))) {
+    (k.at ??= new THREE.Vector3()).copy(eye);
+    k.z = z;
+    k.mid = mid;
+    const A = k.each,
+      n = k.ms.map(() => 0);
+    for (let i = 0; i < A.length; i += 16) {
+      let l = last;
+      if (!mid) {
+        const r = hypot(A[i + 12] - eye.x, A[i + 13] - eye.y, A[i + 14] - eye.z) * z;
+        for (l = 0; l < last && r >= k.far[l]; ) l++;
+      }
+      k.ms[l].instanceMatrix.array.set(A.subarray(i, i + 16), n[l]++ * 16);
+    }
+    k.ms.forEach((m, l) => {
+      m.count = n[l];
+      const a = m.instanceMatrix;
+      a.clearUpdateRanges?.();
+      a.addUpdateRange?.(0, n[l] * 16);
+      a.needsUpdate = true;
+    });
+  }
+  k.ms.forEach((m) => (m.visible = m.count > 0));
 }

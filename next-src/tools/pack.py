@@ -3,6 +3,7 @@
   python3 tools/pack.py <出力先>
 
 - 区画（240m）ごとの 0_・1_（建物と地面）、w_（歩ける床）、e_・r_（瓦）を、960m四方ごとに data/p_A_B.bin へ並べる
+- 屋根の高さ y_ は、鞠の童で飛ぶ時などにしか読まないので、別の束 data/y_A_B.bin に分ける
 - 遠景の 2_ は起動時に全部読むので、data/far.bin に1つにまとめる
 - data/packs.json に「元の名前 -> [束, 始まり, 長さ]」を書く。中身は元の gzip のまま（作り直さない）
 - index.html は <html data-packs> にして、src/core.js の bytes() が束から切り出すようにする
@@ -28,7 +29,7 @@ files = sorted(f for f in files if f != 'data/packs.json')
 mark = {n for n, v in json.load(open(os.path.join(root, 'data/tiles.json'))).items() if len(v) > 6 and v[6]}
 if not mark or mark != {'0_' + f[7:-3] for f in files if f.startswith('data/w_')}:
     sys.exit('歩ける床の印が tiles.json と合いません。bake.py のあとに bake_land.py を動かしてください')
-cell = re.compile(r'data/([012werq])_(-?\d+)_(-?\d+)(\.bin)?\.gz$')
+cell = re.compile(r'data/([012werqy])_(-?\d+)_(-?\d+)(\.bin)?\.gz$')
 groups, loose = {}, []
 for f in files:
     m = cell.match(f)
@@ -36,7 +37,7 @@ for f in files:
         loose.append(f)
         continue
     k, a, b = m.group(1), int(m.group(2)), int(m.group(3))
-    groups.setdefault('far.bin' if k == '2' else f'p_{a // 4}_{b // 4}.bin', []).append(f)
+    groups.setdefault('far.bin' if k == '2' else f"{'y' if k == 'y' else 'p'}_{a // 4}_{b // 4}.bin", []).append(f)
 LIMIT = 8_000_000  # GitHub の画面から上げると、8.5MB を超えるファイルはエラーになる（井内さん 2026-12-23）
 split = {}
 for pack, fs in groups.items():

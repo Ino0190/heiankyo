@@ -289,6 +289,25 @@ const SFX = {
     hiss(t, { f: 520 + v * 700, q: 0.8, g: 0.035 * v + 0.012, d: 0.6, attack: 0.2 });
     tone(t, { type: 'triangle', f: 150 + v * 70, g: 0.012 * v + 0.006, d: 0.6, attack: 0.2 });
   }],
+  // 鞠の童：息を噴く・息が切れた・降りる、風船の鞠を蹴る・はずむ
+  'mari.fuku': [5, 30, (t) => {
+    hiss(t, { q: 0.8, g: 0.1, d: 0.42, attack: 0.02, sweep: [420, 1700] });
+    tone(t, { f: 180, glide: 420, g: 0.06, d: 0.22, attack: 0.01 });
+  }],
+  'mari.iki': [5, 30, (t) => hiss(t, { f: 900, q: 0.8, g: 0.04, d: 0.4, attack: 0.08 })],
+  'mari.kara': [5, 30, (t) => {
+    hiss(t, { f: 500, q: 3, g: 0.05, d: 0.18, attack: 0.02 });
+    tone(t, { f: 230, glide: 120, g: 0.03, d: 0.2, attack: 0.02 });
+  }],
+  'mari.ochiru': [5, 30, (t, v) => {
+    tone(t, { f: 210, glide: 95, g: 0.05 + 0.05 * v, d: 0.16, attack: 0.004 });
+    tone(t + 0.15, { f: 170, glide: 100, g: 0.03 * v, d: 0.12, attack: 0.004 });
+  }],
+  'mari.keru': [5, 40, (t) => {
+    tone(t, { f: 330, glide: 140, g: 0.13, d: 0.17, attack: 0.002 });
+    hiss(t, { f: 1500, q: 0.8, g: 0.07, d: 0.05, attack: 0.002 });
+  }],
+  'mari.hazumu': [6, 40, (t, v) => tone(t, { f: 260, glide: 120, g: 0.09 * v, d: 0.14, attack: 0.003 })],
   // 楼上：鼠が鳴く、雫が落ちる、鳥が鳴きながら飛び立つ
   nezumi: [5, 30, (t) => {
     for (let i = 0; i < 3; i++) tone(t + i * 0.09, { f: 3200 + i * 240, glide: 2600, g: 0.016, d: 0.06, attack: 0.004 });
@@ -485,7 +504,7 @@ export function tick(now, dt, eye) {
   const at = eye.room || eye, // 部屋の中では、部屋の中の位置
     d = last ? hypot(at.x - last.x, at.z - last.z) : 0;
   last = { x: at.x, z: at.z };
-  if (eye.walk && !eye.ride && !eye.hover && d > 0.001 && d < 2) {
+  if (eye.walk && !eye.ride && !eye.hover && !eye.step && d > 0.001 && d < 2) {
     const run = d / max(dt, 0.001) > 7;
     walked += d / (run ? 3 : 1.55);
     if (walked >= 1) {

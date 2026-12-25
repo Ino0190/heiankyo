@@ -9,7 +9,7 @@ const keys = {},
   stick = { x: 0, y: 0 };
 export function go(name) {
   view.name = name;
-  for (const k of ['y', 'walk', 'fly', 'ride', 'tour', 'hover']) delete eye[k];
+  for (const k of ['y', 'walk', 'fly', 'ride', 'tour', 'hover', 'step']) delete eye[k];
   Object.assign(eye, VIEWS[name]);
   view.zoomTo = 0;
   document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === name));
@@ -83,5 +83,6 @@ export function tick(dt) {
   const dx = (-sin(eye.yaw) * f + cos(eye.yaw) * s) * v,
     dz = (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v;
   if (eye.room) eye.room.move(dx * 0.7, dz * 0.7); // 部屋の中（story/yado.js）
+  else if (eye.step) eye.step(eye, dx, dz); // 飛んでいる間・屋根の上（tobu.js）
   else move(eye, dx, dz);
 }

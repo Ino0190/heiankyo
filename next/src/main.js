@@ -57,6 +57,10 @@ import * as hiroi from './story/hiroi.js';
 import * as tsuite from './story/tsuite.js';
 import * as tabi from './story/tabi.js';
 import * as uku from './story/uku.js';
+import * as sugata from './player/sugata.js';
+import * as tobu from './player/tobu.js';
+import * as mari from './story/mari.js';
+import * as yane from './world/yane.js';
 import * as utsusu from './story/utsusu.js';
 import * as yields from './people/yield.js';
 import * as hyakki from './story/hyakki.js';
@@ -111,10 +115,12 @@ export function frame(now, still) {
   if (eye.room) yado.camera(cam);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
+  const feet = (eye.y ?? ground + deck) + (eye.lift || 0); // 足の高さ
   U.uEye.value.copy(cam.position);
+  if (sugata.camera(cam, eye, feet, dt, z)) cam.updateMatrixWorld();
   light.aim(eye, half, far ? 760 : half * 0.82, ground);
   const room = yado.scene();
-  tick.run({ now, dt, eye, cam, zoom: z, far }, room ? INDOOR : null);
+  tick.run({ now, dt, eye, cam, zoom: z, far, feet }, room ? INDOOR : null);
   if (room) R.toneMappingExposure = 1.05;
   else pickLevels(cam);
   R.info.reset();
@@ -169,6 +175,9 @@ tick.every('射場', 0, (f) => yumi.tick(f.dt, f.eye, f.cam), told);
 tick.every('独楽', 0, (f) => koma.tick(f.dt, f.eye), told);
 tick.every('盤双六', 0, (f) => sugo.tick(f.dt, f.eye), told);
 tick.every('しぐさ', 0, (f) => shigusa.tick(f.dt, f.eye, f.cam), told);
+tick.every('飛ぶ', 0, (f) => tobu.tick(f.dt, f.eye), told);
+tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
+tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air())); // しぐさ・飛ぶ所のあと
 tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
@@ -252,6 +261,10 @@ window.heian = {
   tabi,
   uku,
   hentsugi,
+  sugata,
+  tobu,
+  mari,
+  yane,
   uranai,
   sound,
   street,
@@ -300,6 +313,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.source(voices.passers);
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
       await questlist.load(L, places, eye);
+      sugata.load();
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));

@@ -4,6 +4,7 @@ import { TALK } from '../core/ledger.js';
 import * as quest from './quest.js';
 import * as cast from '../people/cast.js';
 import * as bus from '../core/bus.js';
+import { call } from '../core/yobina.js';
 /* 話す：近づくと名前が出て、押す（E・クリック）と会話の窓。吹き出し（say）もここ。
    相手は cast.js の near（名前のある人）から選ぶ。人の一覧は別に作らない。
    置き物の場面の人（cast.js の外で描く人）だけ add() で足す。{ id, name, pos(): Vector3, setpiece?, hidden?() } */
@@ -92,7 +93,7 @@ function show(id) {
     quest.note('無い節', d.id + '.' + id);
     return close();
   }
-  box.querySelector('p').textContent = quest.said(pick(n.t));
+  box.querySelector('p').textContent = call(quest.said(pick(n.t)));
   if (!d.only && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: box.querySelector('p').textContent });
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
@@ -102,7 +103,7 @@ function show(id) {
   cs.replaceChildren();
   const choice = (label, go) => {
     const b = document.createElement('button');
-    b.textContent = label;
+    b.textContent = call(label);
     b.onclick = () => (go === '$end' ? close() : typeof go === 'function' ? (close(), go()) : show(go === '$start' ? d.start || 's' : go));
     cs.append(b);
   };
@@ -144,7 +145,7 @@ export function bubble(p, text) {
   if (live.length >= TALK.bubbles) live.shift().el.remove();
   const el = document.createElement('div');
   el.className = 'bubble';
-  el.textContent = text;
+  el.textContent = call(text);
   bubbles.append(el);
   live.push({ p, el, w: el.offsetWidth / 2 + 6, until: performance.now() + TALK.bubbleSec * 1000 });
 }
