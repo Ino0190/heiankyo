@@ -28,8 +28,10 @@ const D = 0.1,
   DRAW = 160,
   UP = new THREE.Vector3(0, 1, 0);
 const all = [];
-export function load(L) {
-  for (const e of [...(L.town || []), ...MORE, ...PEOPLE])
+export const load = (L) => add([...(L.town || []), ...MORE, ...PEOPLE]);
+export const find = (hid) => all.find((o) => o.hid === hid);
+export function add(list) {
+  for (const e of list)
     (e.people || []).forEach((p, i) =>
       all.push({
         e,
@@ -44,6 +46,7 @@ export function load(L) {
         on: false,
         m: null,
         life: p.life,
+        plain: !!p.says, // 決まったひとことだけ話す人
         tags: new Set([...tagsAt(p.x * D, p.z * D), ...(p.tags || [])]),
         v: new THREE.Vector3(p.x * D, 0, p.z * D),
         body: { x: p.x * D, z: p.z * D },

@@ -108,7 +108,7 @@ const r = await f.evaluate(() => {
     r3 = (v) => Math.round(v * 1000) / 1000,
     m = (v) => r3(v * 0.1),
     out = {};
-  for (const [id, key] of [['rajo', 'yado_rajo'], ['ichi', 'yado_ichi']]) {
+  for (const [id, key] of [['rajo', 'yado_rajo'], ['ichi', 'yado_ichi'], ['tei', 'yado_tei']]) {
     // 羅城門の楼上は、今の版では門の建物そのものの中にある。ここでは、同じ部屋を1つの部屋として組む形（窓の外は絵）を使う
     const D = { ...X('HEIAN_INTERIORS')[key], inWorld: undefined },
       b = X('heianInteriorBuildRoom')(D),
@@ -121,8 +121,9 @@ const r = await f.evaluate(() => {
       if ([].concat(o.material)[0].opacity === 0) return;
       if (b.photos.includes(o)) {
         const p = o.geometry.parameters;
-        return photos.push({ w: m(p.width), h: m(p.height), at: [m(o.position.x), m(o.position.y), m(o.position.z)], uv: /窓/.test(o.name) ? [0.3, 0.46, 0.3, 0.17] : null });
+        return photos.push({ w: m(p.width), h: m(p.height), at: [m(o.position.x), m(o.position.y), m(o.position.z)], uv: /窓/.test(o.name) ? (id === 'rajo' ? [0.3, 0.46, 0.3, 0.17] : [0.38, 0.34, 0.3, 0.2]) : null });
       }
+      // 庭の松のように、1つの形を何本も置いてある物は、1本ずつに開く
       const mt = [].concat(o.material)[0],
         e = mt.emissive && mt.emissive.getHex() ? [mt.emissive.r, mt.emissive.g, mt.emissive.b].map(r3) : null,
         t = mt.map && mt.map.image;
@@ -131,7 +132,7 @@ const r = await f.evaluate(() => {
         mi = maps.length;
         maps.push({ src: t.toDataURL('image/webp', 0.9), wrap: [mt.map.wrapS === T.RepeatWrapping, mt.map.wrapT === T.RepeatWrapping], repeat: mt.map.repeat.toArray() });
       }
-      const k = JSON.stringify({ map: mi, tr: !!mt.transparent, o: mt.transparent ? r3(mt.opacity) : 1, e, light: /差し込む光/.test(o.name) });
+      const k = JSON.stringify({ map: mi, tr: !!mt.transparent, cut: mt.alphaTest || 0, o: mt.transparent ? r3(mt.opacity) : 1, e, light: /差し込む光/.test(o.name) });
       if (!parts.has(k)) parts.set(k, Object.assign([], { uv: [] }));
       const a = parts.get(k),
         g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry,
@@ -140,11 +141,23 @@ const r = await f.evaluate(() => {
         NM = new T.Matrix3().getNormalMatrix(o.matrixWorld),
         v = new T.Vector3(),
         n = new T.Vector3();
-      for (let i = 0; i < P.count; i++) {
-        v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
-        n.fromBufferAttribute(N, i).applyMatrix3(NM).normalize();
-        a.push(m(v.x), m(v.y), m(v.z), r3(n.x), r3(n.y), r3(n.z), r3(mt.color.r), r3(mt.color.g), r3(mt.color.b));
-        if (t) a.uv.push(r3(g.attributes.uv.getX(i)), r3(g.attributes.uv.getY(i)));
+      for (let q = 0; q < (o.isInstancedMesh ? o.count : 1); q++) {
+        const W = o.matrixWorld.clone(),
+          c = mt.color.clone();
+        if (o.isInstancedMesh) {
+          const I = new T.Matrix4(),
+            k = new T.Color();
+          o.getMatrixAt(q, I);
+          W.multiply(I);
+          if (o.instanceColor) o.getColorAt(q, k), c.multiply(k);
+        }
+        NM.getNormalMatrix(W);
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(W);
+          n.fromBufferAttribute(N, i).applyMatrix3(NM).normalize();
+          a.push(m(v.x), m(v.y), m(v.z), r3(n.x), r3(n.y), r3(n.z), r3(c.r), r3(c.g), r3(c.b));
+          if (t) a.uv.push(r3(g.attributes.uv.getX(i)), r3(g.attributes.uv.getY(i)));
+        }
       }
     });
     const data = [],
@@ -183,7 +196,21 @@ const r = await f.evaluate(() => {
     });
     deco[kind] = a;
   }
-  return { rooms: out, deco, kashi: m(X('HEIAN_KASHI').z), canal: m(X('HEIAN_CITY_CANAL_X')), gate: m(X('HEIAN_RAJOMON_Z')) };
+  // 凧を揚げている若君と、見上げている人。邸の門の近くを、今の版の決め方のまま選ばせる
+  const dl = X('createHeianDailyLifeRuntime')(),
+    kites = X('heianKites').map((K) => {
+      const p = dl.people[K.i],
+        near = dl.people.filter((q) => q.lifeSay === 'kiteSee' && Math.hypot(q.x - K.x, q.z - K.z) < 120);
+      const one = (q) => ({ x: m(q.x), z: m(q.z), face: r3(q.face ?? q.yaw ?? q.ry ?? 0), child: !!q.child, female: !!q.female, who: q.who, robe: new T.Color(q.color ?? 0x8a7a5a).getHex() });
+      return { gate: [m(K.x), m(K.z)], ph: r3(K.ph), waka: one(p), see: near.map(one), keys: Object.keys(p).join() };
+    }),
+    kg = X('heianKiteGeometry')(),
+    kite = [];
+  for (let i = 0; i < kg.attributes.position.count; i++) {
+    const a = kg.attributes;
+    kite.push(m(a.position.getX(i)), m(a.position.getY(i)), m(a.position.getZ(i)), r3(a.normal.getX(i)), r3(a.normal.getY(i)), r3(a.normal.getZ(i)), r3(a.color.getX(i)), r3(a.color.getY(i)), r3(a.color.getZ(i)));
+  }
+  return { kites, kite, rooms: out, deco, kashi: m(X('HEIAN_KASHI').z), canal: m(X('HEIAN_CITY_CANAL_X')), gate: m(X('HEIAN_RAJOMON_Z')) };
 });
 const zlib = await import('node:zlib'),
   dir = path.join(out, 'yado'),
@@ -203,6 +230,8 @@ for (const id in r.rooms) {
   meta.rooms[id] = q;
   console.log(id, '三角形', data.length / 27, '部品', q.parts.length, '絵', JSON.stringify(q.photos), '当たり', q.blocks.length, '床', JSON.stringify(q.floors));
 }
+fs.writeFileSync(path.join(out, 'kite.json'), JSON.stringify({ shape: r.kite, kites: r.kites.map(({ keys, ...k }) => k) }));
+console.log('凧', JSON.stringify(r.kites));
 const all = [];
 for (const k in r.deco) {
   meta.deco[k] = [all.length / 9, r.deco[k].length / 9];

@@ -71,6 +71,10 @@ function start(p) {
     }
     d = { id: 'lines:' + p.id, title: p.name, start: 's', nodes: { s: { t: ls, end: true } } };
   }
+  begin(p, d);
+}
+// 決まった会話を始める
+export function begin(p, d) {
   bus.emit('talk.start', { id: p.body ? null : p.id, setpiece: p.setpiece, body: p.body, pos: p.pos() }); // 名前のある人は、話している間は立ち止まってこちらを向く（people/cast.js。ほかの人は people/body.js）
   open = { p, d };
   box.hidden = false;

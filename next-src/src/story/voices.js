@@ -302,7 +302,7 @@ function chat(now, hour, ok) {
 }
 // 話しかけられる通行人（talk.js が、手の届く所だけ見る）。台詞が無いときのひとことも、ここから出す
 export const passers = () => cands.filter((p) => (!p.id || p.folk) && p.d < 12);
-export const remark = (p) => lineFor(p, clock.now().hour);
+export const remark = (p) => (p.data?.says ? p.data.says[floor(Math.random() * p.data.says.length)] : lineFor(p, clock.now().hour));
 // 夕占（uranai.js）用：これまでに出た声の数、それより後に出た最初の声、だれも話さない時に耳へ入る声
 let total = 0,
   last = [];

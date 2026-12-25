@@ -40,6 +40,7 @@ import * as fish from './story/fish.js';
 import * as rojo from './story/rojo.js';
 import * as yado from './story/yado.js';
 import * as uranai from './story/uranai.js';
+import * as tako from './story/tako.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
 import './ui/clock.js';
@@ -131,6 +132,7 @@ tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('宿', 0, (f) => yado.tick(f.now, f.dt), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
+tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
 tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
@@ -189,6 +191,7 @@ window.heian = {
   kemari,
   yado,
   rojo,
+  tako,
   uranai,
   sound,
   street,
@@ -216,6 +219,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       fish.load(L);
       await yado.load();
       rojo.load(L);
+      await tako.load(L);
       talk.source(town.folk); // 物語の人を先に、通行人を後に
       talk.source(voices.passers);
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
