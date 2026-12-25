@@ -3,6 +3,7 @@ import { bodies, nearShape, kindOf, standY, variants } from '../people/body.js';
 import * as clock from '../environment/clock.js';
 import { tagsAt } from './voices.js';
 import * as quest from './quest.js';
+import { PEOPLE } from './uranai.js';
 /* 物語の人：頼みごとのために町に立っている人。置き場所・服・出る時刻・出る条件は、今の版の HEIAN_LINES.town のまま（長さは 0.1m 単位）。
    近くへ来たときに1人ずつ形を作り、条件が外れたら隠す。話す相手としては talk.js に渡す
    拾う物・運ぶ物（pickup・lift・deliver）は carry.js。まだ扱わない項目：小物（things）・渡す橋（bridge）・出来事（moment）・見回り（patrol）・店（site） */
@@ -28,7 +29,7 @@ const D = 0.1,
   UP = new THREE.Vector3(0, 1, 0);
 const all = [];
 export function load(L) {
-  for (const e of [...(L.town || []), ...MORE])
+  for (const e of [...(L.town || []), ...MORE, ...PEOPLE])
     (e.people || []).forEach((p, i) =>
       all.push({
         e,

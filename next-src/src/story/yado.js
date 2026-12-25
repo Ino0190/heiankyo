@@ -77,7 +77,7 @@ ui.innerHTML = `<style>
 #yadoNight{position:fixed;inset:0;z-index:60;display:grid;place-content:center;background:#05070c;opacity:0;transition:opacity .9s;padding:0 24px}
 #yadoNight p{max-width:34em;font-size:18px;line-height:1.9;text-align:center;text-wrap:balance;transition:opacity .5s;color:#ece4d0}
 #yadoDoor[hidden],#yadoKeys[hidden],#yadoDeco[hidden],#yadoNight[hidden]{display:none}
-body.indoors :is(#talkBtn,#actBtn,#liftBtn,#kemariBtn,#fishBtn,#bubbles,#yadoDoor,footer nav){display:none!important}
+body.indoors :is(#talkBtn,#actBtn,#liftBtn,#kemariBtn,#fishBtn,#tsujiBtn,#bubbles,#yadoDoor,footer nav){display:none!important}
 @media (max-width:600px){#yadoDoor{left:calc(50% - 65px);padding:0 16px;font-size:16px}#yadoKeys button{padding:0 14px}
 #yadoKeys{flex-wrap:wrap;justify-content:center;width:calc(100% - 20px)}body.indoors #stick{bottom:calc(200px + env(safe-area-inset-bottom))}#yadoDeco{bottom:calc(196px + env(safe-area-inset-bottom))}}
 </style><button id="yadoDoor" hidden></button><div id="yadoKeys" hidden><button>外へ出る</button><button hidden>飾る</button><button></button><button hidden></button></div><section id="yadoDeco" hidden aria-label="飾る"></section><div id="yadoNight" hidden role="status"><p></p></div>`;
@@ -139,6 +139,7 @@ const geo = (a, from, n) => {
 const floats = async (f) => new Float32Array((await gunzip('yado/' + f + '.bin.gz')).buffer);
 export async function load() {
   meta = await (await fetch('data/yado/yado.json')).json();
+  meta.deco['黄楊の櫛'] = meta.deco['櫛']; // 夕占の礼の櫛も飾れる
 }
 async function build(id) {
   const M = meta.rooms[id],

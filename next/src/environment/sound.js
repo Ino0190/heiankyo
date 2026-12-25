@@ -177,6 +177,18 @@ const SFX = {
     const f = 480 + rnd() * 120;
     tone(t, { type: 'sawtooth', f, glide: f * 0.8, g: 0.009 * v, d: 0.35, attack: 0.08 });
   }],
+  // 夕占：櫛の歯を三度鳴らす
+  kushi: [10, 60, (t) => {
+    for (let k = 0; k < 3; k++) for (let i = 0; i < 13; i++) tone(t + k * 0.95 + i * 0.022, { type: 'triangle', f: 1500 + i * 95 + rnd() * 60, glide: 1300 + i * 80, g: 0.028, d: 0.035, attack: 0.001 });
+  }],
+  // 亀卜：甲がじりじり焼ける・ひびが走る・水がはねる
+  jiri: [10, 60, (t) => hiss(t, { type: 'highpass', f: 2600, q: 0.6, g: 0.025, d: 0.26, attack: 0.04 })],
+  hibi: [10, 60, (t) => {
+    hiss(t, { type: 'highpass', f: 3400, q: 0.7, g: 0.16, d: 0.03, attack: 0.001 });
+    tone(t, { type: 'triangle', f: 900, glide: 340, g: 0.1, d: 0.07, attack: 0.001 });
+    hiss(t + 0.05, { type: 'highpass', f: 4200, q: 0.7, g: 0.07, d: 0.025, attack: 0.001 });
+  }],
+  juu: [10, 60, (t) => hiss(t, { type: 'bandpass', f: 3600, q: 0.5, g: 0.06, d: 0.7, attack: 0.02 })],
   // 背中のねじを巻く（宿で休んだ夜）
   neji: [10, 60, (t) => {
     for (let i = 0; i < 9; i++) tin(t + 0.15 + i * 0.34, 0.03);
