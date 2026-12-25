@@ -5,6 +5,7 @@ import { scene } from '../presentation/scatter.js';
 import { bodies, nearShape, variants, standY } from '../people/body.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
+import { mari } from '../player/sugata.js';
 /* 蹴鞠：西朝集堂の東で、昼の間、官人6人が鞠を回している。輪に入ると、こちらへ来た鞠を、落ちてくる時に合わせて蹴り返す。
    場所・時刻・回し方・間合い・台詞は、今の版の蹴鞠（HEIAN_KEMARI・heianKemariRingStep）のまま。長さは m に直した
    見物の官人（頼みごと「鞠の会」の入口）は town.js の MORE */
@@ -165,7 +166,8 @@ function draw(cam) {
     p.m.geometry.attributes.iW.array[3] = up * (self ? 0.8 : 1.15);
     p.m.geometry.attributes.iW.needsUpdate = true;
   });
-  // 自分の鉄の足（蹴る間だけ）
+  // 自分の足（蹴る間だけ。鞠の童は橙の靴）
+  foot.children[0].material.color.set(mari() ? 0xe35e31 : 0x8b9298);
   const f = (t - footAt) / 0.45;
   foot.visible = !!J && f >= 0 && f < 1;
   if (foot.visible) {

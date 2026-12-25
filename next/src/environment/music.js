@@ -454,12 +454,29 @@ const blip = (t, type, f, to, g, d) => {
     s.start(t, Math.random());
     s.stop(t + d + 0.05);
   };
+let SET = TUNES,
+  G = null; // 鞠の童の曲を鳴らす雅楽の楽器
+// 鞠の童の踊りは雅楽（今の版の HEIAN_DANCE_TUNES_MARU。data/dou_mari.bin.gz に入っている）。踊りごとの曲に並べ直す
+let gaku = null;
+const gakuOf = (H) => (gaku ??= Object.keys(H.clips).filter((k) => k.startsWith('dance')).map((k) => ({ ...H.tunes[H.clips[k].tune], steps: H.tunes[H.clips[k].tune].len })));
+function gagaku(T) {
+  G ??= band(O);
+  const b = T.beat,
+    t = C.currentTime + 0.03;
+  for (const [x, n, k] of T.mel) G.ryu(t + x * b, n * b, k);
+  T.sho.forEach(([x, c], i) => G.sho(t + x * b, ((T.sho[i + 1]?.[0] ?? T.len) - x) * b + 0.3, c));
+  for (const x of T.taiko || []) G.taiko(t + x * b, 0.45);
+  for (const x of T.shoko || []) G.shoko(t + x * b, 0.05);
+  if (T.kakko) roll(G, t + T.kakko[0] * b, t + T.kakko[1] * b);
+  tally('鞠の童の踊り');
+}
 export const odori = {
-  tunes: TUNES,
+  tunes: (H) => (SET = H ? gakuOf(H) : TUNES),
   play(i) {
     if (!audio.running()) return;
     C = audio.ctx;
     O ??= gain(0.9, audio.out);
+    if (SET[i].sho) return gagaku(SET[i]);
     const T = TUNES[i],
       B = T.beat,
       t0 = C.currentTime + 0.02;
@@ -486,7 +503,7 @@ export const odori = {
     const g = O;
     g.gain.setTargetAtTime(0, C.currentTime, 0.12);
     setTimeout(() => g.disconnect(), 1500);
-    O = null;
+    O = G = null;
   },
 };
 // 1拍ずつ、先の0.6秒ぶんを予約する

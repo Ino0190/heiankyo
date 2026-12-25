@@ -1,3 +1,4 @@
+import { call } from '../core/yobina.js';
 import { hypot, round, $ } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -41,7 +42,7 @@ export async function load(lines, spots, e) {
 }
 function toast(t) {
   const el = document.createElement('div');
-  el.textContent = t;
+  el.textContent = call(t);
   $('qToast').append(el);
   setTimeout(() => el.remove(), 4200);
 }

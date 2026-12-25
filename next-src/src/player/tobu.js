@@ -1,0 +1,204 @@
+import { min, max, abs, hypot, floor } from '../core/core.js';
+import * as bus from '../core/bus.js';
+import { Y } from '../world/terrain.js';
+import { floorAt, wallAt } from '../world/solid.js';
+import * as yane from '../world/yane.js';
+import * as talk from '../story/talk.js';
+import * as voices from '../story/voices.js';
+import * as sugata from './sugata.js';
+/* 飛ぶ：鞠の童は、息を噴いて飛べる。一押しで約4m上がり、押し続けると、ゆっくり上がりながら息を使う。
+   息は十回ぶん。地面か屋根の上で休むと戻る。数は今の版の HEIAN_ROBOT_TUNE.maru.rocket のまま（長さは m に直した）
+   屋根の上は歩ける。軒から出ると、ふわりと落ちる（いちばん速くて 4.5m/秒）
+   飛んでいる間と屋根の上にいる間は eye.y（足の高さ）を決め、eye.step に歩き方を渡す（player/controls.js） */
+const R = { dv: 7.2, g: 6, fall: -4.5, vmax: 8, speed: 1.4, cost: 0.1, charge: 0.16, delay: 0.6, low: 0.22, after: 0.12, acc: 12, burn: 0.3, puff: 0.42, vy: 1.5 },
+  TALL = 2.3, // 頭がぶつかる高さ
+  STEP = 0.75;
+// 飛ぶ姿を見た町の人の言葉（今の版の HEIAN_MARU_FLY_SAY）
+const SAY = {
+  man: ['なんじゃ、飛んでおる！', 'や、宙に浮いておるぞ', 'あれは鳥か、人か', '落ちるでないぞ！', '見よ、屋根ほども上がったぞ', '空を行くとは、たまげたのう'],
+  woman: ['まあ、飛んでおるわ', 'あれ、宙に浮いて……', '見ているだけで目が回りそう', 'あな、おそろし'],
+  child: ['飛んだ！ 飛んだ！', 'もっと高う飛んで！', '鳥みたい！', 'いいなあ、わたしも飛びたい'],
+};
+let A = null, // 浮いているか、屋根の上にいる間 { y, vy, on（足が着いている）, roof }
+  fuel = 1,
+  rested = 0,
+  hold = 0,
+  held = false,
+  huff = 0,
+  said = null,
+  coolAt = -99,
+  T = 0,
+  top = 0, // この飛びでいちばん高く上がった所
+  eyeNow = null;
+export const active = () => !!A;
+export const air = () => (A && !A.on ? { y: A.h, vy: A.vy } : null);
+
+const ui = document.createElement('div');
+ui.innerHTML = `<style>
+#tobu{position:fixed;right:calc(32px + env(safe-area-inset-right));bottom:calc(262px + env(safe-area-inset-bottom));width:84px;height:84px;padding:0;border-radius:50%;font-size:19px;touch-action:none;z-index:3;user-select:none;-webkit-user-select:none;
+background:radial-gradient(circle,rgba(168,62,30,.95) 60%,transparent 61%),conic-gradient(var(--c,#f3dcc0) calc(var(--f,1)*360deg),rgba(30,18,14,.55) 0)}
+#tobu[hidden]{display:none}
+</style><button id="tobu" hidden aria-label="飛ぶ">飛ぶ</button>`;
+document.body.append(ui);
+const btn = ui.querySelector('#tobu');
+btn.onpointerdown = (e) => {
+  e.preventDefault();
+  press();
+  try {
+    btn.setPointerCapture(e.pointerId); // 指がずれても、離すまで押し続けた扱いにする
+  } catch {}
+};
+btn.onpointerup = btn.onpointercancel = () => (held = false);
+btn.oncontextmenu = (e) => e.preventDefault();
+const can = () => eyeNow && sugata.mari() && eyeNow.walk && !eyeNow.room && !eyeNow.ride && !talk.isOpen() && !document.body.matches('.playing,.riding,.indoors');
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat || e.target.tagName === 'INPUT' || !can()) return;
+  e.preventDefault();
+  if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+  press();
+});
+addEventListener('keyup', (e) => e.code === 'Space' && (held = false));
+addEventListener('blur', () => (held = false));
+export function press() {
+  if (!can()) return;
+  held = true;
+  hold = 0;
+  const eye = eyeNow;
+  if (fuel < R.cost) return bus.emit('sfx', { k: 'mari.kara' });
+  if (!yane.ready(eye.x, eye.z)) return yane.warm(eye.x, eye.z); // 屋根の表が届いてから飛ぶ
+  const y = A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z);
+  if (!A) (A = { y, vy: 0, on: true, h: 0 }), (top = 0);
+  eye.step = step;
+  eye.y ??= y;
+  A.vy = min(R.vmax, max(0, A.vy) + R.dv);
+  A.on = false;
+  fuel -= R.cost;
+  rested = 0;
+  bus.emit('sfx', { k: 'mari.fuku' });
+  bus.emit('deed', { k: 'tobu' });
+}
+// 足の下にある面の高さ。上から来た時は屋根、屋根の下にいる時は地面
+function under(x, z, y) {
+  const t = yane.top(x, z);
+  if (t != null && y >= t - STEP) {
+    // 0.5m ごとの表なので、まわりの4マスでならす（軒の端では、ならさない）
+    const fx = x * 2 - 0.5,
+      fz = z * 2 - 0.5,
+      i = floor(fx),
+      j = floor(fz),
+      u = fx - i,
+      v = fz - j,
+      q = [0, 1].flatMap((b) => [0, 1].map((a) => yane.top((i + a) / 2 + 0.25, (j + b) / 2 + 0.25)));
+    if (q.every((h) => h != null && abs(h - t) < 0.9)) return [(q[0] * (1 - u) + q[1] * u) * (1 - v) + (q[2] * (1 - u) + q[3] * u) * v, true];
+    return [t, true];
+  }
+  return [Y(x, z) + (wallAt(x, z) ? 0 : floorAt(x, z)), false];
+}
+const R0 = 0.3;
+const clear = (x, z, y) => {
+  for (const [a, b] of [[0, 0], [R0, 0], [-R0, 0], [0, R0], [0, -R0]]) if (yane.solid(x + a, z + b, y + STEP, y + TALL)) return false;
+  return true;
+};
+// 飛んでいる間・屋根の上の歩き方（controls.js の move の代わり）
+function step(eye, dx, dz) {
+  const s = A.on ? 1 : R.speed,
+    n = Math.ceil((hypot(dx, dz) * s) / 0.25) || 1,
+    stuck = !clear(eye.x, eye.z, A.y);
+  for (let i = 0; i < n; i++) {
+    const x = eye.x + (dx * s) / n,
+      z = eye.z + (dz * s) / n,
+      ok = (a, b) => stuck || clear(a, b, A.y);
+    if (ok(x, z)) (eye.x = x), (eye.z = z);
+    else if (ok(x, eye.z)) eye.x = x;
+    else if (ok(eye.x, z)) eye.z = z;
+    else break;
+    if (A.on) {
+      const [g] = under(eye.x, eye.z, A.y);
+      if (g < A.y - STEP) (A.on = false), (A.vy = 0); // 軒の外へ出た
+      else A.y = g;
+    }
+  }
+}
+function land(eye) {
+  bus.emit('sfx', { k: 'mari.ochiru', v: min(1, abs(A.vy) / 4.5) });
+  if (top > 12) bus.emit('note', { t: `鞠の童の姿で、${Math.round(top)}mの高さまで飛んだ。` });
+  top = 0;
+}
+function off(eye) {
+  if (A.quiet) talk.pause(false);
+  if (eye.step === step) delete eye.y, delete eye.step, delete eye.low;
+  A = null;
+}
+export function tick(dt, eye) {
+  eyeNow = eye;
+  dt = min(dt, 0.1);
+  T += dt;
+  const ok = can();
+  btn.hidden = !ok;
+  if (!ok) held = false;
+  if (A && (eye.step !== step || !eye.walk || eye.room || eye.ride || !sugata.mari())) off(eye); // 場所のボタンで飛んだ時など
+  if (!A || A.on) {
+    if ((rested += dt) > R.delay) fuel = min(1, fuel + R.charge * dt);
+  }
+  if (!A) {
+    if (ok) yane.warm(eye.x, eye.z);
+    return paint();
+  }
+  yane.warm(eye.x, eye.z);
+  if (!A.on) {
+    hold += dt;
+    if (held && hold > R.after && fuel > 0) {
+      fuel = max(0, fuel - R.burn * dt);
+      if (A.vy < R.vy) A.vy = min(R.vy, A.vy + (R.acc + R.g) * dt);
+      if ((huff -= dt) < 0) (huff = R.puff), bus.emit('sfx', { k: 'mari.iki' });
+    }
+    A.vy = max(R.fall, A.vy - R.g * dt);
+    let y = A.y + A.vy * dt;
+    const u = yane.under(eye.x, eye.z);
+    if (A.vy > 0 && u != null && A.y + 1.9 < u && y + TALL > u) (y = max(A.y, u - TALL)), (A.vy = 0); // 軒裏・天井に頭がつく
+    const [g, roof] = under(eye.x, eye.z, A.y);
+    if (A.vy <= 0 && y <= g) {
+      y = g;
+      A.on = true;
+      A.roof = roof;
+      land(eye);
+      A.vy = 0;
+    }
+    A.y = y;
+  } else A.roof = under(eye.x, eye.z, A.y)[1];
+  A.h = A.y - Y(eye.x, eye.z);
+  top = max(top, A.h);
+  if (A.h > 1.5) saw(eye);
+  if (A.on && !A.roof) return off(eye), paint(); // 地面に降りた
+  // 屋根の段は、目がなめらかに付いていく
+  A.s = A.s == null ? A.y : A.on ? A.s + (A.y - A.s) * min(1, dt * 14) : A.y;
+  eye.y = A.s;
+  eye.low = A.h < 5; // 人の声が届く高さか（story/voices.js）
+  if (A.h > 3) talk.pause(true), (A.quiet = true);
+  else if (A.quiet) talk.pause(false), (A.quiet = false);
+  paint();
+}
+let shown = '';
+function paint() {
+  const f = fuel.toFixed(2);
+  if (f === shown) return;
+  shown = f;
+  btn.style.setProperty('--f', f);
+  btn.style.setProperty('--c', fuel < R.low ? '#e35e31' : '#f3dcc0');
+}
+// 見ていた人が、三人まで声を上げる
+function saw(eye) {
+  if (T < coolAt) {
+    if (!said || said.n >= 3 || T < said.next) return;
+  } else (said = { n: 0, next: 0, who: new Set() }), (coolAt = T + 60);
+  const p = voices.around().find((q) => !said.who.has(q.key) && !q.hidden() && q.d < 26);
+  if (!p) return;
+  const kind = /童|子$/.test(p.who) ? 'child' : /女|媼|尼/.test(p.who) ? 'woman' : 'man',
+    L = SAY[kind].filter((t) => !said.who.has(t)),
+    t = L[floor(Math.random() * L.length)];
+  said.who.add(p.key).add(t);
+  said.n++;
+  said.next = T + 0.8;
+  talk.bubble(p, t);
+}
+export const info = () => ({ A: A && { y: +A.y.toFixed(2), h: +A.h.toFixed(2), vy: +A.vy.toFixed(2), on: A.on, roof: A.roof }, fuel: +fuel.toFixed(2), top: +top.toFixed(1), said: said && said.n });

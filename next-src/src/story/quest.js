@@ -1,6 +1,7 @@
 /* 頼みごとの進み具合（{ 名前: 数 }）と、台詞の条件 if・set。保存先は heian2-quest。
    初回だけ、今の版の heian-quest があれば写す（今の版の保存には書き込まない）。
    知らない条件・書き方は、その会話・選択肢を出さずに unknown に名前を記録する（報告用。window.heian.unknown） */
+import * as yobina from '../core/yobina.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 const KEY = 'heian2-quest';
@@ -105,7 +106,7 @@ function one(p, ctx) {
   if (p === 'hama:gone') return get('nm_hama') >= 3;
   if (words[p]) return words[p]();
   if (p === 'robot') return true;
-  if ((m = /^robot(Tin|Maru|Spider)$/.exec(p))) return m[1] === 'Tin'; // ロボットを選べるようになるまでは、いつも鉄の童
+  if ((m = /^robot(Tin|Maru|Spider)$/.exec(p))) return m[1] === (yobina.kind() === 'mari' ? 'Maru' : 'Tin'); // いまの姿（player/sugata.js）
   // 暦・時刻・天気・季節・市の日の言葉は clock.js（予定・声と同じ答え）
   return clock.word(p, ctx.place ?? null, ctx.day ?? clock.now().day, ctx.hour ?? clock.now().hour);
 }

@@ -12,6 +12,10 @@ import * as post from './post.js';
 import * as tsuite from './tsuite.js';
 import * as utsusu from './utsusu.js';
 import * as uku from './uku.js';
+import * as sugata from '../player/sugata.js';
+import * as mari from './mari.js';
+import * as dou from '../people/dou.js';
+import { fan } from '../people/ogi.js';
 /* しぐさ：お辞儀・手を振る・祈る・座る・笛を吹く。お辞儀と手を振るのには、16m までの人が返す（動きは素材「人」の頂点シェーダー。知らせは U.uAct）。
    社寺や辻の神（data/sugo.json の worship 16か所）の前で祈ると、参拝になる。
    笛は「犬丸の竹笛」をもらってから。吹き続けると、9秒で笙、20秒で篳篥、32秒で鼓が加わる（今の版の HEIAN_FUE_SESSION のまま）。聞く人は、近くの道から歩いてくる
@@ -35,7 +39,11 @@ export async function load() {
   shrines = (await (await fetch('data/sugo.json')).json()).worship;
 }
 // ── 手 ── 鉄の腕（ブリキの筒と、三つ指）
+const sets = {}; // 姿ごとの手
 function build() {
+  const was = sugata.kind();
+  if (sets[was]) return (hands = sets[was]);
+  if (was === 'mari') return (hands = sets.mari = balloon());
   const tin = new THREE.MeshLambertMaterial({ color: 0x8b9298 }),
     dark = new THREE.MeshLambertMaterial({ color: 0x5d646a });
   hands = [1, -1].map((s) => {
@@ -56,6 +64,34 @@ function build() {
     scene.add(g);
     return g;
   });
+  sets.tin = hands;
+  if (!light) sparks();
+}
+// 鞠の童の手：風船の玉を三つつないだ腕と、丸い指
+function balloon() {
+  const cream = new THREE.MeshPhongMaterial({ color: 0xf3dcc0, shininess: 60, specular: 0x443a30 }),
+    red = new THREE.MeshPhongMaterial({ color: 0xe35e31, shininess: 60, specular: 0x443a30 });
+  if (!light) sparks();
+  return [1, -1].map((s) => {
+    const g = new THREE.Group(),
+      put = (r, m, x, y, z, k = 1) => {
+        const q = new THREE.Mesh(new THREE.SphereGeometry(r, 22, 16).scale(1, k, 0.86), m);
+        q.position.set(x, y, z);
+        g.add(q);
+      };
+    put(0.056, red, 0, -0.1, 0);
+    put(0.06, cream, 0, -0.195, 0);
+    put(0.064, cream, 0, -0.295, 0);
+    put(0.068, cream, 0, -0.4, 0);
+    put(0.056, cream, 0, 0, 0, 0.95); // 手のひら
+    for (const x of [-0.034, 0, 0.034]) put(0.021, cream, x, 0.066 - abs(x) * 0.25, 0, 1.45);
+    put(0.02, cream, -s * 0.056, 0.012, 0.006, 1.2);
+    g.visible = false;
+    scene.add(g);
+    return g;
+  });
+}
+function sparks() {
   const n = 48,
     c = document.createElement('canvas');
   c.width = c.height = 64;
@@ -84,14 +120,15 @@ ui.innerHTML = `<style>
 #blessing{position:fixed;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(420px,calc(100% - 32px));text-align:center;z-index:6;pointer-events:none;background:rgba(250,244,232,.95);color:#2a1a12;border-radius:10px;padding:14px 22px;transition:opacity .6s;opacity:0}
 #blessing b{font-size:18px}#blessing p{margin:6px 0 0;font-size:16px;line-height:1.7}#blessing small{font-size:13px;opacity:.75}
 @media (max-width:600px){#actMenu{bottom:calc(192px + env(safe-area-inset-bottom))}}
-@media (max-height:600px){#actMenu div{grid-template-columns:auto auto}}
+@media (max-height:800px){#actMenu div{grid-template-columns:auto auto}}
 body.playing #actMenu,body.riding #actMenu,body.indoors #actMenu{display:none}
-</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="uku">浮いて走る</button><button data-k="tsuite">ついていく</button><button data-k="utsusu">写す</button><button data-k="fue">笛を吹く</button></div><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
+</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="uku">浮いて走る</button><button data-k="tsuite">ついていく</button><button data-k="utsusu">写す</button><button data-k="fue">笛を吹く</button><button data-k="mari">鞠を出す</button></div><button data-s>姿</button><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
 document.body.append(ui);
 const menu = ui.querySelector('#actMenu'),
   list = menu.firstElementChild,
   btn = menu.lastElementChild,
   card = ui.querySelector('#blessing');
+menu.querySelector('[data-s]').onclick = () => sugata.open();
 btn.onclick = () => {
   if (tsuite.on()) return tsuite.stop('ついていくのをやめた');
   if (uku.active() && !A) return uku.toggle();
@@ -116,11 +153,12 @@ let following = 'しぐさ'; // ボタンに出している言葉
 export function act(k) {
   if (!eyeNow?.walk || talk.isOpen()) return;
   if (k === 'fue' && !hasFlute()) return;
+  if (k === 'mari') return mari.active() ? mari.away() : mari.out();
   if (k === 'utsusu') return utsusu.shoot();
   if (k === 'uku') return uku.toggle(eyeNow);
   if (k === 'tsuite') return tsuite.on() ? tsuite.stop('ついていくのをやめた') : tsuite.start(eyeNow);
   if (A) stop();
-  if (!hands) build();
+  build();
   A = { k, t: 0, x: eyeNow.x, z: eyeNow.z };
   if (k === 'bow' || k === 'wave') {
     bus.emit('sfx', { k: 'act.' + k });
@@ -139,7 +177,7 @@ function stop() {
   if (O) endOdori();
   A = null;
   btn.textContent = following = 'しぐさ';
-  for (const h of hands) h.visible = false;
+  for (const h of hands || []) h.visible = false;
 }
 // ── 参拝 ──
 let bless = 0;
@@ -218,7 +256,7 @@ function endOdori() {
   O = null;
 }
 function dance(dt, eye) {
-  const T0 = odori.tunes;
+  const T0 = odori.tunes(sugata.mari() ? sugata.body()?.H : null);
   O.t += dt;
   O.x += dt;
   if (O.tune < 0 || O.x >= T0[O.tune].steps * T0[O.tune].beat) {
@@ -272,10 +310,11 @@ const V = new THREE.Vector3(),
   ease = (a, b, x) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 // 手を画面の中に置く（x・y・z＝目から見た場所、rz・rx＝傾き）
 function hand(i, eye, x, y, z, rz, rx = 0, size = 1) {
+  if (sugata.out()) return; // うしろから見ている時は、体の手で見せる
   const h = hands[i],
     cam = _cam;
   h.visible = true;
-  h.scale.setScalar(size);
+  h.scale.setScalar(size * (sugata.mari() && _cam.aspect < 1 ? 0.72 : 1));
   h.position.copy(V.set(x, y, z).applyQuaternion(cam.quaternion).add(cam.position));
   h.quaternion.copy(cam.quaternion);
   h.rotateZ(rz);
@@ -289,7 +328,10 @@ export function tick(dt, eye, cam) {
   dt = min(dt, 0.1);
   T += dt;
   menu.hidden = !eye.walk || !!eye.ride || talk.isOpen() || !!eye.room;
-  list.lastElementChild.hidden = !hasFlute();
+  list.querySelector('[data-k=fue]').hidden = !hasFlute();
+  const q = list.querySelector('[data-k=mari]');
+  q.hidden = !sugata.mari();
+  if (!q.hidden) q.textContent = mari.active() ? '鞠をしまう' : '鞠を出す';
   list.querySelector('[data-k=tsuite]').hidden = !tsuite.can();
   const mode = tsuite.on() ? 'ついていくのをやめる' : uku.active() ? '地面に降りる' : 'しぐさ';
   if (mode !== following && !A) (following = mode), (btn.textContent = mode);
@@ -343,8 +385,48 @@ export function tick(dt, eye, cam) {
     if (A && DUR[A.k] && A.t > DUR[A.k]) A = null;
   }
   eye.nod = nod;
-  eye.dip = dip;
+  eye.dip = sugata.out() ? 0 : dip;
+  if (sugata.out()) show(eye);
 }
+// うしろから見ている時の体の動き（people/dou.js のコマの名前と時刻）
+const AS = { bow: 'bow', wave: 'wave', pray: 'pray', sit: 'sit', fue: 'fue' };
+function show(eye) {
+  const b = sugata.body(),
+    C = b.H.clips,
+    kick = mari.kicking();
+  if (!A) return kick != null && sugata.act({ clip: 'kemari', t: kick, smile: true });
+  if (A.k !== 'odori') {
+    const c = C[AS[A.k]];
+    if (c) sugata.act({ clip: AS[A.k], t: LONG[A.k] ? min(A.t, c.hold) : A.t, smile: A.k === 'wave' });
+    if (A.k === 'fue') held(b);
+    return;
+  }
+  const c = C['dance' + O.tune] || C.dance0;
+  sugata.act({ clip: C['dance' + O.tune] ? 'dance' + O.tune : 'dance0', t: O.x % c.dur, smile: true, fix: true });
+  // 曲の途中で一回りする
+  const sp = c.spin;
+  O.face ??= sugata.heading();
+  sugata.face(O.face + (sp ? ease(sp[0], sp[1], O.x % c.dur) * PI * 2 : 0));
+  fan(b, c.fan, O.x % c.dur);
+}
+// 笛を、両手の間に渡す
+const P1 = new THREE.Vector3(),
+  P2 = new THREE.Vector3();
+function held(b) {
+  if (!pipe) return;
+  const m = b.part,
+    [r, l] = m.palms;
+  if (m.mouth[0] == null || l == null) return;
+  pipe.visible = A.t > 0.35 && b.mesh.visible;
+  dou.point(b, r, ...b.mid[r], P1);
+  dou.point(b, l, ...b.mid[l], P2);
+  dou.point(b, m.head, ...b.mid[m.mouth[0]], V);
+  const c = P1.clone().add(P2).multiplyScalar(0.5);
+  pipe.position.copy(V).add(c).multiplyScalar(0.5);
+  pipe.scale.setScalar(1.6);
+  pipe.quaternion.setFromUnitVectors(X1, c.sub(V).normalize());
+}
+const X1 = new THREE.Vector3(1, 0, 0);
 function flute(k, t) {
   if (!pipe) {
     pipe = new THREE.Group();

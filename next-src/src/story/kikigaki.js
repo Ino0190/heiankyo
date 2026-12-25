@@ -1,3 +1,4 @@
+import { call } from '../core/yobina.js';
 import { hypot } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -51,10 +52,12 @@ const near = (x, z, r) => {
 };
 bus.on('note', ({ who, id, t }) => {
   if (!t || t === '…') return;
+  t = call(t);
   const n = clock.now(),
-    p = at && near(at.x, at.z, 260);
+    p = at && near(at.x, at.z, 260),
+    me = call('鉄の童');
   if (N.some((q) => q.d === n.day && q.w === (who || null) && q.t === t)) return;
-  N.unshift({ d: n.day, h: n.hour, p: p ? places[p].name : '', w: who || null, id: id || null, t });
+  N.unshift({ d: n.day, h: n.hour, p: p ? places[p].name : '', w: who || null, id: id || null, t, ...(!who && me !== '鉄の童' && { me }) });
   N.length = Math.min(N.length, MAX);
   dirty = true;
 });
@@ -135,7 +138,7 @@ const PAGES = {
       const hit = N.filter((q) => !word || q.t.includes(word) || q.w?.includes(word) || q.p.includes(word));
       list.replaceChildren(
         ...hit.slice(0, 80).map((q) => {
-          const m = memo([when(q), q.p, q.w || '鉄の童'].filter(Boolean).join('　'), q.t);
+          const m = memo([when(q), q.p, q.w || q.me || '鉄の童'].filter(Boolean).join('　'), q.t);
           chips(m, q.t);
           return m;
         }),
