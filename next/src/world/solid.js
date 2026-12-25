@@ -22,8 +22,16 @@ const at = (x, z) => {
 };
 // あとから足した床と壁（タイルに入っていない物。鳥羽津 story/tsu.js）。y＝床の高さ、null は通れない所。先に足したほうが勝つ
 const patches = [];
-export const patch = (x0, z0, x1, z1, y) => patches.push([x0, z0, x1, z1, y]);
-const patched = (x, z) => (patches.length && z > patches[0][1] - 200 ? patches.find((p) => x >= p[0] && x <= p[2] && z >= p[1] && z <= p[3]) : null);
+let south = 1e9; // 足した物の、いちばん北（それより北では探さない）
+export const patch = (x0, z0, x1, z1, y) => {
+  const p = [x0, z0, x1, z1, y];
+  patches.push(p);
+  south = min(south, z0);
+  return p;
+};
+// その日だけある物（市の日の河岸の荷）を、出し入れする
+export const unpatch = (list) => list.forEach((p) => patches.includes(p) && patches.splice(patches.indexOf(p), 1));
+const patched = (x, z) => (z >= south ? patches.find((p) => x >= p[0] && x <= p[2] && z >= p[1] && z <= p[3]) : null);
 export const floorAt = (x, z) => {
   const p = patched(x, z);
   if (p && p[4] !== null) return p[4] - Y(x, z);

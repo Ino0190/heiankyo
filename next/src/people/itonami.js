@@ -4,7 +4,7 @@ import { PERSON } from '../core/ledger.js';
 import { U } from '../environment/air.js';
 import * as clock from '../environment/clock.js';
 import { scene } from '../presentation/scatter.js';
-import { bodies, childShape, nearShape, variants, standY, ROBES } from './body.js';
+import { bodies, childShape, nearShape, variants, standY, ROBES, dancing } from './body.js';
 import { person } from './people.js';
 import { near as named } from './cast.js';
 /* 町の営み：洗い女・井戸端・炊事・掃除・立ち話・走る童・大工・写経・役所の書き物・武芸の稽古など、約2200人。
@@ -81,7 +81,7 @@ function build() {
     tools[k] = m;
   }
 }
-function join(...parts) {
+export function join(...parts) {
   const v = { position: [], normal: [], color: [] };
   for (const [g, hex] of parts) {
     const n = g.index ? g.toNonIndexed() : g,
@@ -182,7 +182,7 @@ export function tick(now, eye) {
     const c = o.c || col(ROBES[o.type === '童' ? '庶' : o.type][floor(o.seed * 50) % 5]);
     g.iC.setXYZW(i, c.r, c.g, c.b, 3);
     g.iW2.setX(i, who === o.p ? 0 : o.J[0]);
-    if (close && o.J[2] && who !== o.p) hold(o, x, y, z, face, T);
+    if (close && o.J[2] && who !== o.p && (o.J[2] === 'tub' || o.J[2] === 'desk' || !dancing(o.seed, x, z))) hold(o, x, y, z, face, T);
   }
   for (const t of KINDS)
     for (const m of [...pools[t].near, pools[t].far]) {

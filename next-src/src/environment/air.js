@@ -20,6 +20,8 @@ export const U = {
   uSnowG: 0, // 地面に積もった雪（0〜1。light.js）
   uWet: 0, // 地面の濡れ具合（0〜1。降ると30分、止むと1時間半かけて変わる。light.js）
   uAct: new THREE.Vector4(1e9, 1e9, 0, 0), // しぐさに返す人（x・z＝こちらの場所、z＝始めた時刻 uT、w＝0 なし・1 お辞儀・2 手を振る）。story/shigusa.js が書き、人の素材が読む
+  uDance: new THREE.Vector4(1e9, 1e9, 1e9, 0), // つられて踊る人（x・z＝こちらの場所…の y は z 座標、z＝踊り出す人が出始める時刻 uT、w＝終わる時刻）。story/shigusa.js が書き、人の素材と body.js の dancing() が読む
+  uBeat: 0, // 踊りの拍（1＝手足が左右1回）
   uStop: new THREE.Vector4(1e9, 1e9, 0, -99), // 話していて引き止めている人（x・z＝形を置いた場所、z＝止めている秒、w＝向く方角）。people/body.js が書く
   uEye: new THREE.Vector3(), // 見ている目の位置（影の地図を描くときの cameraPosition は光の位置になるので、別に持つ）
   uWillowNear: 45, // 柳はここまで（TREES.willow）

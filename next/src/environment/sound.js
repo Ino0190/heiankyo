@@ -246,6 +246,16 @@ const SFX = {
     hiss(t, { f: 1100, q: 3, g: 0.12 * v, d: 0.04 });
     tone(t, { type: 'triangle', f: 520, glide: 380, g: 0.05 * v, d: 0.06 });
   }],
+  // 偏つぎが当たった
+  'hen.ok': [5, 40, (t) => {
+    for (const [a, f] of [[0, 1174.66], [0.09, 1568]]) tone(t + a, { type: 'triangle', f, g: 0.04, d: 0.3 });
+  }],
+  // 俵を下ろす
+  niage: [5, 60, (t) => {
+    hiss(t, { type: 'lowpass', f: 420, q: 0.8, g: 0.2, d: 0.16 });
+    hiss(t + 0.03, { f: 2600, q: 0.8, g: 0.05, d: 0.12 });
+    tone(t, { f: 95, glide: 55, g: 0.14, d: 0.16 });
+  }],
   // 品を受け渡す
   mise: [5, 30, (t) => {
     for (let i = 0; i < 3; i++) hiss(t + i * 0.07, { f: 1900 - i * 300, q: 1.2, g: 0.045, d: 0.05 });

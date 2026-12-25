@@ -8,6 +8,7 @@ import { scene } from '../presentation/scatter.js';
 import { standY } from '../people/body.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
+import { baleShape } from './bale.js';
 /* 拾う・運ぶ：頼みごとの荷（板・薪・石）と、落とした品。置き場所と条件は今の版の HEIAN_LINES.town（lift・deliver・pickup）のまま（0.1m 単位）
    荷は「持つ」で持ち、届け先に着くと下ろす。途中で置いてもよい。品は、そばを通ると拾える
    持っている荷は保存しない：開き直すと、頼みごとの進みに合わせて元の場所に戻る */
@@ -28,13 +29,14 @@ const KIND = {
       for (const x of [-0.35, 0.35]) m.box(x, -0.25, 0, 0.05, 0.5, 0.56, col(0xc9b27a), 0, 'nsewtb');
     },
   },
+  bale: { ja: '俵', half: 0.4, small: 0.6, whole: () => shape(baleShape(), true) },
   stone: { ja: '石', color: 0x8a857a, half: 0.3, geo: () => new THREE.IcosahedronGeometry(0.38, 2).scale(1.25, 0.8, 1) },
 };
-const shape = (g) => {
+const shape = (g, own) => {
   // 出来合いの形に、素材が読む値を足す
   const n = g.attributes.position.count;
   g.setAttribute('aM', new THREE.BufferAttribute(new Float32Array(n), 1));
-  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  if (!own) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
   return g;
 };
 function mesh(g, color) {
@@ -92,7 +94,7 @@ export function tick(eye, cam) {
   eyeNow = eye;
   near = null;
   let nd = REACH;
-  for (const o of loads) {
+  for (const o of [...loads]) {
     const mine = held === o,
       on = mine || o.when() || (o.onHold && o.used && hypot(o.x - eye.x, o.z - eye.z) < DRAW);
     if (mine && o.onHold) o.used = true;
@@ -107,7 +109,8 @@ export function tick(eye, cam) {
       continue;
     }
     if (!o.m) {
-      if (K.geo) o.m = mesh(shape(K.geo()), K.color);
+      if (K.whole) o.m = mesh(K.whole());
+      else if (K.geo) o.m = mesh(shape(K.geo()), K.color);
       else {
         const b = new Mesh3();
         K.make(b, col(K.color));
@@ -118,12 +121,17 @@ export function tick(eye, cam) {
     if (mine) {
       // 胸の前に抱える。見上げ・見下ろしには付いてこない
       const f = 1.5;
-      o.m.scale.setScalar(o.kind === 'stone' ? 0.62 : 0.85); // 前が見えるように、少し小さく低く
+      o.m.scale.setScalar(K.small || (o.kind === 'stone' ? 0.62 : 0.85)); // 前が見えるように、少し小さく低く
       o.m.position.set(cam.position.x - sin(eye.yaw) * f, cam.position.y - 0.95, cam.position.z - cos(eye.yaw) * f);
       o.m.rotation.set(0, eye.yaw, 0);
       const T = o.to;
       if (T && o.when() && hypot(T.x * D - eye.x, T.z * D - eye.z) < (T.r || 120) * D) {
         held = null;
+        if (T.done) {
+          drop(o);
+          T.done();
+          continue;
+        }
         quest.set(T.set);
         if (T.msg) told(T.msg);
         [o.x, o.z, o.ry] = o.home; // 届けたら、条件が外れて見えなくなる。やり直しのために元の場所へ
@@ -175,6 +183,17 @@ export function hint(id) {
   }
   const g = drops.find((q) => q.q === id && q.when() && quest.get(q.P.q) < (q.P.n || 3));
   return g ? { text: g.P.item + 'を拾う', x: g.P.x * D, z: g.P.z * D } : null;
+}
+// 頼みごとの外の荷（荷揚げの俵 niage.js）。その場で持たせる。to＝{ x, z, r（どれも0.1m単位）, done() }
+export function take(kind, to) {
+  const o = { key: kind, kind, x: 0, z: 0, ry: 0, home: [0, 0, 0], when: () => true, to };
+  loads.push(o);
+  return (held = o);
+}
+export function drop(o) {
+  if (held === o) held = null;
+  if (o.m) o.m.removeFromParent();
+  if (loads.includes(o)) loads.splice(loads.indexOf(o), 1);
 }
 export const holding = () => held?.kind || null;
 export const info = () => ({ held: held?.key, loads: loads.map((o) => [o.key, o.when(), o.x, o.z]), drops: drops.map((g) => [g.when(), g.list?.map((i) => [i.x, i.z, i.got])]) });

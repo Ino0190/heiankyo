@@ -1,7 +1,7 @@
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
-/* 実績：都でしたことの積み重ね。名前と条件は今の版の HEIAN_ACH のまま。新しい土台でまだできないこと（写真・荷揚げ・追いかける・百鬼夜行など）は、ここに並べない
+/* 実績：都でしたことの積み重ね。名前と条件は今の版の HEIAN_ACH のまま。新しい土台でまだできないこと（写真・追いかける・百鬼夜行など）は、ここに並べない
    数は、知らせ deed { k, v } で増える。v があれば、違う種類の数を数える。保存は heian2-jisseki { c:{数}, s:{種類}, got:{id:日} } */
 const KEY = 'heian2-jisseki',
   S = { c: {}, s: {}, got: {}, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
@@ -35,6 +35,7 @@ const LIST = [
   ['yado3', '三つの寝床', '居候先が3か所すべてできた', () => Object.keys(yado().at || {}).length >= 3],
   ['sleep1', '巻かれて朝', '居候先で一晩休んだ', () => (yado().slept || 0) >= 1],
   ['sleep10', '居候暮らし', '居候先で10晩休んだ', () => (yado().slept || 0) >= 10],
+  ['niage30', '人夫の仲間', '荷揚げで通算30俵を運んだ', () => C('niage') >= 30],
   ['trade1', '初めての買い物', '市で品を替えた', () => C('trade') >= 1],
   ['gift10', '贈り上手', '人に10回贈り物をした', () => C('gift') >= 10],
   ['tsuri1', '釣り初め', '初めて魚を釣り上げた', () => K('fish') >= 1],

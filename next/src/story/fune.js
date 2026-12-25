@@ -36,6 +36,8 @@ const SAY = {
   closed: ['今日の舟はもう仕舞いだ'],
 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+export let hullGeo = null; // 舟の形（河岸につないだ舟 niage.js も使う）
+export const lines = () => D.lines;
 let D = null,
   boats = [],
   R = null, // 乗っている間 { b, to, z0, z1, dir, phase, t, fast, v, duck, … }
@@ -49,6 +51,7 @@ export async function load() {
   const g = new THREE.BufferGeometry(),
     ib = new THREE.InterleavedBuffer(new Float32Array(D.hull), 9);
   ['position', 'normal', 'color'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, 3, i * 3)));
+  hullGeo = g;
   const hull = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }),
     lam = (c) => new THREE.MeshLambertMaterial({ color: c }),
     straw = lam(10121538),

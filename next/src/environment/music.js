@@ -429,6 +429,66 @@ export const fue = {
     F = null;
   },
 };
+// ── 鉄の童の踊り（story/shigusa.js）。笛・鼓・拍子木・鉦の短い曲を、1回分ずつ鳴らす。曲は今の版の HEIAN_DANCE_TUNES のまま ──
+const TUNES = [{beat:.225,steps:16,drum:[0,3,4,6,8,11,12,14],gong:[0,8],mel:[[0,880],[2,987.77],[4,1174.66],[6,987.77],[8,880],[10,783.99],[12,880],[13,987.77],[14,880]]},{beat:.2,steps:16,drum:[0,2,4,6,8,10,12,14],gong:[0,8],mel:[[0,987.77],[2,1174.66],[4,1318.5],[6,1174.66],[8,987.77],[10,880],[12,987.77],[14,1174.66]]},{beat:.18,steps:18,drum:[0,2,3,5,6,8,9,11,12,14,15,17],gong:[0,9],mel:[[0,880],[3,987.77],[6,1174.66],[9,987.77],[12,880],[15,783.99]]},{beat:.225,steps:16,drum:[0,4,8,12],gong:[0,8],mel:[[0,1174.66],[4,1318.5],[8,987.77],[12,1174.66]]},{beat:.25,steps:16,drum:[0,3,6,8,11,14],gong:[0,8],mel:[[0,880],[2,987.77],[4,1174.66],[6,1318.5],[8,1174.66],[10,987.77],[12,880],[14,987.77]]}];
+let hissBuf = null;
+let O = null; // 踊りの音の出口。止めると、予約した音ごと消える
+const blip = (t, type, f, to, g, d) => {
+    const v = gain(0, O),
+      o = osc(type, t, t + d + 0.05, v);
+    line(o.frequency, to ? [[t, f], [t + d, to, 2]] : [[t, f]]);
+    line(v.gain, [[t, 1e-4], [t + 0.005, g, 1], [t + d, 1e-4, 2]]);
+  },
+  puff = (t, f, q, g, d, type) => {
+    const v = gain(0, O),
+      s = C.createBufferSource();
+    if (!hissBuf) {
+      hissBuf = C.createBuffer(1, C.sampleRate, C.sampleRate);
+      const d = hissBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    s.buffer = hissBuf;
+    s.loop = true;
+    s.connect(filter(type, f, q, v));
+    line(v.gain, [[t, 1e-4], [t + 0.004, g, 1], [t + d, 1e-4, 2]]);
+    s.start(t, Math.random());
+    s.stop(t + d + 0.05);
+  };
+export const odori = {
+  tunes: TUNES,
+  play(i) {
+    if (!audio.running()) return;
+    C = audio.ctx;
+    O ??= gain(0.9, audio.out);
+    const T = TUNES[i],
+      B = T.beat,
+      t0 = C.currentTime + 0.02;
+    for (let k = 0; k < T.steps; k++) {
+      const t = t0 + k * B;
+      if (T.drum.includes(k)) blip(t, 'sine', k % 4 ? 150 : 120, 70, k % 4 ? 0.09 : 0.15, 0.2);
+      else for (let r = 0; r < 3; r++) puff(t + r * 0.022, 3200, 0.6, 0.045, 0.035, 'highpass');
+      if (T.gong.includes(k)) for (const f of [2093, 2637]) blip(t + 0.01, 'triangle', f, 0, 0.02, 0.35);
+    }
+    T.mel.forEach(([k, f], n) => {
+      const t = t0 + k * B,
+        e = t0 + (T.mel[n + 1]?.[0] ?? T.steps) * B,
+        v = gain(0, O),
+        o = osc('sine', t, e + 0.05, v),
+        w = gain(9, o.detune);
+      osc('sine', t, e + 0.05, w).frequency.value = 6;
+      line(o.frequency, [[t, f * 1.06], [t + 0.05, f, 2]]);
+      line(v.gain, [[t, 1e-4], [t + 0.03, 0.05, 1], [Math.max(t + 0.05, e - 0.06), 0.045, 1], [e, 1e-4, 2]]);
+    });
+    tally('鉄の童の踊り');
+  },
+  stop() {
+    if (!O) return;
+    const g = O;
+    g.gain.setTargetAtTime(0, C.currentTime, 0.12);
+    setTimeout(() => g.disconnect(), 1500);
+    O = null;
+  },
+};
 // 1拍ずつ、先の0.6秒ぶんを予約する
 function blow(now) {
   while (F.next < now + 0.6) {
@@ -474,7 +534,7 @@ export function tick(eye) {
     M.mode = mode;
   }
   if (!M.on) return;
-  M.zone.gain.setTargetAtTime(F ? 0 : eye.walk ? quiet(eye.x, eye.z) : 1, now, 0.7);
+  M.zone.gain.setTargetAtTime(F || O ? 0 : eye.walk ? quiet(eye.x, eye.z) : 1, now, 0.7);
   for (const E of ESTATES) flute(E, now, eye);
   biwa(now, eye);
   if (M.next < now) M.next = now + 0.3;
