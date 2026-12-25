@@ -4,6 +4,7 @@ import { wallAt } from '../world/solid.js';
 import { walkAt } from '../people/day.js';
 import { aside, clockOf, indoors, standY } from '../people/body.js';
 import * as cast from '../people/cast.js';
+import * as street from '../people/street.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
@@ -39,7 +40,14 @@ const whenOK = (s, b) => {
 };
 
 // 条件。robot は「歩いている自分（鉄の童）に気づいた」で、近くの人だけ。ほかは会話と同じ（知らない語があれば、その台詞は出さない）
-const cond = (c, at, hour, p) => !c || !(/(^|&)\s*robot\s*(&|$)/.test(c) && p.d >= VOICE.near) && quest.cond(c, { hour, who: p.key, place: at }) === true;
+// waiting（門前で主人を待っている）・kugyo（主人のいる車の供）は、街路の人々（people/street.js）の人が自分で答える
+const OWN = { waiting: (p) => p.waiting, kugyo: (p) => p.master, kugyoWait: (p) => p.master && p.waiting };
+const cond = (c, at, hour, p) => {
+  const words = String(c || '').split('&').map((w) => w.trim()).filter(Boolean);
+  if (words.some((w) => OWN[w] && !OWN[w](p))) return false;
+  return world(words.filter((w) => !OWN[w]).join('&'), at, hour, p);
+};
+const world = (c, at, hour, p) => !c || !(/(^|&)\s*robot\s*(&|$)/.test(c) && p.d >= VOICE.near) && quest.cond(c, { hour, who: p.key, place: at }) === true;
 
 // ── 場所の印 ──
 const ALIAS = { suzakuRoad: 'suzaku', daigokudenWalk: 'daigokuden', burakudenWalk: 'burakuin', dairiWalk: 'dairi', otenmonWalk: 'otenmon', onmyoryo: 'onmyo' },
@@ -85,6 +93,9 @@ const WHO = {
   客: ['客', '庶民'],
   人夫: ['人夫', '庶民'],
   旅人: ['旅人', '庶民'],
+  行商: ['行商', '庶民'],
+  従者: ['従者', '庶民'],
+  牛飼童: ['牛飼童', '童'],
 };
 let L = null,
   walkers = [],
@@ -120,6 +131,7 @@ export function load(lines, places, crowd) {
     });
 }
 const roleOf = (w, tags) => {
+  if (w.o.who) return w.o.who; // 市の売り子
   if (w.kid) return '童';
   if (w.look !== '庶') return w.look === '官' ? '官人' : '女';
   const m = ['eastMarket', 'westMarket'].find((a) => tags.has(a));
@@ -142,8 +154,18 @@ function collect(eye) {
       d = hypot(v.x - eye.x, v.z - eye.z);
     if (d > VOICE.reach) continue;
     const tags = tagsAt(v.x, v.z);
-    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => indoors(w.o), body: w.o }, { d, tags, who: roleOf(w, tags) })));
+    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => indoors(w.o), body: w.o }, { d, tags, who: roleOf(w, tags), ware: w.o.ware })));
     w.p.name = w.p.who === '庶民' ? '町の人' : w.p.who;
+  }
+  // 街路の人々（検非違使・人夫・行商・牛車のお供）
+  for (const p of street.folk(VOICE.reach)) {
+    const v = p.pos();
+    p.d = hypot(v.x - eye.x, v.z - eye.z);
+    if (p.d > VOICE.reach) continue;
+    p.tags = tagsAt(v.x, v.z);
+    const h = clock.now().hour;
+    if (p.id) p.doing = h >= 5 && h < 11 ? '朝' : h >= 11 && h < 16 ? '昼' : h >= 16 && h < 19 ? '夕' : '夜';
+    cands.push(p);
   }
   for (const n of cast.near) {
     if (n.d > VOICE.reach || n.now.doing === '寝る') continue;
@@ -190,12 +212,15 @@ function charLine(p) {
   const free = (ls || []).filter((t) => !recent.includes(t));
   return free.length ? weighted(free, fresh) : null; // 言うことを言い終えた人は、しばらく黙る
 }
+// 売り子は、自分の店の品の台詞だけ
+const sells = (p, s) => p.who !== '売り子' || !s.ware || [].concat(s.ware).some((w) => [].concat(p.ware || []).includes(w));
 export function lineFor(p, hour, only) {
   const b = bucket(hour);
   let pool = [];
   for (const w of WHO[p.who] || [p.who])
     for (const s of SAY[w] || []) {
       if (only && s.if !== only) continue;
+      if (!sells(p, s)) continue;
       if (!whenOK(s, b) || !quest.timeOK(s, hour)) continue;
       const at = atHit(s, p.tags);
       if (at != null && cond(s.if, at, hour, p)) pool.push([s, rank(at)]);
@@ -252,13 +277,14 @@ function chat(now, hour, ok) {
     .map((t) => [t, Math.random() * fresh(t.lines[0][1]) * (/^(any|street)$/.test(t.at) ? 1 : 2)])
     .sort((a, b) => b[1] - a[1]);
   const can = (p, w) => !p.id && (WHO[p.who] || [p.who]).includes(w);
+  const goods = (p, t, w) => can(p, w) && sells(p, t);
   for (const [t] of list) {
     for (const a of ok) {
-      const at = can(a, t.who[0]) ? atHit(t, a.tags) : null;
+      const at = goods(a, t, t.who[0]) ? atHit(t, a.tags) : null;
       if (at == null || !cond(t.if, at, hour, a)) continue;
       const who = [a];
       for (let i = 1; i < t.who.length; i++) {
-        const q = ok.find((q) => !who.includes(q) && can(q, t.who[i]) && q.pos().distanceTo(V.copy(a.pos())) < VOICE.pair * (i > 1 ? 1.5 : 1));
+        const q = ok.find((q) => !who.includes(q) && goods(q, t, t.who[i]) && q.pos().distanceTo(V.copy(a.pos())) < VOICE.pair * (i > 1 ? 1.5 : 1));
         if (!q) break;
         who.push(q);
       }
@@ -271,7 +297,7 @@ function chat(now, hour, ok) {
   return false;
 }
 // 話しかけられる通行人（talk.js が、手の届く所だけ見る）。台詞が無いときのひとことも、ここから出す
-export const passers = () => cands.filter((p) => !p.id && p.d < 12);
+export const passers = () => cands.filter((p) => (!p.id || p.folk) && p.d < 12);
 export const remark = (p) => lineFor(p, clock.now().hour);
 export const rolesOf = (who) => WHO[who] || [who];
 export function tick(now, eye, cam) {
