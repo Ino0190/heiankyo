@@ -1,5 +1,6 @@
 import { hypot, min, max, abs, clamp } from '../core/core.js';
 import { U } from './air.js';
+import * as audio from './audio.js';
 import * as bus from '../core/bus.js';
 import * as clock from './clock.js';
 import * as water from '../world/water.js';
@@ -11,32 +12,41 @@ import * as cast from '../people/cast.js';
 /* 音：足音・人の声のざわめき・川と堀・雨と雷・牛車・蹴鞠。音のファイルは無く、全部その場で合成する。
    音の作り（周波数・長さ・大きさ）と聞こえる距離は、今の版の heianSfx… のまま（距離は m に直した）
    ほかのファイルは、鳴らしたい所で bus.emit('sfx', { k: 名前, x, z }) と知らせるだけ。名前は下の SFX
-   鳴り始めるのは、画面に初めて触れてから（ブラウザの決まり）。右上のボタンで消せる（heian2-sound に保存） */
+   入り切りのボタンと音の出口は audio.js、曲は music.js */
 const LEVEL = 0.6,
   VOICES = 32, // 同時に鳴る数
-  KEY = 'heian2-sound',
   rnd = Math.random;
 let A = null, // { ctx, out, noise }
-  on = localStorage.getItem(KEY) !== '0',
   live = 0,
   T = 0;
 const count = {}; // 検査用：鳴らした回数
 
-function start() {
-  if (A || !on) return;
-  const C = window.AudioContext || window.webkitAudioContext;
-  if (!C) return;
-  const ctx = new C(),
-    out = ctx.createGain(),
-    lim = ctx.createDynamicsCompressor(),
-    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate),
-    d = noise.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
-  out.gain.value = LEVEL;
-  Object.entries({ threshold: -12, ratio: 6, knee: 10, attack: 0.006, release: 0.18 }).forEach(([k, v]) => (lim[k].value = v)); // 今の版と同じ抑え方
-  out.connect(lim).connect(ctx.destination);
-  A = { ctx, out, noise };
-  ctx.resume();
+const sw = audio.button({
+  id: 'soundBtn',
+  label: '音',
+  key: 'heian2-sound',
+  right: 118,
+  icon: `<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/>`,
+});
+// 鳴らせるか。初めて鳴らせる時に、出口と雑音のもとを作る
+function ready() {
+  if (!audio.running()) return false;
+  const ctx = audio.ctx;
+  if (!A) {
+    if (!sw.on) return false;
+    const out = ctx.createGain(),
+      noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate),
+      d = noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
+    out.gain.value = LEVEL;
+    out.connect(audio.out);
+    A = { ctx, out, noise, on: true };
+  }
+  if (A.on !== sw.on) {
+    A.on = sw.on;
+    A.out.gain.setTargetAtTime(sw.on ? LEVEL : 0, ctx.currentTime, 0.1);
+  }
+  return sw.on;
 }
 // ── 音の部品 ──
 const hum = (src, t) => {
@@ -166,6 +176,7 @@ const SFX = {
     tone(t, { type: 'sawtooth', f, glide: f * 0.8, g: 0.009 * v, d: 0.35, attack: 0.08 });
   }],
 };
+// ── 知らせを受けて鳴らす ──
 let ear = { x: 0, z: 0 };
 const far = (d, a, b) => (d >= b ? 0 : d <= a ? 1 : ((b - d) / (b - a)) ** 2);
 bus.on('sfx', ({ k, x = ear.x, z = ear.z, v = 1 }) => {
@@ -176,7 +187,6 @@ bus.on('sfx', ({ k, x = ear.x, z = ear.z, v = 1 }) => {
   count[k] = (count[k] || 0) + 1;
   if (ready()) s[2](A.ctx.currentTime + 0.01, w);
 });
-const ready = () => on && A?.ctx.state === 'running';
 
 // ── ずっと鳴っている音（ざわめき・水・雨）。大きさだけを変える ──
 const loop = (buf, offset = 1.5) => {
@@ -285,7 +295,7 @@ const surface = (x, z) => {
   return pixel(x, z, 2) > 200 ? 'water' : pixel(x, z, 0) < 90 && pixel(x, z, 1) > 150 ? 'grass' : 'sand';
 };
 // 内裏に近いほど静か
-const quiet = (x, z) => {
+export const quiet = (x, z) => {
   if (abs(x) > 563 || abs(z) > 690) return 1;
   const s = clamp((hypot(x - 172.5, z + 115) - 130) / 320, 0, 1);
   return 0.6 - 0.35 * (1 - s * s * (3 - 2 * s));
@@ -401,25 +411,4 @@ export function tick(now, dt, eye) {
   } else flash = 0;
 }
 
-// ── 入り切り ──
-const btn = document.createElement('button');
-btn.id = 'soundBtn';
-btn.setAttribute('aria-label', '音');
-btn.innerHTML = `<style>#soundBtn{position:fixed;top:calc(14px + env(safe-area-inset-top));right:calc(118px + env(safe-area-inset-right));width:48px;padding:0;background:var(--pane);display:grid;place-items:center}#soundBtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#soundBtn[aria-pressed=true] .off,#soundBtn[aria-pressed=false] .on{display:none}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>`;
-document.body.append(btn);
-const show = () => btn.setAttribute('aria-pressed', on);
-show();
-btn.onclick = () => {
-  on = !on;
-  localStorage.setItem(KEY, on ? '1' : '0');
-  show();
-  if (on) A ? A.ctx.resume() : start();
-  else A?.ctx.suspend();
-};
-for (const e of ['pointerdown', 'pointerup', 'keydown'])
-  addEventListener(e, (q) => {
-    if (!on || btn.contains(q.target)) return;
-    A ? A.ctx.state !== 'running' && !document.hidden && A.ctx.resume() : start();
-  });
-document.addEventListener('visibilitychange', () => A && (document.hidden || !on ? A.ctx.suspend() : A.ctx.resume()));
-export const info = () => ({ on, state: A?.ctx.state || null, live, count: { ...count }, ...rate, surface: last && surface(last.x, last.z) });
+export const info = () => ({ on: sw.on, state: audio.ctx?.state || null, out: A && +A.out.gain.value.toFixed(3), live, count: { ...count }, ...rate, surface: last && surface(last.x, last.z) });
