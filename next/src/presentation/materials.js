@@ -55,6 +55,8 @@ float vine(vec2 q){float x=abs(q.x-.5)*2.,y=q.y,h=1.-smoothstep(.08,.14,min(y,1.
   vec2 c=vec2(fract(x*1.5+.1)-.5,y-(.5-.10*sin(floor(x*1.5+.1)*3.14159+1.57)));float r=length(c*vec2(2.1,1.));h+=.8*(1.-smoothstep(.03,.08,abs(r-.20)));return min(h,1.);}`;
 export const base = (o) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o });
 const FAR_PAINT = `if(vM>8.5){vec3 v=normalize(cameraPosition-vW);float n=vn(vL.xz*7.+vL.y*5.)*.6+vn(vL.xy*13.)*.4,f=abs(dot(wn,v)),d=length(vW-cameraPosition);if(n>f*2.6+.2+smoothstep(80.,400.,d)*.5)discard;C*=.62+.75*n;C*=mix(.6,1.1,smoothstep(3.,7.5,vL.y));wn=normalize(wn+(n-.5)*.9);glow=C*uSunC*.10;}`;
+// 網代（今の版の heianCartTexture と同じ2本飛びの綾）
+export const AJIRO = 'vec2 t=vQ*8.,e=fract(t),c=floor(t);float k=1.-smoothstep(.3,1.,max(fwidth(t.x),fwidth(t.y)));float g=mod(c.x+c.y,4.)<2.?e.x:e.y;float b=g<.5?mix(.54,1.,g*2.):mix(1.,.59,g*2.-1.);float l=min(min(e.x,1.-e.x),min(e.y,1.-e.y));b*=mix(1.,.6,step(l,.0625));C*=mix(.78,b,k);';
 export const MAT = {
   建物: dress(base({ side: 2 }), { paint: SURFACE, tile: true }),
   小物: dress(base()),
@@ -98,7 +100,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     if(id==22){float a=s/.95,y=P.y-.95,z=P.z;P.y=.95+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);}
     if(iC.a<1.5||own)P.y+=abs(sw)*.03;float fd=held&&uStop.w>-9.?uStop.w-atan(instanceMatrix[2].x,instanceMatrix[2].z):hd,ch=cos(fd),sh=sin(fd); /* 話している間はこちらを向く */ P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2;
     if((iC.a<1.5||own)&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<25.){ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,1.05-abs(e))*(1.-smoothstep(1.2,4.,abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）`,
-    paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>30.5&&vM<31.5){if(h21(floor(gl_FragCoord.xy))>.38)discard;}if(vM>31.5&&vM<32.5){vec2 t=vQ*8.,e=fract(t),c=floor(t);float k=1.-smoothstep(.3,1.,max(fwidth(t.x),fwidth(t.y)));float g=mod(c.x+c.y,4.)<2.?e.x:e.y;float b=g<.5?mix(.54,1.,g*2.):mix(1.,.59,g*2.-1.);float l=min(min(e.x,1.-e.x),min(e.y,1.-e.y));b*=mix(1.,.6,step(l,.0625));C*=mix(.78,b,k);} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
+    paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>30.5&&vM<31.5){if(h21(floor(gl_FragCoord.xy))>.38)discard;}if(vM>31.5&&vM<32.5){${AJIRO}} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
     C*=.8+.3*smoothstep(0.,1.4,vL.y);`,
   }),
 };
