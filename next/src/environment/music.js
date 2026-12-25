@@ -1,0 +1,372 @@
+import { hypot, max, abs, sin, cos } from '../core/core.js';
+import { U } from './air.js';
+import * as audio from './audio.js';
+import { quiet } from './sound.js';
+/* 曲：歩いている時は「越天楽（平調・重ね吹き）」、空からの眺めでは「空の雅楽」。夜は、笛の聞こえる屋敷が5つある
+   譜面・音色・大きさは今の版のまま。楽器の音もその場で合成する（音のファイルは無い）
+   今の版にある大路の琵琶弾きは、弾く人が新しい土台にまだ居ないので入れていない */
+const sw = audio.button({
+  id: 'musicBtn',
+  label: '曲',
+  key: 'heian2-music',
+  right: 174,
+  icon: `<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/><path class="off" d="M3 3l18 18"/>`,
+});
+const LEVEL = { walk: 0.34, sky: 0.42 },
+  rnd = Math.random;
+let C = null, // AudioContext
+  M = null; // つないだ部品
+const count = {}; // 検査用
+const tally = (k) => (count[k] = (count[k] || 0) + 1);
+const gain = (v, to) => {
+  const g = C.createGain();
+  g.gain.value = v;
+  if (to) g.connect(to);
+  return g;
+};
+const filter = (type, f, q, to) => {
+  const b = C.createBiquadFilter();
+  b.type = type;
+  b.frequency.value = f;
+  if (q) b.Q.value = q;
+  b.connect(to);
+  return b;
+};
+const osc = (type, at, stop, to) => {
+  const o = C.createOscillator();
+  if (typeof type === 'string') o.type = type;
+  else o.setPeriodicWave(type);
+  o.connect(to);
+  o.start(at);
+  o.stop(stop);
+  return o;
+};
+// 大きさの折れ線 [時刻, 値, 形]。形：1＝まっすぐ、2＝等比、なし＝その時刻に置く
+const line = (p, list) => {
+  for (const [t, v, how] of list) how === 2 ? p.exponentialRampToValueAtTime(v, t) : how ? p.linearRampToValueAtTime(v, t) : p.setValueAtTime(v, t);
+};
+
+// ── 楽器（笙・篳篥・龍笛・太鼓・鞨鼓・鉦鼓）。空の雅楽と、歩く時の伴奏が使う ──
+const S = 0.36;
+const HZ = { E4: 329.63, 'F#4': 369.99, A4: 440, B4: 493.88, 'C#5': 554.37, D5: 587.33, E5: 659.25, 'F#5': 739.99, 'G#5': 830.61, A5: 880, B5: 987.77, 'C#6': 1108.73, D6: 1174.66, E6: 1318.51, 'F#6': 1479.98 };
+const AITAKE = {
+  乞: ['A4', 'E5', 'A5', 'B5', 'E6', 'F#6'],
+  一: ['B4', 'D5', 'E5', 'A5', 'B5', 'F#6'],
+  工: ['C#5', 'D5', 'E5', 'G#5', 'A5', 'B5'],
+  凢: ['D5', 'E5', 'A5', 'B5', 'E6', 'F#6'],
+  乙: ['E5', 'A5', 'B5', 'D6', 'E6', 'F#6'],
+};
+function band(to) {
+  const wave = (h) => C.createPeriodicWave(new Float32Array(h.length + 1), new Float32Array([0, ...h])),
+    W = { sho: wave([1, 0.45, 0.3, 0.18, 0.1, 0.06]), hichi: wave([1, 0.95, 0.8, 0.7, 0.55, 0.5, 0.38, 0.32, 0.24, 0.2, 0.15, 0.12, 0.09, 0.07]), ryu: wave([1, 0.22, 0.1, 0.05, 0.02]) },
+    mix = gain(1, to),
+    rev = C.createConvolver(),
+    sr = C.sampleRate,
+    n = Math.round(sr * 2.6),
+    ir = C.createBuffer(2, n, sr),
+    nb = C.createBuffer(1, sr, sr),
+    nd = nb.getChannelData(0);
+  for (let c = 0; c < 2; c++) {
+    const d = ir.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = (rnd() * 2 - 1) * Math.exp((-i / sr) * 2.6) * (1 - Math.exp((-i / sr) * 60));
+  }
+  for (let i = 0; i < sr; i++) nd[i] = rnd() * 2 - 1;
+  rev.buffer = ir;
+  mix.connect(rev);
+  rev.connect(gain(0.5, to));
+  const pan = (v) => {
+      const p = C.createStereoPanner();
+      p.pan.value = v;
+      p.connect(mix);
+      return p;
+    },
+    P = { shoL: pan(-0.55), shoR: pan(0.55), hichi: pan(-0.18), ryu: pan(0.2), drum: pan(0), kakko: pan(-0.3), shoko: pan(0.3) },
+    reed = filter('lowpass', 3600, 0, P.hichi);
+  const noise = (at, dur, dest) => {
+    const s = C.createBufferSource();
+    s.buffer = nb;
+    s.loop = true;
+    s.connect(dest);
+    s.start(at, rnd() * 0.9);
+    s.stop(at + dur);
+  };
+  const vib = (o, at, from, to2, rate, depth, end) => {
+    const g = gain(0, o.frequency);
+    line(g.gain, [[at, 0], [at + from, 0], [at + to2, depth, 1]]);
+    osc('sine', at, end, g).frequency.value = rate;
+  };
+  const decay = (p, at, v, tc, attack = 0) => {
+    if (attack) line(p, [[at, 0], [at + attack, v, 1]]);
+    else p.setValueAtTime(v, at);
+    p.setTargetAtTime(0, at + attack, tc);
+  };
+  return {
+    sho(at, dur, name) {
+      const lv = 0.028 * S;
+      AITAKE[name].forEach((note, m) => {
+        for (const [dest, cents] of [[P.shoL, m - 3], [P.shoR, 3 - m]]) {
+          const g = gain(0, dest);
+          osc(W.sho, at, at + dur + 0.05, g).frequency.value = HZ[note] * 2 ** (cents / 1200);
+          line(g.gain, [[at, 0], [at + 0.6, 0.4 * lv, 1], [at + max(0.7, dur - 0.6), lv, 1], [at + dur, 0, 1]]);
+        }
+      });
+    },
+    hichi(at, dur, note) {
+      const f = HZ[note],
+        d = dur + 0.08,
+        lv = 0.3 * S,
+        g = gain(0, reed),
+        o = osc(W.hichi, at, at + d + 0.05, g);
+      o.frequency.setValueAtTime(f / 1.12, at);
+      o.frequency.setTargetAtTime(f, at, 0.11);
+      vib(o, at, 0.6, 1.4, 5.2, f * 0.006, at + d + 0.05);
+      line(g.gain, [[at, 0], [at + 0.12, 0.78 * lv, 1], [at + Math.min(1.2, d - 0.15), lv, 1], [at + d - 0.14, lv], [at + d, 0, 1]]);
+    },
+    ryu(at, dur, note) {
+      const f = HZ[note],
+        lv = 0.15 * S,
+        g = gain(0, P.ryu),
+        o = osc(W.ryu, at, at + dur + 0.05, g),
+        breath = gain(0, P.ryu),
+        swell = (v) => [[at, 0], [at + 0.06, v, 1], [at + max(0.07, dur - 0.12), v], [at + dur, 0, 1]];
+      line(o.frequency, [[at, f * 1.122], [at + 0.07, f * 1.03]]);
+      o.frequency.setTargetAtTime(f, at + 0.07, 0.06);
+      vib(o, at, 0.4, 1, 5.8, f * 0.008, at + dur + 0.05);
+      line(g.gain, swell(lv));
+      noise(at, dur + 0.05, filter('highpass', 2600, 0, breath));
+      line(breath.gain, swell(lv * 0.35));
+    },
+    taiko(at, v) {
+      for (const [k, stop, a, tc] of [[1, 2.4, 1, 0.5], [1.52, 1, 0.3, 0.2]]) {
+        const g = gain(0, P.drum),
+          o = osc('sine', at, at + stop, g);
+        o.frequency.setValueAtTime(80 * k, at);
+        o.frequency.setTargetAtTime(46 * k, at, 1 / 16);
+        decay(g.gain, at, a * v * S, tc, 0.003);
+      }
+      const g = gain(0, P.drum);
+      noise(at, 0.12, g);
+      decay(g.gain, at, 0.3 * v * S, 1 / 70);
+    },
+    kakko(at, v) {
+      const g = gain(0, P.kakko),
+        n = gain(0, P.kakko);
+      line(osc('sine', at, at + 0.16, g).frequency, [[at, 420], [at + 0.14, 300, 1]]);
+      decay(g.gain, at, v * S, 0.025);
+      noise(at, 0.05, n);
+      decay(n.gain, at, 0.8 * v * S, 1 / 260);
+    },
+    shoko(at, v) {
+      for (const [k, a, dk] of [[1, 1, 6], [2.76, 0.6, 9], [5.4, 0.35, 14], [8.93, 0.2, 20]]) {
+        const g = gain(0, P.shoko);
+        osc('sine', at, at + 1.2, g).frequency.value = 1250 * k;
+        decay(g.gain, at, a * v * S, 1 / dk, 0.001);
+      }
+    },
+  };
+}
+// だんだん速くなる鞨鼓。[始まり, 終わり]
+const roll = (B, a, z) => {
+  for (let t = a, gap = 0.3; t < z; t += gap, gap = max(0.045, gap * 0.82)) B.kakko(t, 0.1 + (0.12 * (t - a)) / (z - a));
+};
+const beat = (B, t) => (B.shoko(t, 0.05), B.shoko(t + 0.14, 0.03));
+
+// ── 空の雅楽の譜面。sho＝[時刻, 和音]、hichi・ryu＝[時刻, 長さ, 音] ──
+const SCORE = {
+  intro: { len: 4.5, sho: [[0, '乞']], ryu: [[1.2, 1.4, 'B5'], [2.6, 0.6, 'A5'], [3.2, 0.8, 'B5'], [4, 0.5, 'C#6']], kakko: [[3, 4.4]] },
+  A: {
+    len: 23,
+    sho: [[0, '一'], [3, '乞'], [6, '凢'], [9, '一'], [11, '工'], [13, '一'], [16, '凢'], [19, '工'], [22, '乞']],
+    hichi: [[0, 2.5, 'B4'], [2.5, 1, 'A4'], [3.5, 1.5, 'B4'], [5, 1, 'C#5'], [6, 2.5, 'E5'], [8.5, 1, 'C#5'], [9.5, 1.5, 'B4'], [11, 1, 'A4'], [12, 1, 'F#4'], [13, 1.5, 'A4'], [14.5, 1.5, 'B4'], [16, 2, 'E5'], [18, 1, 'F#5'], [19, 1, 'E5'], [20, 1, 'C#5'], [21, 1, 'B4'], [22, 1, 'A4']],
+    taiko: [0, 6, 16],
+    shoko: [3, 11, 19],
+    kakko: [[4.5, 5.9], [14.5, 15.9], [20.7, 21.9]],
+  },
+  B: {
+    len: 23,
+    sho: [[0, '凢'], [3, '一'], [6, '乞'], [9, '工'], [11, '一'], [13, '凢'], [16, '乞'], [19, '一'], [21, '工']],
+    hichi: [[0, 2.5, 'E5'], [2.5, 1, 'D5'], [3.5, 1.5, 'C#5'], [5, 1, 'B4'], [6, 2.5, 'A4'], [8.5, 1, 'B4'], [9.5, 1.5, 'C#5'], [11, 1, 'E5'], [12, 1, 'F#5'], [13, 1.5, 'E5'], [14.5, 1.5, 'C#5'], [16, 2, 'B4'], [18, 1, 'A4'], [19, 1, 'F#4'], [20, 1, 'A4'], [21, 2, 'B4']],
+    taiko: [0, 6, 16],
+    shoko: [3, 11, 19],
+    kakko: [[4.5, 5.9], [14.5, 15.9], [20.6, 21.9]],
+  },
+  C: {
+    len: 12,
+    sho: [[0, '一'], [2.5, '乞'], [6, '凢'], [9, '乞']],
+    hichi: [[0, 2.5, 'A4'], [2.5, 3.5, 'E4']],
+    alone: true, // 篳篥に龍笛を重ねない
+    ryu: [[6.2, 1.6, 'B5'], [7.8, 0.7, 'A5'], [8.5, 1, 'B5'], [9.5, 0.6, 'C#6'], [10.1, 1.6, 'B5']],
+    taiko: [0],
+    shoko: [5],
+    kakko: [[10.6, 11.9]],
+  },
+};
+const CYCLE = ['A', 'B', 'C', 'B', 'A', 'C'];
+function block(B, b, t0) {
+  b.sho.forEach(([t, c], i) => B.sho(t0 + t, (b.sho[i + 1]?.[0] ?? b.len) - t + 0.6, c));
+  for (const [t, d, n] of b.hichi || []) {
+    B.hichi(t0 + t, d, n);
+    if (!b.alone) B.ryu(t0 + t + 0.08, d, n.slice(0, -1) + (+n.slice(-1) + 1)); // 1オクターブ上
+  }
+  for (const [t, d, n] of b.ryu || []) B.ryu(t0 + t, d, n);
+  for (const t of b.taiko || []) {
+    if (t0 + t - 0.9 > C.currentTime) B.taiko(t0 + t - 0.9, 0.15);
+    B.taiko(t0 + t, 0.42);
+  }
+  for (const t of b.shoko || []) beat(B, t0 + t);
+  for (const [a, z] of b.kakko || []) roll(B, t0 + a, t0 + z);
+}
+
+// ── 歩く時の越天楽。8秒に1音 ──
+const NOTES = [329.63, 369.99, 440, 493.88, 554.37],
+  PHRASE = [3, 2, 3, 2, 1, 0, 1, 2, 4, 3, 2, 3, 2, 1, 1, 0],
+  CHORDS = ['乞', '乙', '凢', '一'],
+  STEP = 8;
+function hichiriki(f, at, d) {
+  const g = gain(0, M.walk),
+    o = osc('sawtooth', at, at + d + 0.1, filter('bandpass', 950, 1.1, g));
+  line(o.frequency, [[at, f * 0.9], [at + 0.5, f * 0.9], [at + 1.05, f, 1]]);
+  osc('sine', at, at + d + 0.1, gain(6, o.detune)).frequency.value = 5.1;
+  line(g.gain, [[at, 1e-4], [at + 0.08, 0.11, 1], [at + 0.34, 0.1], [at + 0.5, 0.012, 1], [at + 0.72, 0.11, 1], [at + max(1.2, d - 1), 0.1], [at + d, 1e-4, 2]]);
+}
+function low(f, at, d) {
+  const g = gain(0, M.walk);
+  line(osc('triangle', at, at + d + 0.1, filter('lowpass', 720, 0, g)).frequency, [[at, f * 0.94], [at + 0.55, f, 1]]);
+  line(g.gain, [[at, 1e-4], [at + 0.12, 0.026, 1], [at + max(0.7, d - 0.8), 0.022], [at + d, 1e-4, 2]]);
+}
+function ryuteki(f, at, d) {
+  const g = gain(0, M.walk),
+    o = osc('sine', at, at + d + 0.1, filter('lowpass', 2400, 0, g));
+  line(o.frequency, [[at, f * 1.122], [at + 0.3, f, 2]]);
+  line(o.detune, [[at, 0], [at + 2.2, 8, 1]]);
+  line(g.gain, [[at, 1e-4], [at + 0.05, 0.055, 1], [at + 0.13, 0.008, 1], [at + 0.24, 0.07, 1], [at + max(0.6, d - 1.6), 0.062], [at + d, 1e-4, 2]]);
+}
+function suzu(at) {
+  const g = gain(0, M.walk),
+    f = filter('highpass', 2500, 0, g);
+  line(g.gain, [[at, 1e-4], [at + 0.015, 0.02, 1], [at + 0.9, 1e-4, 2]]);
+  for (const [hz, d] of [[3729, 0], [4435, 0.03], [3520, 0.07], [4699, 0.11]]) osc('sine', at + d, at + d + 0.9, f).frequency.value = hz;
+}
+function etenraku(i, at) {
+  const f = NOTES[PHRASE[i % PHRASE.length]],
+    B = M.B;
+  hichiriki(f, at, 5.6);
+  ryuteki(f * 2, at + 0.35, 5.2);
+  low(f * 0.943874, at + 0.48, 5.04);
+  B.sho(at, STEP + 0.8, CHORDS[i % 4]);
+  if (at - 0.9 > C.currentTime) B.taiko(at - 0.9, 0.15);
+  B.taiko(at, i % 4 ? 0.3 : 0.42);
+  beat(B, at + STEP * 0.5);
+  if (i % 3 === 2) roll(B, at + STEP * 0.62, at + STEP * 0.62 + 1.4);
+  if (i % 8 === 2) suzu(at + 0.25);
+  if (i % 8 === 6) suzu(at + 0.2);
+}
+// 笙の鳴り続ける和音
+function drone(to) {
+  const g = gain(0.78, to);
+  const forever = (type, f, dest) => {
+    const o = C.createOscillator();
+    o.type = type;
+    o.frequency.value = f;
+    o.connect(dest);
+    o.start();
+    return o;
+  };
+  forever('sine', 1 / 9, gain(0.22, g.gain));
+  [440, 659.25, 880, 987.77, 1318.51, 1479.98].forEach((f, i) => (forever('sawtooth', f, filter('lowpass', 2600, 0, gain(0.0045, g))).detune.value = [-3, 2, -2, 3, -4, 4][i]));
+}
+
+// ── 夜の屋敷の笛。塀から6mまでは普通の大きさ、26mで聞こえなくなる。[名前, 中心x, z, 半分の幅, 奥行き] ──
+const ESTATES = [
+  ['冷然院', 727.2, 562.7, 127.2, 127.2],
+  ['山吹殿', 1605.9, 935.4, 63.6, 63.6],
+  ['六条河原院', 2072.5, 2757.5, 127.2, 127.2],
+  ['亭子院', 993.8, 3908.2, 127.2, 63.6],
+  ['朱雀院', -106, 1532, 127.2, 254.4],
+].map(([name, x, z, hw, hd]) => ({ name, x, z, hw, hd, next: 0, i: 0 }));
+const FUE = [659.25, 783.99, 880, 987.77, 1174.66],
+  FUE_BEAT = 0.52,
+  FUE_TUNE = [[0, 1.5], [1, 1], [2, 1], [3, 1.5], [2, 1], [1, 1], [0, 2], [-1, 1.5], [2, 1], [3, 1], [4, 1.5], [3, 1], [2, 1], [0, 2], [-1, 2.5]]; // -1＝休み
+function flute(E, now, eye) {
+  const d = hypot(max(0, abs(eye.x - E.x) - E.hw), max(0, abs(eye.z - E.z) - E.hd)),
+    v = eye.walk && U.uNight.value > 0.6 && d < 26 ? (d <= 6 ? 1 : ((26 - d) / 20) ** 2) : 0;
+  E.v = v;
+  if (!v && !E.g) return;
+  if (!E.g) {
+    E.pan = C.createStereoPanner();
+    E.pan.connect(M.master);
+    E.g = gain(0, E.pan);
+  }
+  E.g.gain.setTargetAtTime(v * 1.1, now, 0.3);
+  // 聞こえてくる向き（右が＋）
+  const dx = E.x - eye.x,
+    dz = E.z - eye.z;
+  E.pan.pan.setTargetAtTime((2 / Math.PI) * Math.asin((dx * cos(eye.yaw) - dz * sin(eye.yaw)) / (hypot(dx, dz) || 1)), now, 0.1);
+  if (!v) return;
+  if (E.next < now) E.next = now + 0.15;
+  while (E.next < now + 1.2) {
+    const [k, n] = FUE_TUNE[E.i++ % FUE_TUNE.length],
+      at = E.next,
+      len = n * FUE_BEAT * 0.82;
+    if (k >= 0) {
+      const g = gain(0, E.g);
+      line(osc('sine', at, at + len + 0.05, filter('lowpass', 2000, 0, g)).frequency, [[at, FUE[k] * 1.08], [at + 0.12, FUE[k], 2]]);
+      line(g.gain, [[at, 1e-4], [at + 0.03, 0.09, 1], [at + max(0.2, len - 0.5), 0.075], [at + len, 1e-4, 2]]);
+      tally('笛');
+    }
+    E.next += n * FUE_BEAT;
+  }
+}
+
+function build() {
+  C = audio.ctx;
+  M = { master: gain(0, audio.out), on: false, next: 0, i: 0, mode: '' };
+  M.zone = gain(1, M.master);
+  M.walk = gain(0, M.zone);
+  M.sky = gain(0, M.zone);
+  M.B = band(M.walk);
+  drone(M.walk);
+}
+// 200ms ごと。先の1.2秒ぶんを予約しておく
+export function tick(eye) {
+  if (!audio.running()) return;
+  if (!M) {
+    if (!sw.on) return;
+    build();
+  }
+  const now = C.currentTime,
+    mode = eye.fly ? 'sky' : 'walk',
+    fresh = sw.on && !M.on;
+  if (sw.on !== M.on || mode !== M.mode) {
+    M.master.gain.cancelScheduledValues(now);
+    M.master.gain.setTargetAtTime(sw.on ? LEVEL[mode] : 0, now, sw.on ? 0.6 : 0.15);
+    M.on = sw.on;
+  }
+  if (mode !== M.mode || fresh) {
+    M.walk.gain.setTargetAtTime(mode === 'walk' ? 1 : 0, now, 0.7);
+    M.sky.gain.setTargetAtTime(mode === 'sky' ? 1 : 0, now, 0.7);
+    // 空の雅楽は前奏から、越天楽は続きから
+    M.next = now + 0.35;
+    M.i = mode === 'sky' ? -1 : fresh ? 0 : M.at || 0;
+    M.mode = mode;
+  }
+  if (!M.on) return;
+  M.zone.gain.setTargetAtTime(eye.walk ? quiet(eye.x, eye.z) : 1, now, 0.7);
+  for (const E of ESTATES) flute(E, now, eye);
+  if (M.next < now) M.next = now + 0.3;
+  while (M.next < now + 1.2) {
+    if (mode === 'sky') {
+      const b = SCORE[M.i < 0 ? 'intro' : CYCLE[M.i % CYCLE.length]];
+      block((M.SB ??= band(M.sky)), b, M.next);
+      M.next += b.len;
+      tally('空');
+    } else {
+      etenraku(M.i, M.next);
+      M.next += STEP;
+      M.at = M.i + 1;
+      tally('越天楽');
+    }
+    M.i++;
+  }
+}
+export const info = () => ({ on: sw.on, mode: M?.mode, master: M && +M.master.gain.value.toFixed(3), zone: M && +M.zone.gain.value.toFixed(3), i: M?.i, count: { ...count }, fue: ESTATES.filter((e) => e.v).map((e) => [e.name, +e.v.toFixed(2)]) });
