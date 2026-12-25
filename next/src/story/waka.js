@@ -9,10 +9,11 @@ import { move } from '../world/solid.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as tako from './tako.js';
+import * as fune from './fune.js';
 /* 連作「凧より遠くへ」：若君と都を歩く。邸の門→市→東寺→羅城門→（足が痛む）→九条の船着場→舟→邸の門。
    話の場面と台詞は、今の版の quests/serial-waka-adventure.js（window.HEIAN_WAKA_ADVENTURE）をそのまま読む。進み具合は、こちらの heian2-waka に別に持つ。
    道のりは、今の版の道案内が選んだもの（data/waka.json。tools/export_waka.mjs が書き出す）
-   今の版と違う所：門の前から歩き始める。市が開く前に着いたら、開くまで待つ。舟に乗る所は、場面を暗くして進める */
+   今の版と違う所：門の前から歩き始める。市が開く前に着いたら、開くまで待つ。舟は fune.js */
 const KEY = 'heian2-waka',
   NEW = { ph: 'idle', k: -1, s: 0, ride: false, walk: false, day: 0, seen: {} },
   S = { ...NEW, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
@@ -43,7 +44,7 @@ let D = null, // 道のり
   level = 0,
   yaw = 0;
 const P = { x: 0, z: 0 };
-const kid = { key: 'waka-tabi', who: '童', name: '若君', tags: new Set(['any']), v: new THREE.Vector3(), pos: () => kid.v, hidden: () => !G?.visible && !S.ride, open: () => speak(true) };
+const kid = { key: 'waka-tabi', who: '童', name: '若君', up: 1.45, tags: new Set(['any']), v: new THREE.Vector3(), pos: () => kid.v, hidden: () => !G?.visible && !S.ride, open: () => speak(true) };
 const on = () => S.ph !== 'idle' && S.ph !== 'done';
 
 export async function load(L) {
@@ -228,29 +229,58 @@ function lift(v) {
   legs.visible = v;
   save();
 }
-// 舟：場面を暗くして、水の上の会話を1つずつ出す
+// 舟：九条の船着場から、邸に近い船着場まで。水の上で、若君が話す
+let words = [],
+  wordAt = 0;
 function boat() {
-  S.ph = 'boat';
+  const b = fune.from(leg().path.at(-1)[0], '九条'),
+    to = b.L.stops.find((s) => s.name === D[S.k].at);
   if (S.ride) lift(false);
+  S.ph = 'boat';
   save();
-  veil(
-    () => {
-      G.visible = false;
-    },
-    null,
-    [...A.SCENES.boat.lines.map(([w, t]) => (w === '若君' ? `「${t}」` : `${w}「${t}」`))],
-    () => {
+  words = A.SCENES.boat.lines.slice();
+  wordAt = 3;
+  fune.board(b, to, {
+    kept: true,
+    end: () => {
       go('home');
-      G.visible = true;
-      const a = at(leg(), 0);
-      Object.assign(eyeNow, { x: a.x, z: a.z, yaw: a.yaw + PI, pitch: 0 });
-      clock.setHour(min(23.5, clock.now().hour + 0.7));
-      light.settle();
-      S.s = 3;
+      S.s = 2;
       follow = true;
+      eyeNow.yaw = at(leg(), 2).yaw + PI;
       setTimeout(() => talk.bubble(kid, '着いた！ ……邸まで、もう少しだ'), 900);
     },
-  );
+    // 途中でほかの場所へ飛んだら、船着場からやり直す
+    lost: () => {
+      S.ph = 'pier';
+      S.s = leg().L;
+      arrived = true;
+      save();
+    },
+  });
+  fune.hush(true);
+}
+function aboard(dt) {
+  if (!fune.riding()) return;
+  // 舳先に、こちらを向いて座る
+  fune.spot(0, 0.09 - 0.3, -2.25, kid.v);
+  yaw = fune.heading();
+  G.setMatrixAt(0, M.compose(kid.v, Q.setFromAxisAngle(UP, yaw), Z));
+  G.instanceMatrix.needsUpdate = true;
+  G.computeBoundingSphere();
+  G.visible = true;
+  P.x = kid.v.x;
+  P.z = kid.v.z;
+  if ((wordAt -= dt) > 0) return;
+  const w = words.shift();
+  if (w) {
+    w[0] === '若君' ? talk.bubble(kid, w[1]) : fune.tell(w[1]);
+    wordAt = 6.2;
+  } else if (wordAt > -9) {
+    // 話し終えたら、船頭がまた口をひらき、舟を急がせる
+    fune.hush(false);
+    fune.hurry();
+    wordAt = -10;
+  }
 }
 function finish() {
   S.ph = 'done';
@@ -332,6 +362,7 @@ const M = new THREE.Matrix4(),
   V = new THREE.Vector3();
 export function tick(dt, eye, cam) {
   eyeNow = eye;
+  if (D && G && S.ph === 'boat') aboard(dt);
   if (!D || !G || !on() || S.ph === 'boat') return void (box.hidden = true);
   const l = leg(),
     e = end(),

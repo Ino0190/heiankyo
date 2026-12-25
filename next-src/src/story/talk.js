@@ -184,7 +184,7 @@ export function tick(now, eye, cam) {
       live.splice(i, 1);
       continue;
     }
-    V.copy(b.p.pos()).y += 2.0;
+    V.copy(b.p.pos()).y += b.p.up ?? 2.0; // up＝頭の上の高さ（座っている人・童は低い）
     V.project(cam);
     const off = V.z > 1 || Math.abs(V.x) > 1.1 || Math.abs(V.y) > 1.1;
     b.el.hidden = off;

@@ -9,7 +9,7 @@ const keys = {},
   stick = { x: 0, y: 0 };
 export function go(name) {
   view.name = name;
-  for (const k of ['y', 'walk', 'fly']) delete eye[k];
+  for (const k of ['y', 'walk', 'fly', 'ride']) delete eye[k];
   Object.assign(eye, VIEWS[name]);
   view.zoomTo = 0;
   document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === name));
@@ -77,7 +77,7 @@ export function tick(dt) {
   }
   const f = (keys.KeyW || keys.ArrowUp || 0) - (keys.KeyS || keys.ArrowDown || 0) - stick.y,
     s = (keys.KeyD || keys.ArrowRight || 0) - (keys.KeyA || keys.ArrowLeft || 0) + stick.x;
-  if (!(eye.walk || eye.room) || !(f || s)) return;
+  if (!(eye.walk || eye.room) || eye.ride || !(f || s)) return; // ride＝舟の上（story/fune.js）
   const v = dt * (keys.ShiftLeft ? 12 : 4.2);
   const dx = (-sin(eye.yaw) * f + cos(eye.yaw) * s) * v,
     dz = (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v;
