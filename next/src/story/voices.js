@@ -7,6 +7,7 @@ import * as cast from '../people/cast.js';
 import * as street from '../people/street.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
+import * as bus from '../core/bus.js';
 import * as talk from './talk.js';
 /* 町の声と、近くの人の反応。だれが・どこで・いつ・何を言うかを選ぶだけで、描くのは talk.js の bubble()。
    台詞は今の版の HEIAN_LINES の say（ひとこと）と talk（立ち話）を、元のまま使う。選び方も今の版と同じ考え方
@@ -100,7 +101,11 @@ const WHO = {
 let L = null,
   walkers = [],
   cands = [],
-  SAY = {}; // 役 → 台詞
+  SAY = {}, // 役 → 台詞
+  LIFE = {}; // 仕草 → その仕草の人だけの台詞（people/itonami.js）
+// ほかのファイルが、近くにいる人を足す口。f(届く距離) → [{ key, who, name, life, pos(), hidden() }]
+const extras = [];
+export const more = (f) => extras.push(f);
 const heard = new Map(), // 文 → 聞いた回数
   recent = [],
   rest = new Map(), // 人 → 次に話してよい時
@@ -116,9 +121,11 @@ export function load(lines, places, crowd) {
   SPOTS = Object.entries(places)
     .filter(([id, p]) => !/^(watch|fixed|overview)/.test(id) && Number.isFinite(p.x) && !['daidairi', 'suzaku'].includes(id))
     .map(([id, p]) => ({ id: ALIAS[id] || id, x: p.x, z: p.z }));
-  // 決まった仕草の人だけの台詞（life）、気質で分かれる台詞、主人の名を入れる台詞は、まだ相手がいないので外す
+  // 決まった仕草の人だけの台詞（life）は LIFE へ。気質で分かれる台詞、主人の名を入れる台詞は、まだ相手がいないので外す
   SAY = {};
+  LIFE = {};
   for (const s of L.say) {
+    if (s.life != null && s.kishitsu == null && !s.t.includes('{')) for (const k of [].concat(s.life)) (LIFE[k] ||= []).push(s);
     if (s.life != null || s.kishitsu != null || s.t.includes('{')) continue;
     for (const w of [].concat(s.who)) (SAY[w] ||= []).push(s);
   }
@@ -167,6 +174,15 @@ function collect(eye) {
     if (p.id) p.doing = h >= 5 && h < 11 ? '朝' : h >= 11 && h < 16 ? '昼' : h >= 16 && h < 19 ? '夕' : '夜';
     cands.push(p);
   }
+  // 町で働く人・遊ぶ童
+  for (const f of extras)
+    for (const p of f(VOICE.reach)) {
+      const v = p.pos();
+      p.d = hypot(v.x - eye.x, v.z - eye.z);
+      if (p.d > VOICE.reach) continue;
+      p.tags = tagsAt(v.x, v.z);
+      cands.push(p);
+    }
   for (const n of cast.near) {
     if (n.d > VOICE.reach || n.now.doing === '寝る') continue;
     const tags = tagsAt(n.now.x, n.now.z);
@@ -219,6 +235,12 @@ const goodsOK = (p, s) => p.who !== '売り子' || !s.ware || [].concat(s.ware).
 export function lineFor(p, hour, only) {
   const b = bucket(hour);
   let pool = [];
+  // 仕事をしている人は、まずその仕事の台詞から
+  if (p.life && !only && Math.random() < 0.75) {
+    const own = (LIFE[p.life] || []).filter((s) => [].concat(s.who).some((w) => (WHO[p.who] || [p.who]).includes(w)) && whenOK(s, b) && quest.timeOK(s, hour) && atHit(s, p.tags) != null && cond(s.if, atHit(s, p.tags), hour, p));
+    const s = weighted(own.filter((q) => !recent.includes(q.t)), (q) => fresh(q.t));
+    if (s) return s.t;
+  }
   for (const w of WHO[p.who] || [p.who])
     for (const s of SAY[w] || []) {
       if (only && s.if !== only) continue;
@@ -259,7 +281,9 @@ const free = (p, cam, eye) => {
   return !!a && a[0] > edge && a[0] < innerWidth - edge && live.every((b) => b.p === p || !b.at || Math.abs(b.at[0] - a[0]) > 290 || Math.abs(b.at[1] - a[1]) > 56) && seen(p, eye);
 };
 function speak(p, t, now, cam) {
+  if (live.some((b) => b.t === t && b.p !== p)) return; // 同じ言葉を、二人から同時に出さない
   talk.bubble(p, t);
+  bus.emit('heard', { t, who: p.name || p.who });
   heard.set(t, (heard.get(t) || 0) + 1);
   recent.push(t);
   if (recent.length > 120) recent.shift();

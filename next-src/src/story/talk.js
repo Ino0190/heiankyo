@@ -77,6 +77,8 @@ function start(p) {
 // 決まった会話を始める
 export function begin(p, d) {
   bus.emit('talk.start', { id: p.body ? null : p.id, setpiece: p.setpiece, body: p.body, pos: p.pos() }); // 名前のある人は、話している間は立ち止まってこちらを向く（people/cast.js。ほかの人は people/body.js）
+  if (p.id || p.key) bus.emit('deed', { k: 'talk', v: p.id || p.key });
+  if (p.id) bus.emit('deed', { k: 'char', v: p.id });
   open = { p, d };
   box.hidden = false;
   btn.hidden = true;

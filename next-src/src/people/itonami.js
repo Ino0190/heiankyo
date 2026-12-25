@@ -1,0 +1,234 @@
+import { THREE, sin, cos, hypot, min, max, floor, PI, hash } from '../core/core.js';
+import { gunzip, col } from '../core/core.js';
+import { PERSON } from '../core/ledger.js';
+import { U } from '../environment/air.js';
+import * as clock from '../environment/clock.js';
+import { scene } from '../presentation/scatter.js';
+import { bodies, childShape, nearShape, variants, standY, ROBES } from './body.js';
+import { person } from './people.js';
+import { near as named } from './cast.js';
+/* 町の営み：洗い女・井戸端・炊事・掃除・立ち話・走る童・大工・写経・役所の書き物・武芸の稽古など、約2200人。
+   場所・時刻・仕事は今の版のまま（data/itonami.json.gz は tools/export_itonami.mjs）。近い人だけを、使い回しの入れ物に入れて描く
+   しぐさは素材「人」の頂点シェーダーが作る（iW2＝しぐさの番号）。ここは「だれを・どこに」だけを決める。道具は同じ式で手もとに置く
+   話す・ひとりごとは story/voices.js（life＝仕事の名） */
+const DRAW = 65,
+  NEAR = 17, // 今の版の姿で見せる距離
+  CAP = 56, // 同時に描く人
+  ARM = 0.35, // 近くの姿の、腕の付け根から手のひらまで
+  KINDS = ['女', '庶', '官', '童'];
+// 仕事 → [しぐさの番号, 座る・しゃがむ深さ(m), 道具, 雨でも外にいる]
+const JOB = {
+  talk: [4, 0], play: [0, 0], wash: [1, 0.3, 'tub'], well: [3, 0, 'pail'], gaze: [0, 0], groom: [6, 0], sweep: [2, 0, 'broom'], cook: [1, 0.26, 0, 1], drill: [5, 0, 'spear'], drillLead: [4, 0], meal: [6, 0.42, 'bowl', 1],
+  unload: [7, 0, 'sack'], commute: [0, 0], kid: [0, 0], potter: [6, 0.4, 0, 1], stack: [6, 0], saw: [6, 0], hammer: [3, 0.26, 'mallet'], carry: [7, 0, 'sack'], raft: [6, 0], paper: [1, 0], dry: [1, 0], herb: [1, 0.3], wait: [0, 0], sit: [0, 0.42],
+  weave: [6, 0.42, 0, 1], sew: [6, 0.42, 0, 1], riceCarry: [7, 0, 'sack'], 'carry-timber': [7, 0, 'beam'], 'carry-sake': [7, 0, 'sack'], 'carry-leaf': [7, 0, 'sack'], sakeStir: [6, 0, 0, 1], gateClerk: [6, 0], messenger: [0, 0],
+};
+const DESK = [6, 0.42, 'desk', 1]; // 役所の書き物・読み物・薬など、ほかの仕事はみな手もとの仕事
+let D = null,
+  list = [],
+  cell = new Map(),
+  pools = null,
+  tools = null,
+  shown = [],
+  nextPick = 0;
+export async function load() {
+  const d = JSON.parse(new TextDecoder().decode(await gunzip('itonami.json.gz')));
+  const names = Object.keys(d.roles);
+  list = d.list.map(([r, x, z, face, y, f, c, shift, who, hours, mv, say], i) => {
+    const role = names[r],
+      J = JOB[role] || DESK,
+      kid = !!(f & 2),
+      lady = !!(f & 1),
+      call = who || d.roles[role].who || (kid ? '童' : lady ? '女' : '庶民'),
+      type = kid ? '童' : lady || /女/.test(call) ? '女' : /官|舎人|兵|衛士|史生|博士|生$|師$|教官/.test(call) ? '官' : '庶',
+      o = { i, role, J, x, z, y, face, kid, type, who: kid ? '童' : lady && !/女/.test(call) ? '女' : call, servant: !!(f & 8), h: hours || d.roles[role].h, shift: shift * 0.8, mv, seed: hash(x, z, 3), c: c >= 0 ? col(c) : null, v: new THREE.Vector3() };
+    o.p = {
+      key: 'i' + i, who: o.who, name: { 庶民: '町の人', 施しを受ける人: '施しを受ける人' }[o.who] || o.who, life: say || role, servant: o.servant, tags: new Set(['any']), up: (kid ? 1.4 : 2) - J[1], pos: () => o.v, hidden: () => !o.on,
+    };
+    const k = floor(x / 60) + '_' + floor(z / 60);
+    cell.has(k) ? cell.get(k).push(o) : cell.set(k, [o]);
+    return o;
+  });
+  D = d;
+}
+// ── 入れ物 ── 種類ごとに、近くの姿（形2つまで）と遠めの姿
+function build() {
+  pools = {};
+  for (const t of KINDS) {
+    const T = t === '童' ? '庶' : t,
+      nv = t === '童' ? 1 : min(2, variants(T));
+    pools[t] = { near: Array.from({ length: nv }, (_, v) => bodies(t === '童' ? childShape() : nearShape(T, v), 14)), far: bodies(person(T).geo(), 40) };
+    for (const m of [...pools[t].near, pools[t].far]) (m.frustumCulled = false), (m.count = 0);
+    pools[t].far.castShadow = false;
+  }
+  const T = {
+      broom: [join([new THREE.CylinderGeometry(0.014, 0.014, 1.25, 6).translate(0, 0.75, 0), 0x9a7a4a], [new THREE.CylinderGeometry(0.03, 0.12, 0.38, 9).translate(0, 0.17, 0), 0x7d6234])],
+      spear: [join([new THREE.CylinderGeometry(0.016, 0.016, 2.5, 6).rotateX(PI / 2), 0x5a3a22], [new THREE.ConeGeometry(0.035, 0.26, 4).rotateX(PI / 2).translate(0, 0, 1.36), 0x8f979c])],
+      mallet: [join([new THREE.CylinderGeometry(0.014, 0.014, 0.34, 6).translate(0, 0.1, 0), 0x9a7a4a], [new THREE.CylinderGeometry(0.05, 0.05, 0.17, 10).rotateX(PI / 2).translate(0, 0.29, 0), 0x6d4a2a])],
+      tub: [join([new THREE.CylinderGeometry(0.3, 0.26, 0.2, 18, 1, true).translate(0, 0.1, 0), 0x8a6238], [new THREE.CircleGeometry(0.28, 18).rotateX(-PI / 2).translate(0, 0.14, 0), 0x3f6b86], [new THREE.SphereGeometry(0.14, 10, 6).scale(1.2, 0.5, 0.9).translate(0.04, 0.17, 0), 0xd8cfb8])],
+      pail: [join([new THREE.CylinderGeometry(0.15, 0.125, 0.24, 14).translate(0, 0.12, 0), 0x8a6238], [new THREE.TorusGeometry(0.14, 0.008, 5, 16, PI).translate(0, 0.24, 0), 0x4a3420])],
+      sack: [join([new THREE.CylinderGeometry(0.17, 0.17, 0.58, 12).rotateZ(PI / 2), 0xb79a5a], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(-0.15, 0, 0), 0x6e5a34], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(0.15, 0, 0), 0x6e5a34])],
+      beam: [join([new THREE.BoxGeometry(0.14, 0.14, 2.6), 0xa9824c])],
+      desk: [join([new THREE.BoxGeometry(0.72, 0.035, 0.36).translate(0, 0.27, 0), 0x6d4526], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(-0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.34, 0.006, 0.24).translate(-0.05, 0.291, 0), 0xefe8d6], [new THREE.BoxGeometry(0.09, 0.02, 0.12).translate(0.24, 0.297, 0), 0x25211f])],
+      bowl: [join([new THREE.SphereGeometry(0.075, 12, 6, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.07, 0), 0x6e2a1c], [new THREE.CircleGeometry(0.07, 12).rotateX(-PI / 2).translate(0, 0.065, 0), 0xefe6d0])],
+    };
+  tools = {};
+  for (const k in T) {
+    const m = new THREE.InstancedMesh(T[k][0], new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 24);
+    m.frustumCulled = false;
+    m.castShadow = true;
+    m.count = 0;
+    scene.add(m);
+    tools[k] = m;
+  }
+}
+function join(...parts) {
+  const v = { position: [], normal: [], color: [] };
+  for (const [g, hex] of parts) {
+    const n = g.index ? g.toNonIndexed() : g,
+      c = new THREE.Color(hex);
+    for (const k of ['position', 'normal']) v[k].push(...n.attributes[k].array);
+    for (let i = 0; i < n.attributes.position.count; i++) v.color.push(c.r, c.g, c.b);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const k in v) g.setAttribute(k, new THREE.Float32BufferAttribute(v[k], 3));
+  return g;
+}
+const works = (o, h, rain) => (!rain || o.J[3]) && o.h.some(([a, b]) => h >= a + o.shift && h < b + o.shift);
+let speaker = () => null; // 話している相手（story/talk.js）
+export const partner = (f) => (speaker = f);
+
+// ── いる所 ── 行き来する人・輪になって走る童は、時刻から決まる
+function where(o, T) {
+  let { x, z, y, face } = o,
+    v = 0;
+  if (o.mv?.w) {
+    const [ax, az, bx, bz, s] = o.mv.w,
+      L = hypot(bx - ax, bz - az) || 1,
+      u = ((T * s) / L + o.seed * 2) % 2,
+      k = u < 1 ? u : 2 - u;
+    x = ax + (bx - ax) * k;
+    z = az + (bz - az) * k;
+    face = Math.atan2(bx - ax, bz - az) + (u < 1 ? 0 : PI);
+    v = s * 2.2;
+    y = standY(x, z);
+  } else if (o.mv?.r && o.mv.r[0] > 0.1) {
+    const [R, a0, s] = o.mv.r,
+      a = a0 + T * s * 0.62;
+    x += sin(a) * R;
+    z += cos(a) * R;
+    face = a + PI / 2;
+    v = 1.9;
+    y = standY(x, z);
+  } else if (o.role === 'play') face = T * 0.5;
+  else if (o.role === 'talk' || o.role === 'wait' || o.role === 'sit' || o.role === 'gaze') face += sin(T * 0.45 + o.seed * 20) * 0.12;
+  return [x, z, y, face, v];
+}
+const M = new THREE.Matrix4(),
+  Q = new THREE.Quaternion(),
+  UP = new THREE.Vector3(0, 1, 0),
+  S = new THREE.Vector3(),
+  P = new THREE.Vector3(),
+  E = new THREE.Euler(0, 0, 0, 'YXZ');
+function choose(eye) {
+  const h = clock.now().hour,
+    rain = clock.on('rain') === true || clock.on('snow') === true,
+    near = [],
+    a = floor(eye.x / 60),
+    b = floor(eye.z / 60);
+  for (let i = -2; i <= 2; i++)
+    for (let j = -2; j <= 2; j++)
+      for (const o of cell.get(a + i + '_' + (b + j)) || []) {
+        const d = hypot(o.x - eye.x, o.z - eye.z);
+        if (d < DRAW && works(o, h, rain) && !named.some((q) => hypot(q.now.x - o.x, q.now.z - o.z) < 0.8)) near.push([d, o]); // 名のある人が同じ所に立つ間は、ゆずる
+      }
+  near.sort((p, q) => p[0] - q[0]);
+  for (const o of shown) o.on = false;
+  shown = near.slice(0, CAP).map(([d, o]) => ((o.d = d), (o.on = true), (o.y = standY(o.x, o.z)), o)); // 高さは新しい土台の床に合わせる（役所の中は、今の版より床が低い）
+}
+export function tick(now, eye) {
+  if (!D) return;
+  const on = !eye.room && !eye.fly && (eye.up || 0) < 6;
+  if (!on) {
+    if (shown.length) {
+      for (const o of shown) o.on = false;
+      shown = [];
+      for (const t of KINDS) for (const m of [...pools[t].near, pools[t].far]) m.count = 0;
+      for (const k in tools) tools[k].count = 0;
+    }
+    return;
+  }
+  if (now > nextPick) (nextPick = now + 300), choose(eye);
+  if (!shown.length && !pools) return;
+  if (!pools) build();
+  const T = U.uT.value,
+    who = speaker();
+  for (const t of KINDS) for (const m of [...pools[t].near, pools[t].far]) m.count = 0;
+  for (const k in tools) tools[k].count = 0;
+  for (const o of shown) {
+    let [x, z, y, face, v] = where(o, T);
+    if (who === o.p) (face = Math.atan2(eye.x - x, eye.z - z)), (v = 0);
+    o.v.set(x, y, z);
+    const pool = pools[o.type],
+      close = hypot(x - eye.x, z - eye.z) < NEAR;
+    let m = close ? pool.near[floor(o.seed * 97) % pool.near.length] : pool.far;
+    if (m.count >= m.instanceMatrix.count) m = pool.far;
+    if (m.count >= m.instanceMatrix.count) continue;
+    const i = m.count++,
+      sink = o.J[1],
+      size = (o.kid ? 0.72 : 0.94) + o.seed * 0.1,
+      g = m.geometry.attributes;
+    m.setMatrixAt(i, M.compose(P.set(x, y - sink, z), Q.setFromAxisAngle(UP, face), S.setScalar(size)));
+    g.iW.setXYZW(i, v, 1, o.seed, 1);
+    const c = o.c || col(ROBES[o.type === '童' ? '庶' : o.type][floor(o.seed * 50) % 5]);
+    g.iC.setXYZW(i, c.r, c.g, c.b, 3);
+    g.iW2.setX(i, who === o.p ? 0 : o.J[0]);
+    if (close && o.J[2] && who !== o.p) hold(o, x, y, z, face, T);
+  }
+  for (const t of KINDS)
+    for (const m of [...pools[t].near, pools[t].far]) {
+      m.visible = m.count > 0;
+      if (!m.visible) continue;
+      m.instanceMatrix.needsUpdate = true;
+      for (const k of ['iW', 'iC', 'iW2']) m.geometry.attributes[k].needsUpdate = true;
+    }
+  for (const k in tools) (tools[k].visible = tools[k].count > 0), (tools[k].instanceMatrix.needsUpdate = true);
+}
+// 道具。体と同じ式（materials.js の w）で、手もとに置く
+function hold(o, x, y, z, face, T) {
+  const m = tools[o.J[2]];
+  if (m.count >= m.instanceMatrix.count) return;
+  const w = T * (0.85 + 0.3 * ((o.seed * 3.7) % 1)) + o.seed * 60;
+  let f = 0.5, // 前へ
+    r = 0, // 右へ
+    up = 0,
+    rx = 0,
+    ry = 0,
+    rz = 0;
+  if (o.J[2] === 'broom') {
+    const a = 0.38 * sin(w * 2.4);
+    (f = 0.52 * cos(a)), (r = 0.52 * sin(a)), (rx = -0.42), (rz = 0.1);
+  } else if (o.J[2] === 'spear') {
+    const a = max(0, sin(w * 1.7)) ** 2;
+    (f = 0.75 + 0.28 * a), (r = -0.12), (up = 0.95), (rx = -0.06);
+  } else if (o.J[2] === 'mallet') {
+    const q = (w * 0.62) % 1,
+      e = (t) => t * t * (3 - 2 * t),
+      a = q < 0.6 ? 0.7 + 1.6 * e(q / 0.6) : 2.3 - 1.6 * e(min(1, (q - 0.6) / 0.16));
+    // 腕を a だけ上げてから、体ごと b だけ前へ折った先の、手のひら（腕の先より少し手前）
+    const b = 0.3 - 0.09 * a,
+      ay = 0.97 - 0.6 - ARM * cos(a),
+      az = ARM * sin(a),
+      k = 0.94 + o.seed * 0.1;
+    (f = (ay * sin(b) + az * cos(b)) * k), (r = -0.3 * k), (up = (0.6 + ay * cos(b) - az * sin(b)) * k - o.J[1]), (rx = PI / 2 - a + b);
+  } else if (o.J[2] === 'sack' || o.J[2] === 'beam') (f = o.J[2] === 'beam' ? 0.1 : -0.02), (r = -0.2), (up = 1.33), (ry = o.J[2] === 'beam' ? 0 : 0.25);
+  else if (o.J[2] === 'desk') f = 0.56;
+  else if (o.J[2] === 'bowl') (f = 0.36), (up = 0.36);
+  else if (o.J[2] === 'pail') (f = 0.42), (r = 0.18), (up = 0);
+  else f = 0.62;
+  P.set(x + sin(face) * f + cos(face) * r, y + up, z + cos(face) * f - sin(face) * r);
+  E.set(rx, face + ry, rz);
+  m.setMatrixAt(m.count++, M.compose(P, Q.setFromEuler(E), S.setScalar(1)));
+}
+export const folk = (r) => shown.filter((o) => o.on && hypot(o.v.x - U.uEye.value.x, o.v.z - U.uEye.value.z) < r).map((o) => o.p);
+export const info = () => ({ all: list.length, shown: shown.length, jobs: shown.reduce((m, o) => ((m[o.role] = (m[o.role] || 0) + 1), m), {}) });
+export const find = (role) => list.filter((o) => o.role === role).map((o) => [o.x, o.z, o.face, o.h]);

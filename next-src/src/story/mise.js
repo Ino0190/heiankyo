@@ -42,10 +42,10 @@ const bag = () => {
   return '（持ち物：' + (l.map(([n, k]) => n + k).join('・') || 'なし') + '）';
 };
 const say = (p, t, c) => talk.begin(p, { id: 'mise', only: true, title: p.name, start: 's', nodes: { s: { t, c } } });
-function shop(p, w, t = SAY.shop) {
+function shop(p, w, t = SAY.shop, list = deals) {
   const line = [].concat(t)[Math.floor(Math.random() * [].concat(t).length)];
   say(p, line + '\n' + bag(), [
-    ...deals(w)
+    ...list(w)
       .filter(([g]) => has(...g))
       .map(([g, r]) => [
         r[0] === w ? `${cnt(...r)}を買う（${g[0]}${g[1]}）` : `${g[0]}を渡す（${r[0]}${r[1]}）`,
@@ -53,8 +53,9 @@ function shop(p, w, t = SAY.shop) {
           for (let i = 0; i < g[1]; i++) quest.give(g[0], -1, true);
           for (let i = 0; i < r[1]; i++) quest.give(r[0], 1, true);
           bus.emit('sfx', { k: 'mise' });
+          bus.emit('deed', { k: 'trade' });
           bus.emit('notice', { t: `${cnt(...r)}を手に入れた` });
-          shop(p, w, SAY.sold);
+          shop(p, w, SAY.sold, list);
         },
       ]),
     ['またな', '$end'],
@@ -73,16 +74,48 @@ function handOver(p, n) {
     t = n === '蛤の貝' ? (f ? SAY.hamaguriF : SAY.hamaguri) : n === '桜貝' ? (kid ? SAY.sakuraKid : SAY.sakura) : n === '子安貝' ? SAY.koyasu : n === '銭' ? SAY.zeni : kid ? SAY.kid : FOOD.has(n) ? SAY.food : CLOTH.has(n) ? SAY.cloth : SAY.other;
   bus.emit('sfx', { k: 'mise' });
   bus.emit('notice', { t: `${n}を贈った` });
+  bus.emit('deed', { k: 'gift' });
   bus.emit('note', { t: `${p.name}に${n}を贈った。` });
   say(p, t, [['またな', '$end']]);
 }
+// 邸や役所の厨：釣った魚を引き取る
+const kitchen = () => FISH.filter((f) => has(f)).map((f) => [[f, 1], ['米', f === '鮎' ? 3 : 1]]);
+// 市の客の困りごと。品は人と日で決まり、1人1日に1度（今の版の HEIAN_ERRANDS のまま）
+const WANT = [
+  ['塩', '母が漬け菜を作ると言うてな。塩を探しておる', 'これで冬の菜が持つ。助かった', 2], ['薬', '子が熱を出してのう。薬売りの店はどこだ', 'ありがたい、早う飲ませてやろう', 3], ['櫛', '娘の髪上げの祝いに、櫛を贈ってやりたい', 'よい櫛だ。娘が喜ぶ', 3], ['紙', '寺の写経に使う紙を頼まれてきた', 'これで写経が進む。仏さまも喜ばれよう', 3],
+  ['墨', '若殿の手習いの墨が切れてしもうた', '叱られずに済む。かたじけない', 3], ['針', '針を折ってしもうた。繕い物が溜まっておるのに', 'これで今夜は繕い物ができる', 2], ['油', '灯の油が尽きて、夜は真っ暗だ', '今夜は灯がともせる', 3], ['干魚', '精進明けに、家の者へ干魚を食べさせてやりたい', '皆がよろこぶ顔が浮かぶわい', 2],
+  ['菓子', '孫が来るのでな。唐菓子を一つ', '孫の喜ぶ顔が見える', 2], ['餅', '祝いの餅を配るのに、一つ足りんのだ', 'これで数がそろうた', 2], ['菜', '瓜を買いに来たが、もう売り切れかのう', 'みずみずしい。今夜の膳にちょうどよい', 2], ['海藻', '海の物は市でしか手に入らん。若布を一つ', '汁にしよう。海の香りがする', 2],
+  ['糸', '機を織るのに糸が足りんのだ', 'これで布が織り上がる', 3], ['筆', '主の文を書く筆の穂が、すり切れてしもうた', 'これで主の文が書ける', 3], ['沓', '沓の底が抜けての。このままでは帰れん', '足が軽い。これで家まで歩ける', 4], ['土器', '祭りに使う土器（かわらけ）を探しておる', 'これで祭りの支度ができた', 2],
+  ['塩', '漬物屋だ。店で使う塩の仕入れに来た', 'これで店の漬物が切れずに済む', 2], ['干魚', '邸の厨の者だ。膳の干魚が足りぬので仕入れに来た', 'これで膳がそろう。主も満足なさろう', 3], ['布', '仕立屋だ。衣を仕立てる布の仕入れに来た', 'よい布だ。よい衣になる', 4],
+];
+const wantOf = (p) => WANT[[...(p.key + ':' + clock.now().day)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % WANT.length];
+function errand(p) {
+  const [w, t, th, n] = wantOf(p);
+  say(p, t, [
+    ...(has(w)
+      ? [[`${w}を渡す`, () => {
+          quest.give(w, -1, true);
+          for (let i = 0; i < n; i++) quest.give('米', 1, true);
+          today().who.push('客' + p.key);
+          localStorage.setItem(KEY, JSON.stringify(S));
+          bus.emit('sfx', { k: 'mise' });
+          bus.emit('notice', { t: `米を${n}つもらった` });
+          bus.emit('note', { who: '客', t: `${t}。${th}` });
+          say(p, th, [['またな', '$end']]);
+        }]]
+      : []),
+    ['またな', '$end'],
+  ]);
+}
+const today = () => (S.day === clock.now().day ? S : (S = { day: clock.now().day, who: [] }));
 export function load() {
+  talk.offer((p) => (p.servant && kitchen().length ? { label: '魚を引き取ってもらう', node: () => shop(p, null, ['鮎か。邸の膳に出せる。米と替えてやろう', '魚なら厨で引き取るぞ'], kitchen) } : null));
+  talk.offer((p) => (p.who === '客' && !today().who.includes('客' + p.key) ? { label: '何を探しに来た？', node: () => errand(p) } : null));
   talk.offer((p) => {
     const w = p.who === '売り子' && [].concat(p.ware || [])[0];
     if (w && (PRICE[w] || w === '米')) return { label: '品を見せてもらう', node: () => shop(p, w) };
     if (!p.id || p.setpiece) return null;
-    if (S.day !== clock.now().day) S = { day: clock.now().day, who: [] };
-    return !S.who.includes(p.id) && Object.keys(quest.items()).some((n) => GIFT.has(n)) ? { label: '持ち物から贈る', node: () => gift(p) } : null;
+    return !today().who.includes(p.id) && Object.keys(quest.items()).some((n) => GIFT.has(n)) ? { label: '持ち物から贈る', node: () => gift(p) } : null;
   });
 }
 export const info = () => ({ ...S });

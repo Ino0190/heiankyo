@@ -115,6 +115,7 @@ export function act(k) {
     if (T - crowdAt > 6) (crowdAt = T), U.uAct.value.set(eyeNow.x, eyeNow.z, U.uT.value + (k === 'bow' ? 0.95 : 0.15), k === 'bow' ? 1 : 2) // お辞儀は、顔を上げた時に返してくれるのが見える;
   } else if (k === 'pray') {
     bus.emit('sfx', { k: 'act.pray' });
+    bus.emit('deed', { k: 'pray' });
     const w = shrines.find((s) => hypot(max(0, abs(eyeNow.x - s.x) - s.hx), max(0, abs(eyeNow.z - s.z) - s.hz)) < 18);
     if (w) worship(w);
   } else if (k === 'fue') startFue();
@@ -142,6 +143,7 @@ function worship(w) {
 // ── 笛 ──
 function startFue() {
   fue.start();
+  bus.emit('deed', { k: 'fue' });
   F = { t: 0, n: 0 };
   if (!ring) {
     const R = [0x3f5574, 0x8c6a45, 0xb5566a, 0x6b6a45, 0xd59a5a, 0x7a3b3a, 0x5f8a7a];
