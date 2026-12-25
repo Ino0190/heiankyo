@@ -8,8 +8,9 @@ import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as post from './post.js';
 /* 独楽：庶民街区の小路・東市の北門の前・六角堂の前で、童が二人、独楽を回している。長回しと、輪の中でのぶつけ合い。
-   押している間に力がためられ、金の帯で離すとよく回る。場所・時刻・回り方・ぶつかり方・台詞は、今の版の HEIAN_KOMA のまま（長さは m に直した）。雨の日は出ない */
+   押している間に力がためられ、金の帯で離すとよく回る。場所・時刻・回り方・ぶつかり方・台詞は、今の版の HEIAN_KOMA のまま（長さは m に直した）。雨の日は、東市の北門の下だけ */
 const SITES = [[303, 2696.9], [727.2, 3161], [1646.2, 1401]],
+  SHELTER = [727.2, 3170.6], // 雨の日は、東市の北門の下だけで回す
   X = { hours: [8, 17], near: 160, decay: 0.026, decayK: 0.018, period: 1.8, zone: [0.72, 0.9], minSpin: 0.24, kid: [0.58, 0.94], r: 0.22, h: 0.34, push: 4.8, friction: 0.9, arena: 4.4, hitR: 0.48, gap: 0.3, loss: 0.18 };
 const SAY = {
   long: ['長く回したほうが勝ちだ。合図で一緒に放そう', '両手でひねって、よいところで放すんだ'],
@@ -224,7 +225,7 @@ export function tick(dt, eye) {
   dt = min(dt, 0.1);
   T0 += dt;
   const h = clock.now().hour,
-    s = !eye.room && !eye.fly && h >= X.hours[0] && h < X.hours[1] && !clock.on('rain') ? SITES.find(([x, z]) => hypot(x - eye.x, z - eye.z) < X.near) : null;
+    s = !eye.room && !eye.fly && h >= X.hours[0] && h < X.hours[1] ? (clock.on('rain') === true ? [SHELTER] : SITES).find(([x, z]) => hypot(x - eye.x, z - eye.z) < X.near) : null;
   if (G && (!s || !eye.walk || hypot(eye.x - mine.x, eye.z - mine.z) > 11)) leave();
   if (!s) {
     if (site) {

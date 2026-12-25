@@ -51,6 +51,7 @@ import * as mise from './story/mise.js';
 import * as sugo from './story/sugo.js';
 import * as shigusa from './story/shigusa.js';
 import * as kikigaki from './story/kikigaki.js';
+import * as itonami from './people/itonami.js';
 import * as tsukai from './story/tsukai.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
@@ -142,6 +143,7 @@ tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
 tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('宿', 0, (f) => yado.tick(f.now, f.dt), told);
+tick.every('町の営み', 0, (f) => itonami.tick(f.now, f.eye), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
 tick.every('荷舟', 0, (f) => fune.tick(f.now, f.dt, f.eye), told);
@@ -220,6 +222,7 @@ window.heian = {
   sugo,
   shigusa,
   kikigaki,
+  itonami,
   uranai,
   sound,
   street,
@@ -253,6 +256,9 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       mise.load();
       yumi.load();
       kikigaki.load(L, places);
+      voices.more(itonami.folk);
+      itonami.partner(talk.partner);
+      await itonami.load();
       await sugo.load();
       await shigusa.load();
       await fune.load();

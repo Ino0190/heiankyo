@@ -147,6 +147,7 @@ function pull(dt) {
   if (F.ten >= 1) phase('done', '暴れている時に巻いて、糸が切れた');
   else if (F.dist <= 0) {
     const [a, z] = CM[F.fish[0]];
+    bus.emit('deed', { k: 'fish', v: F.fish[0] });
     phase('landed', `${F.fish[0]}（約${round(a + Math.random() * (z - a))}cm）が釣れた！ 持ち帰るか、放すか`);
   }
 }

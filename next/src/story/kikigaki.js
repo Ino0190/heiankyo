@@ -2,11 +2,13 @@ import { hypot } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
+import * as jisseki from './jisseki.js';
 /* 聞き書き帳：聞いた言葉、鉄の童がしたこと、会った人、見つけた場所、調べ書き。画面は「頼みごと」の札（questlist.js）の2つめの面に出す
    書くことは、知らせ note で届く（talk.js・各遊び）。調べ書き・記録の先・都の空気・右大臣をめぐる一年は、今の版の HEIAN_LINES.notebook の条件と文のまま
    保存は heian2-notes（新しい順に400まで）と heian2-found（見つけた場所） */
 const KEY = 'heian2-notes',
   FOUND = 'heian2-found',
+  RUMOR = 'heian2-rumors',
   MAX = 400;
 let L = null,
   places = {},
@@ -19,8 +21,23 @@ let L = null,
   after = () => {};
 export function load(lines, spots) {
   L = lines;
-  places = spots;
+  places = Object.fromEntries(Object.entries(spots).filter(([id]) => !/^(watch|fixed|overview)/.test(id))); // 眺めのための地点は、場所に数えない
+  jisseki.load(lines, () => ({ found, all: Object.keys(places).length }));
+  // 噂：史料や説話をもとにした台詞（出典の番号 H・S がある物）。町で聞こえると集まる
+  for (const s of L.say) {
+    const m = /^([HS]\d{3})・([上中下])?\s*(.*)$/.exec(s.n || '');
+    if (m) source.set(s.t, m[3].replace(/。?台詞は創作。?$/, '').replace(/^\s+/, ''));
+  }
 }
+const source = new Map(); // 文 → 出典
+let rumors = JSON.parse(localStorage.getItem(RUMOR) || '[]'); // { d, w, p, t }
+bus.on('heard', ({ t, who }) => {
+  if (!source.has(t) || rumors.some((r) => r.t === t)) return;
+  const p = at && near(at.x, at.z, 260);
+  rumors.unshift({ d: clock.now().day, w: who || '', p: p ? places[p].name : '', t });
+  localStorage.setItem(RUMOR, JSON.stringify(rumors));
+  if (page === 'rumors') after();
+});
 export const onChange = (f) => (after = f);
 const near = (x, z, r) => {
   let best = null,
@@ -46,6 +63,7 @@ bus.on('quest.set', ({ key, value }) => {
 });
 export function tick(eye) {
   at = eye;
+  jisseki.tick(eye);
   if (eye.walk && !eye.ride && !eye.room) {
     const id = near(eye.x, eye.z, 45);
     if (id && !found.has(id)) {
@@ -71,7 +89,7 @@ const el = (t, x, c) => {
 const css = document.createElement('style');
 css.textContent = `#qBox .kk{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}#qBox .kk button{min-height:38px;padding:0 12px;font-size:15px;background:rgba(255,255,255,.1);border-radius:19px;white-space:nowrap}#qBox .kk button[aria-pressed=true]{background:var(--red)}
 #qBox input[type=search]{width:100%;min-height:42px;box-sizing:border-box;font:inherit;font-size:16px;color:inherit;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:0 12px;margin-bottom:6px}
-#qBox .memo{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.14)}#qBox .memo small{color:#e8b48c;opacity:1;margin-bottom:3px}#qBox .memo p{margin:0}#qBox .memo .kk{margin:7px 0 0}#qBox .memo .kk button{min-height:34px;font-size:14px}
+#qBox .memo{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.14)}#qBox .memo small{color:#e8b48c;opacity:1;margin-bottom:3px}#qBox .memo p{margin:0;white-space:pre-line}#qBox .memo .kk{margin:7px 0 0}#qBox .memo .kk button{min-height:34px;font-size:14px}
 #qBox .memo .tell{margin-top:7px;padding:9px 12px;border-left:3px solid #c9973b;background:rgba(201,151,59,.12);font-size:15px}#qBox .faint{opacity:.7}#qBox .lead{margin-bottom:8px;opacity:.85}`;
 document.head.append(css);
 const dateOf = (d) => clock.label(d).date;
@@ -140,6 +158,40 @@ const PAGES = {
       box.append(m);
     }
   },
+  // 町で耳にした、史料や説話が元の噂
+  rumors(box) {
+    box.append(el('p', `${rumors.length}／${source.size}`, 'lead'));
+    for (const r of rumors) {
+      const m = memo([clock.label(r.d).date, r.p, r.w].filter(Boolean).join('　'), r.t);
+      if (source.get(r.t)) m.append(el('small', source.get(r.t), 'faint'));
+      box.append(m);
+    }
+  },
+  // 日ごとに、会った人としたこと
+  diary(box) {
+    const days = [...new Set(N.map((q) => q.d))].sort((a, b) => b - a);
+    if (!days.length) box.append(el('p', 'まだ何も書いていない'));
+    for (const d of days) {
+      const l = N.filter((q) => q.d === d).reverse(),
+        who = [...new Set(l.filter((q) => q.w).map((q) => q.w))],
+        where = [...new Set(l.map((q) => q.p).filter(Boolean))];
+      box.append(el('h2', clock.label(d).date));
+      if (where.length) box.append(memo('行った所', where.join('・')));
+      if (who.length) box.append(memo('話した人', who.join('・')));
+      const did = l.filter((q) => !q.w);
+      if (did.length) box.append(memo('したこと', did.map((q) => q.t).join('\n')));
+    }
+  },
+  deeds(box) {
+    const A = jisseki.list();
+    box.append(el('p', `${A.filter((a) => a.day).length}／${A.length}`, 'lead'));
+    for (const a of A.sort((p, q) => !!q.day - !!p.day)) {
+      const m = memo(a.day ? clock.label(a.day).date : '', a.name);
+      if (a.how) m.append(el('small', a.how, 'faint'));
+      if (!a.day) m.style.opacity = 0.5;
+      box.append(m);
+    }
+  },
   places(box) {
     const all = Object.keys(places);
     box.append(el('p', `${found.size}／${all.length}か所`, 'lead'));
@@ -179,7 +231,7 @@ function pack(box, P) {
 }
 export function draw(box) {
   const own = L.notebook.filter((p) => !p.if || quest.cond(p.if) === true),
-    tabs = [['notes', '聞き書き'], ['people', '人物'], ['places', '場所'], ...own.map((p) => [p.id, p.ja])],
+    tabs = [['notes', '聞き書き'], ['people', '人物'], ['places', '場所'], ['rumors', '噂'], ['diary', '日録'], ['deeds', '実績'], ...own.map((p) => [p.id, p.ja])],
     row = el('div', null, 'kk');
   if (!tabs.some((t) => t[0] === page)) page = 'notes';
   for (const [id, ja] of tabs) {

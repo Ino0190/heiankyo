@@ -90,7 +90,8 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
   人: dress(base({ side: 2 }), {
     head: `vec3 wayOf(float s,float L,float R){float per=2.*L+6.28318*R,q=mod(s,per);
     if(q<L)return vec3(R,q-L*.5,0.);if(q<L+3.14159*R){float a=(q-L)/R;return vec3(R*cos(a),L*.5+R*sin(a),-a);}if(q<2.*L+3.14159*R)return vec3(-R,L*.5-(q-L-3.14159*R),-3.14159);float a=(q-2.*L-3.14159*R)/R;return vec3(-R*cos(a),-L*.5-R*sin(a),-3.14159-a);}
-    uniform vec4 uAct;` + 'uniform vec3 uEye;uniform vec4 uStop;attribute vec4 iW;attribute vec4 iC;attribute float iW2;varying vec3 vR;uniform float uRain;',
+    uniform vec4 uAct;
+    void bendAt(inout vec3 p,inout vec3 n,float y0,float a){float c=cos(a),s=sin(a),y=p.y-y0,z=p.z;p.y=y0+y*c-z*s;p.z=y*s+z*c;n.yz=vec2(n.y*c-n.z*s,n.y*s+n.z*c);} /* 高さ y0 で前へ折る（腕は、前へ上げる向きが負） */` + 'uniform vec3 uEye;uniform vec4 uStop;attribute vec4 iW;attribute vec4 iC;attribute float iW2;varying vec3 vR;uniform float uRain;',
     move: `vR=iC.rgb;bool held=distance(instanceMatrix[3].xz,uStop.xy)<.02;float s=iW.x*(uT-(held?uStop.z:0.)+iW.z*400.),L=iW.y,R=iW.w,hd,ak=0.,at=0.;vec2 c;bool still=iC.a>2.5;
     if(uAct.w>.5&&!held&&(iC.a<1.5||(still&&iC.a<3.5))){ // しぐさに返す人：16m までの人が、近い順に少しずつ遅れて返す。その間は足を止め、あとで少し急いで追いつく
       vec3 w0=still?vec3(0.):wayOf(iW.x*(uAct.z+iW.z*400.),L,R);vec2 o0=(instanceMatrix*vec4(w0.x,0.,w0.y,1.)).xz;float d=distance(o0,uAct.xy),D=uAct.w<1.5?1.7:2.2;at=uT-uAct.z-.15-d*.03-fract(iW.z*5.3)*.35;
@@ -105,6 +106,16 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     if(id==22){float a=s/.95,y=P.y-.95,z=P.z;P.y=.95+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);}
     if(ak>0.){sw*=1.-ak;if(uAct.w<1.5){float a=.55*ak,y=P.y-.92,z=P.z;if(y>0.){P.y=.92+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);objectNormal.yz=mat2(cos(a),sin(a),-sin(a),cos(a))*objectNormal.yz;}} // 腰から折る
       else if(id==40){float a=2.75*ak,y=P.y-.97,z=P.z;P.y=.97+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);objectNormal.yz=mat2(cos(a),sin(a),-sin(a),cos(a))*objectNormal.yz;P.x+=max(0.,P.y-.97)*(-.2+.55*sin(at*9.))*ak;}} // 片手を上げて振る（.97＝近くの形の、腕の付け根）
+    if(still&&iC.a<3.5&&iW2>.5&&ak<=0.){ // 仕事のしぐさ（people/itonami.js）。1 かがんで洗う・炊く 2 掃く 3 槌を打つ・縄を引く 4 立ち話 5 矛で突く 6 手もとの仕事 7 荷を担ぐ
+      float w=uT*(.85+.3*fract(iW.z*3.7))+iW.z*60.;int k=int(iW2+.5);bool arm=id==40||id==41;float sd=id==40?-1.:1.,up=step(.4,P.y);
+      if(k==1){if(arm)bendAt(P,objectNormal,.97,-.75-.3*sin(w*4.+sd*.4));if(P.y>.5)bendAt(P,objectNormal,.5,.42+.06*sin(w*4.));}
+      else if(k==2){if(arm)bendAt(P,objectNormal,.97,-.75);if(up>.5){bendAt(P,objectNormal,.6,.16);float a=.38*sin(w*2.4),c=cos(a),s=sin(a);P.xz=vec2(P.x*c+P.z*s,-P.x*s+P.z*c);objectNormal.xz=vec2(objectNormal.x*c+objectNormal.z*s,-objectNormal.x*s+objectNormal.z*c);}}
+      else if(k==3){float q=fract(w*.62),a=q<.6?mix(.7,2.3,smoothstep(0.,1.,q/.6)):mix(2.3,.7,smoothstep(0.,1.,(q-.6)/.16));if(arm)bendAt(P,objectNormal,.97,id==40?-a:-.8);if(P.y>.6)bendAt(P,objectNormal,.6,.30-.09*a);}
+      else if(k==4){if(id==40)bendAt(P,objectNormal,.97,-.75*max(0.,sin(w*.9))*(.7+.3*sin(w*5.)));if(up>.5)P.x+=.018*sin(w*.7)*(P.y-.4);}
+      else if(k==5){float a=max(0.,sin(w*1.7));a*=a;if(arm)bendAt(P,objectNormal,.97,-1.05-.35*a);if(up>.5){P.z+=.2*a*(P.y-.2);}}
+      else if(k==6){if(arm)bendAt(P,objectNormal,.97,-.95-.08*sin(w*(id==40?5.:1.3)));if(P.y>.7)bendAt(P,objectNormal,.7,.2+.05*sin(w*.8));}
+      else if(k==7&&id==40)bendAt(P,objectNormal,.97,-2.5);
+    }
     if(iC.a<1.5||own)P.y+=abs(sw)*.03;float fd=held&&uStop.w>-9.?uStop.w-atan(instanceMatrix[2].x,instanceMatrix[2].z):hd;if(ak>0.){vec2 e=uAct.xy-(instanceMatrix*vec4(c.x,0.,c.y,1.)).xz;float t=atan(e.x,e.y)-atan(instanceMatrix[2].x,instanceMatrix[2].z)-hd;fd=hd+atan(sin(t),cos(t))*ak;}float ch=cos(fd),sh=sin(fd); /* 話している間はこちらを向く */ P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2;
     if((iC.a<1.5||own)&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<25.){ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,1.05-abs(e))*(1.-smoothstep(1.2,4.,abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）`,
     paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>30.5&&vM<31.5){if(h21(floor(gl_FragCoord.xy))>.38)discard;}if(vM>31.5&&vM<32.5){${AJIRO}} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
