@@ -53,6 +53,7 @@ addEventListener('keydown', (e) => {
 const pick = (t) => (Array.isArray(t) ? t[Math.floor(Math.random() * t.length)] : t) ?? '…';
 function start(p) {
   if (!p || !L) return;
+  if (p.open) return p.open(); // 会話の始め方を自分で持つ相手（waka.js）
   let d = p.dialog ? L.dialogs.find((q) => q.id === p.dialog) : p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
   if (!d && !p.setpiece && (p.hid || !p.id)) {
     d = p.plain ? null : quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key, life: p.life }, hourNow());
@@ -102,7 +103,7 @@ function show(id) {
     b.onclick = () => (go === '$end' ? close() : typeof go === 'function' ? (close(), go()) : show(go === '$start' ? d.start || 's' : go));
     cs.append(b);
   };
-  for (const c of n.c || []) {
+  for (const c of [...(n.c || []).slice(0, -1), ...(n.more?.() || []), ...(n.c || []).slice(-1)]) {
     if (c[2]?.if != null) {
       const ok = quest.cond(c[2].if, { hour: hourNow(), who: p.id });
       if (ok !== true) continue;
@@ -135,6 +136,8 @@ export const hush = () => {
 // 吹き出し：人の頭の上に出す。同時に TALK.bubbles まで、TALK.bubbleSec 秒で消える
 const live = [];
 export function bubble(p, text) {
+  const old = live.findIndex((b) => b.p === p); // 同じ人の前の言葉は、消してから
+  if (old >= 0) live.splice(old, 1)[0].el.remove();
   if (live.length >= TALK.bubbles) live.shift().el.remove();
   const el = document.createElement('div');
   el.className = 'bubble';
