@@ -67,6 +67,13 @@ function build(o) {
     m = bodies(nearShape(type, floor(abs(o.x)) % variants(type)), 1),
     c = col(p.robe ?? 0x6b6a45),
     a = m.geometry.attributes;
+  // 年寄り：髪の黒だけを白くする（目の黒は、もっと暗い別の色）
+  if (p.old) {
+    const k = (a.color = m.geometry.attributes.color.clone()),
+      w = col(0xcfcac0);
+    m.geometry.setAttribute('color', k);
+    for (let i = 0; i < k.count; i++) if (abs(k.getX(i) - 0.04) < 0.012 && k.getZ(i) < 0.03 && a.position.getY(i) > 0.9) k.setXYZ(i, w.r, w.g, w.b);
+  }
   a.iW.set([0, 1, 0, 1]);
   a.iC.set([c.r, c.g, c.b, 3]);
   o.m = m;

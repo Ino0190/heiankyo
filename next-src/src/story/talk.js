@@ -12,6 +12,9 @@ export const add = (p) => extra.push(p);
 // ほかの相手（物語の人・通行人）を出す関数。{ key, hid?, id?, who, tags, name, body, pos(), hidden() } の配列を返す
 const sources = [];
 export const source = (f) => sources.push(f);
+// 部屋の中（story/yado.js）で話せる人を出す関数。部屋にいる間は、この人たちだけが相手になる
+let inside = () => [];
+export const indoor = (f) => (inside = f);
 let other = {}; // { roles(役)→役の一覧, remark(相手)→ひとこと }
 export const helpers = (o) => (other = o);
 // 会話の始めに足す選択肢（宿を借りる、など）。f(相手) → { label, node } か、何も返さない。node の選択肢の行き先は、関数・'$start'（始めに戻る）・'$end'
@@ -31,6 +34,7 @@ let L = null,
   open = null; // { who, d, node }
 export const ready = (lines) => (L = lines);
 export const isOpen = () => !!open;
+export const partner = () => open?.p;
 let rest = false; // ほかの画面（釣りなど）が開いている間は、話しかけない
 export const pause = (v) => (rest = v);
 
@@ -49,9 +53,9 @@ addEventListener('keydown', (e) => {
 const pick = (t) => (Array.isArray(t) ? t[Math.floor(Math.random() * t.length)] : t) ?? '…';
 function start(p) {
   if (!p || !L) return;
-  let d = p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
+  let d = p.dialog ? L.dialogs.find((q) => q.id === p.dialog) : p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
   if (!d && !p.setpiece && (p.hid || !p.id)) {
-    d = quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key, life: p.life }, hourNow());
+    d = p.plain ? null : quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key, life: p.life }, hourNow());
     if (!d) {
       const t = other.remark(p);
       d = { id: 'say:' + p.key, title: p.name, start: 's', nodes: { s: { t: t || 'またな', end: true } } };
@@ -119,6 +123,11 @@ function close() {
   box.hidden = true;
 }
 
+export { close };
+// 出ている吹き出しを消す（部屋の出入り）
+export const hush = () => {
+  for (const b of live.splice(0)) b.el.remove();
+};
 // 吹き出し：人の頭の上に出す。同時に TALK.bubbles まで、TALK.bubbleSec 秒で消える
 const live = [];
 export function bubble(p, text) {
@@ -134,17 +143,18 @@ let hourNow = () => 12;
 export const clock = (f) => (hourNow = f);
 const V = new THREE.Vector3();
 export function tick(now, eye, cam) {
+  const at = eye.room || eye;
   let best = null,
     bd = rest ? 0 : TALK.reach;
   for (const o of seen.values()) o.live = false;
-  const cands = [...cast.near.filter((n) => n.d < TALK.reach * 3).map(fromCast), ...extra];
+  const cands = eye.room ? inside() : [...cast.near.filter((n) => n.d < TALK.reach * 3).map(fromCast), ...extra];
   for (const p of cands) {
     if (p.hidden?.()) continue;
     const q = p.pos(),
-      d = hypot(q.x - eye.x, q.z - eye.z);
+      d = hypot(q.x - at.x, q.z - at.z);
     if (d < bd) (best = p), (bd = d);
   }
-  if (!best) // 名前のある人がいなければ、物語の人、通行人の順
+  if (!best && !eye.room) // 名前のある人がいなければ、物語の人、通行人の順
     for (const f of sources) {
       for (const p of f()) {
         if (p.hidden?.()) continue;
@@ -159,7 +169,7 @@ export function tick(now, eye, cam) {
     btn.textContent = near ? '話す　' + near.name : '';
   }
   btn.hidden = !near || !!open || !L;
-  if (open && open.p.pos().distanceTo(V.set(eye.x, open.p.pos().y, eye.z)) > TALK.reach * 2.5) close(); // 離れたら閉じる
+  if (open && open.p.pos().distanceTo(V.set(at.x, open.p.pos().y, at.z)) > TALK.reach * 2.5) close(); // 離れたら閉じる
   for (let i = live.length - 1; i >= 0; i--) {
     const b = live[i];
     if (now > b.until || b.p.hidden?.()) {
