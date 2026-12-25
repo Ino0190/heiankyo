@@ -2,9 +2,9 @@ import { hypot, max, abs, sin, cos } from '../core/core.js';
 import { U } from './air.js';
 import * as audio from './audio.js';
 import { quiet } from './sound.js';
-/* 曲：歩いている時は「越天楽（平調・重ね吹き）」、空からの眺めでは「空の雅楽」。夜は、笛の聞こえる屋敷が5つある
-   譜面・音色・大きさは今の版のまま。楽器の音もその場で合成する（音のファイルは無い）
-   今の版にある大路の琵琶弾きは、弾く人が新しい土台にまだ居ないので入れていない */
+import * as street from '../people/street.js';
+/* 曲：歩いている時は「越天楽（平調・重ね吹き）」、空からの眺めでは「空の雅楽」。夜は、笛の聞こえる屋敷が5つある。琵琶弾き（people/street.js）のそばでは琵琶が聞こえ、ほかの曲は小さくなる
+   譜面・音色・大きさは今の版のまま。楽器の音もその場で合成する（音のファイルは無い） */
 const sw = audio.button({
   id: 'musicBtn',
   label: '曲',
@@ -287,6 +287,7 @@ const ESTATES = [
 const FUE = [659.25, 783.99, 880, 987.77, 1174.66],
   FUE_BEAT = 0.52,
   FUE_TUNE = [[0, 1.5], [1, 1], [2, 1], [3, 1.5], [2, 1], [1, 1], [0, 2], [-1, 1.5], [2, 1], [3, 1], [4, 1.5], [3, 1], [2, 1], [0, 2], [-1, 2.5]]; // -1＝休み
+const side = (p, eye) => (2 / Math.PI) * Math.asin(((p.x - eye.x) * cos(eye.yaw) - (p.z - eye.z) * sin(eye.yaw)) / (hypot(p.x - eye.x, p.z - eye.z) || 1));
 function flute(E, now, eye) {
   const d = hypot(max(0, abs(eye.x - E.x) - E.hw), max(0, abs(eye.z - E.z) - E.hd)),
     v = eye.walk && U.uNight.value > 0.6 && d < 26 ? (d <= 6 ? 1 : ((26 - d) / 20) ** 2) : 0;
@@ -299,9 +300,7 @@ function flute(E, now, eye) {
   }
   E.g.gain.setTargetAtTime(v * 1.1, now, 0.3);
   // 聞こえてくる向き（右が＋）
-  const dx = E.x - eye.x,
-    dz = E.z - eye.z;
-  E.pan.pan.setTargetAtTime((2 / Math.PI) * Math.asin((dx * cos(eye.yaw) - dz * sin(eye.yaw)) / (hypot(dx, dz) || 1)), now, 0.1);
+  E.pan.pan.setTargetAtTime(side(E, eye), now, 0.1);
   if (!v) return;
   if (E.next < now) E.next = now + 0.15;
   while (E.next < now + 1.2) {
@@ -318,10 +317,87 @@ function flute(E, now, eye) {
   }
 }
 
+// ── 琵琶弾き。10mまでは普通の大きさ、40mで聞こえなくなる ──
+const STRUM = [164.81, 246.94, 329.63, 440],
+  BIWA_BEAT = 0.62,
+  BIWA = [['S', 1.5], [3, 1], [2, 1], [3, 1], [2, 1], [1, 1], [0, 1], [1, 1], [2, 1], [4, 1.5], [3, 0.5], [2, 1], [3, 1], [2, 1], [1, 1], [1, 1], [0, 2], ['S', 1.5], [0, 0.5], [1, 0.5], [2, 1], [3, 1], [2, 0.5], [1, 0.5], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [3, 1], [2, 2], ['S', 1.5], [2, 1], [3, 1], [2, 1], [1, 1], [0, 1], [1, 1], [0, 3], ['R', 2]], // S＝かき鳴らす、R＝休み
+  plucks = new Map();
+// 弦をはじく音（弦の長さぶんの雑音を、ならしながら回す）
+function pluck(f) {
+  if (plucks.has(f)) return plucks.get(f);
+  const sr = C.sampleRate,
+    n = Math.round(sr * 0.9),
+    P = max(2, Math.round(sr / f - 0.5)),
+    ring = new Float32Array(P),
+    b = C.createBuffer(1, n, sr),
+    d = b.getChannelData(0),
+    rho = Math.exp(Math.log(0.04) / (f * 0.55));
+  let s = (Math.round(f * 100) * 2654435761) >>> 0,
+    a = 0,
+    c = 0,
+    mean = 0;
+  const r = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0), s / 2147483648 - 1);
+  for (let i = 0; i < P; i++) ((a = a * 0.6 + r() * 0.4), (c = c * 0.6 + a * 0.4), (ring[i] = c), (mean += c));
+  for (let i = 0; i < P; i++) ring[i] -= mean / P;
+  for (let k = 0, i = 0; k < n; k++, i = (i + 1) % P) {
+    const x = ring[i];
+    d[k] = x;
+    ring[i] = rho * 0.5 * (x + ring[(i + 1) % P]);
+  }
+  const w = Math.round(sr * 0.35);
+  let e = 0;
+  for (let k = 0; k < w; k++) e += d[k] * d[k];
+  const g = 0.2 / Math.sqrt(e / w || 1e-9);
+  for (let k = 0; k < n; k++) d[k] *= g;
+  for (let k = 0; k < Math.round(sr * 0.06); k++) d[k] += 0.5 * sin((2 * Math.PI * 118 * k) / sr) * Math.exp(-k / sr / 0.018);
+  const click = Math.round(sr * 0.006);
+  for (let k = 0; k < click; k++) d[k] += 0.45 * r() * (1 - k / click);
+  for (let k = 0; k < n; k++) d[k] = Math.tanh(d[k] * 1.4) / 1.4;
+  plucks.set(f, b);
+  return b;
+}
+const B = { next: 0, i: 0, v: 0 };
+function biwa(now, eye) {
+  const p = eye.walk && street.biwa(),
+    d = p ? hypot(p.x - eye.x, p.z - eye.z) : 1e9,
+    v = d < 40 ? (d <= 10 ? 1 : ((40 - d) / 30) ** 2) : 0;
+  B.v = v;
+  M.duck.gain.setTargetAtTime(1 - 0.7 * v, now, 0.6);
+  if (!v && !B.g) return;
+  if (!B.g) ((B.pan = C.createStereoPanner()), B.pan.connect(M.master), (B.g = gain(0, B.pan)));
+  B.g.gain.setTargetAtTime(v * 1.5, now, 0.25);
+  if (!v) return;
+  B.pan.pan.setTargetAtTime(side(p, eye), now, 0.1);
+  const hit = (f, at, g) => {
+    const s = C.createBufferSource();
+    s.buffer = pluck(f);
+    s.connect(gain(Math.min(1, g * 4), B.g));
+    s.start(max(at, now));
+  };
+  if (B.next < now) B.next = now + 0.1;
+  while (B.next < now + 1.2) {
+    const i = B.i++,
+      at = B.next,
+      [k, n] = BIWA[i % BIWA.length];
+    if (k === 'S') {
+      STRUM.forEach((f, j) => hit(f, at + j * 0.012, 0.055));
+      [...STRUM].reverse().forEach((f, j) => hit(f, at + 0.15 + j * 0.012, 0.04));
+      hit(STRUM[0], at + 0.5, 0.1);
+      hit(STRUM[1], at + 0.5, 0.06);
+    } else if (k !== 'R') {
+      if (n >= 1.5 || i % 4 === 0) hit(NOTES[k], at - 0.1, 0.045);
+      hit(NOTES[k], at, 0.11);
+    }
+    tally('琵琶');
+    B.next += n * BIWA_BEAT;
+  }
+}
+
 function build() {
   C = audio.ctx;
   M = { master: gain(0, audio.out), on: false, next: 0, i: 0, mode: '' };
-  M.zone = gain(1, M.master);
+  M.duck = gain(1, M.master); // 琵琶が聞こえる間は、ほかの曲を小さくする
+  M.zone = gain(1, M.duck);
   M.walk = gain(0, M.zone);
   M.sky = gain(0, M.zone);
   M.B = band(M.walk);
@@ -353,6 +429,7 @@ export function tick(eye) {
   if (!M.on) return;
   M.zone.gain.setTargetAtTime(eye.walk ? quiet(eye.x, eye.z) : 1, now, 0.7);
   for (const E of ESTATES) flute(E, now, eye);
+  biwa(now, eye);
   if (M.next < now) M.next = now + 0.3;
   while (M.next < now + 1.2) {
     if (mode === 'sky') {
@@ -369,4 +446,4 @@ export function tick(eye) {
     M.i++;
   }
 }
-export const info = () => ({ on: sw.on, mode: M?.mode, master: M && +M.master.gain.value.toFixed(3), zone: M && +M.zone.gain.value.toFixed(3), i: M?.i, count: { ...count }, fue: ESTATES.filter((e) => e.v).map((e) => [e.name, +e.v.toFixed(2)]) });
+export const info = () => ({ on: sw.on, mode: M?.mode, biwa: +B.v.toFixed(2), master: M && +M.master.gain.value.toFixed(3), zone: M && +M.zone.gain.value.toFixed(3), i: M?.i, count: { ...count }, fue: ESTATES.filter((e) => e.v).map((e) => [e.name, +e.v.toFixed(2)]) });

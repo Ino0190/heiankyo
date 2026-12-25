@@ -4,6 +4,7 @@ import { GATE_N, GATE_S, TREES } from './core/ledger.js';
 import { U } from './environment/air.js';
 import { scene, pickLevels } from './presentation/scatter.js';
 import * as terrain from './world/terrain.js';
+import * as street from './people/street.js';
 import * as sound from './environment/sound.js';
 import * as music from './environment/music.js';
 import * as water from './world/water.js';
@@ -122,6 +123,7 @@ tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
 tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
+tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
 tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
 tick.every('曲', 200, (f) => music.tick(f.eye), told);
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
@@ -144,6 +146,7 @@ await Promise.all([
   tiles.load((p) => say(`都を建てています　${round(p * 100)}％`)),
 ]);
 life.load();
+await street.load(); // 町の声が人の一覧を読む前に、市の人を足しておく
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
 light.settle();
@@ -176,6 +179,7 @@ window.heian = {
   fish,
   kemari,
   sound,
+  street,
   music,
   questlist,
   boot: () => boot,

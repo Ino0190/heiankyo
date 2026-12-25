@@ -17,7 +17,8 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       k = c + ',' + floor(o.x / c) + ',' + floor(o.z / c); // 大路の近くだけ細かく分ける
     map.has(k) ? map.get(k).push(o) : map.set(k, [o]);
   }
-  const geos = levels.map((l) => (l[0].geo ? l[0].geo() : l[0]));
+  const made = [],
+    geos = levels.map((l) => (l[0].geo ? l[0].geo() : l[0]));
   for (const os of map.values()) {
     const mx = new THREE.InstancedBufferAttribute(new Float32Array(os.length * 16), 16),
       w = os[0].walk && new Float32Array(os.length * 4),
@@ -59,8 +60,10 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       scene.add(m);
       return m;
     });
-    CHUNKS.push({ ms, far: levels.map((l) => l[1]), c: ms[0].boundingSphere.center, r: ms[0].boundingSphere.radius, real });
+    made.push({ ms, far: levels.map((l) => l[1]), c: ms[0].boundingSphere.center, r: ms[0].boundingSphere.radius, real });
   }
+  CHUNKS.push(...made);
+  return made; // off=true にすると描かない（閉まっている市の人）
 }
 export function pickLevels(cam) {
   const z = Math.tan((cam.fov * PI) / 360) / 0.466;
@@ -68,7 +71,7 @@ export function pickLevels(cam) {
     const d = max(0, cam.position.distanceTo(k.c) - k.r * 0.7) * (k.real ? 1 : z); // real＝望遠でも、目からの本当の距離で切り替える（形の切り替えをシェーダーが本当の距離でしている物）
     let hit = false;
     k.ms.forEach((m, i) => {
-      m.visible = !hit && d < k.far[i];
+      m.visible = !hit && !k.off && d < k.far[i];
       hit ||= m.visible;
     });
   }

@@ -67,8 +67,8 @@ export function aside(q) {
   q.z -= f[0] * k;
   return q;
 }
-// 雨で家に入った通行人か（walk[2] は1人ずつの乱数）
-export const indoors = (o) => (o.walk[2] * 7.31) % 1 > 1 - 0.6 * U.uRain.value;
+// 雨で家に入った通行人か。away は、閉まっている市の人（street.js）（walk[2] は1人ずつの乱数）
+export const indoors = (o) => o.away || (o.walk[2] * 7.31) % 1 > 1 - 0.6 * U.uRain.value;
 // 話している相手（通行人・場面の人・物語の人）を止めて、こちらへ向ける。1人だけ。知らせ talk.start の body＝{ x, z }（形を置いた場所）と pos＝いまの位置
 const stop = U.uStop.value;
 let held = false,
