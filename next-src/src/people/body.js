@@ -1,4 +1,4 @@
-import { THREE, sin, cos, PI, col } from '../core/core.js';
+import { THREE, sin, cos, PI, hypot, col } from '../core/core.js';
 import { PERSON } from '../core/ledger.js';
 import * as bus from '../core/bus.js';
 import { U } from '../environment/air.js';
@@ -121,4 +121,11 @@ bus.on('talk.end', () => {
 export function tick(dt) {
   if (held) stop.z = Math.max(0, U.uT.value - since);
   else if (stop.z > 0) stop.z = Math.max(0, stop.z - dt * 1.2);
+}
+
+// つられて踊っているか（素材「人」の dk と同じ式。道具を隠すのと、数えるのに使う）
+export function dancing(seed, x, z) {
+  const D = U.uDance.value,
+    h = (seed * 7.13) % 1;
+  return h <= 0.85 && U.uT.value > D.z + h * 16 && U.uT.value < D.w + 0.8 && hypot(x - D.x, z - D.y) < 14;
 }

@@ -52,6 +52,8 @@ import * as sugo from './story/sugo.js';
 import * as shigusa from './story/shigusa.js';
 import * as kikigaki from './story/kikigaki.js';
 import * as itonami from './people/itonami.js';
+import * as niage from './story/niage.js';
+import * as hentsugi from './story/hentsugi.js';
 import * as tsukai from './story/tsukai.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
@@ -147,6 +149,7 @@ tick.every('町の営み', 0, (f) => itonami.tick(f.now, f.eye), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
 tick.every('荷舟', 0, (f) => fune.tick(f.now, f.dt, f.eye), told);
+tick.every('河岸', 0, (f) => niage.tick(f.dt, f.eye), told);
 tick.every('鳥羽津', 0, (f) => tsu.tick(f.dt, f.eye), told);
 tick.every('射場', 0, (f) => yumi.tick(f.dt, f.eye, f.cam), told);
 tick.every('独楽', 0, (f) => koma.tick(f.dt, f.eye), told);
@@ -223,6 +226,8 @@ window.heian = {
   shigusa,
   kikigaki,
   itonami,
+  niage,
+  hentsugi,
   uranai,
   sound,
   street,
@@ -262,6 +267,8 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       await sugo.load();
       await shigusa.load();
       await fune.load();
+      niage.load();
+      hentsugi.load();
       await waka.load(L);
       talk.source(town.folk); // 物語の人を先に、通行人を後に
       talk.source(voices.passers);

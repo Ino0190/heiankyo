@@ -90,7 +90,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
   人: dress(base({ side: 2 }), {
     head: `vec3 wayOf(float s,float L,float R){float per=2.*L+6.28318*R,q=mod(s,per);
     if(q<L)return vec3(R,q-L*.5,0.);if(q<L+3.14159*R){float a=(q-L)/R;return vec3(R*cos(a),L*.5+R*sin(a),-a);}if(q<2.*L+3.14159*R)return vec3(-R,L*.5-(q-L-3.14159*R),-3.14159);float a=(q-2.*L-3.14159*R)/R;return vec3(-R*cos(a),-L*.5-R*sin(a),-3.14159-a);}
-    uniform vec4 uAct;
+    uniform vec4 uAct;uniform vec4 uDance;uniform float uBeat;
     void bendAt(inout vec3 p,inout vec3 n,float y0,float a){float c=cos(a),s=sin(a),y=p.y-y0,z=p.z;p.y=y0+y*c-z*s;p.z=y*s+z*c;n.yz=vec2(n.y*c-n.z*s,n.y*s+n.z*c);} /* 高さ y0 で前へ折る（腕は、前へ上げる向きが負） */` + 'uniform vec3 uEye;uniform vec4 uStop;attribute vec4 iW;attribute vec4 iC;attribute float iW2;varying vec3 vR;uniform float uRain;',
     move: `vR=iC.rgb;bool held=distance(instanceMatrix[3].xz,uStop.xy)<.02;float s=iW.x*(uT-(held?uStop.z:0.)+iW.z*400.),L=iW.y,R=iW.w,hd,ak=0.,at=0.;vec2 c;bool still=iC.a>2.5;
     if(uAct.w>.5&&!held&&(iC.a<1.5||(still&&iC.a<3.5))){ // しぐさに返す人：16m までの人が、近い順に少しずつ遅れて返す。その間は足を止め、あとで少し急いで追いつく
@@ -99,6 +99,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     {vec3 w=wayOf(s,L,R);c=w.xy;hd=w.z;}
     if(iC.a<1.5&&fract(iW.z*7.31)>mix(1.,.4,uRain))P=vec3(0.); // 雨の日は、名前のない通行人が4割に減る。だれが残るかは body.js の indoors() と同じ式（名前のある人は予定の rain の段）
     bool own=iC.a>2.5;if(own){c=vec2(0.);hd=0.;} // iC.a：1=人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人用。位置と向きは行列で決める）
+    float dh=fract(iW.z*7.13),dk=(iC.a<1.5||(own&&iC.a<3.5))&&!held?smoothstep(0.,.8,uT-uDance.z-dh*16.)*(1.-smoothstep(0.,.8,uT-uDance.w))*step(dh,.85)*(1.-smoothstep(13.,15.,distance((instanceMatrix*vec4(c.x,0.,c.y,1.)).xz,uDance.xy))):0.; /* つられて踊る（body.js の dancing() と同じ式） */
     float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x);int id=int(aM+.5);
     if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
@@ -106,7 +107,14 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     if(id==22){float a=s/.95,y=P.y-.95,z=P.z;P.y=.95+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);}
     if(ak>0.){sw*=1.-ak;if(uAct.w<1.5){float a=.55*ak,y=P.y-.92,z=P.z;if(y>0.){P.y=.92+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);objectNormal.yz=mat2(cos(a),sin(a),-sin(a),cos(a))*objectNormal.yz;}} // 腰から折る
       else if(id==40){float a=2.75*ak,y=P.y-.97,z=P.z;P.y=.97+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);objectNormal.yz=mat2(cos(a),sin(a),-sin(a),cos(a))*objectNormal.yz;P.x+=max(0.,P.y-.97)*(-.2+.55*sin(at*9.))*ak;}} // 片手を上げて振る（.97＝近くの形の、腕の付け根）
-    if(still&&iC.a<3.5&&iW2>.5&&ak<=0.){ // 仕事のしぐさ（people/itonami.js）。1 かがんで洗う・炊く 2 掃く 3 槌を打つ・縄を引く 4 立ち話 5 矛で突く 6 手もとの仕事 7 荷を担ぐ
+    if(dk>0.){ // 踊り：0 左右の手を代わる代わる上げる 1 手拍子で左右に踏む 2 両手を上げてくるりと回る
+      float m=uBeat*3.14159,s1=sin(m),st=floor(fract(dh*37.)*3.),hop=abs(s1)*.05;bool arm=id==40||id==41;float sd=id==40?-1.:1.;
+      if(arm){float a=st<.5?1.55+.95*s1*sd:st<1.5?1.4:2.45+.25*s1*sd;bendAt(P,objectNormal,.97,-a*dk);if(st>.5&&st<1.5)P.x-=sd*(.12+.13*pow(abs(cos(m)),3.))*clamp((P.z-.05)*3.2,0.,1.)*dk;}
+      if(id==20||id==21)P.y+=.12*max(0.,s1*(id==20?1.:-1.))*(1.-smoothstep(.3,.8,P.y))*dk;
+      if(P.y>.55)bendAt(P,objectNormal,.55,(.06+.05*cos(m*2.))*dk);
+      float ty=(st>1.5?6.28318*smoothstep(.55,1.,fract(uBeat/8.+dh*3.)):.32*s1)*dk,tc=cos(ty),ts=sin(ty);P.xz=vec2(P.x*tc+P.z*ts,-P.x*ts+P.z*tc);objectNormal.xz=vec2(objectNormal.x*tc+objectNormal.z*ts,-objectNormal.x*ts+objectNormal.z*tc);
+      P.y+=hop*dk;P.x+=(st>.5&&st<1.5?.13:.06)*s1*dk;}
+    if(still&&iC.a<3.5&&iW2>.5&&ak<=0.&&dk<=0.){ // 仕事のしぐさ（people/itonami.js）。1 かがんで洗う・炊く 2 掃く 3 槌を打つ・縄を引く 4 立ち話 5 矛で突く 6 手もとの仕事 7 荷を担ぐ
       float w=uT*(.85+.3*fract(iW.z*3.7))+iW.z*60.;int k=int(iW2+.5);bool arm=id==40||id==41;float sd=id==40?-1.:1.,up=step(.4,P.y);
       if(k==1){if(arm)bendAt(P,objectNormal,.97,-.75-.3*sin(w*4.+sd*.4));if(P.y>.5)bendAt(P,objectNormal,.5,.42+.06*sin(w*4.));}
       else if(k==2){if(arm)bendAt(P,objectNormal,.97,-.75);if(up>.5){bendAt(P,objectNormal,.6,.16);float a=.38*sin(w*2.4),c=cos(a),s=sin(a);P.xz=vec2(P.x*c+P.z*s,-P.x*s+P.z*c);objectNormal.xz=vec2(objectNormal.x*c+objectNormal.z*s,-objectNormal.x*s+objectNormal.z*c);}}

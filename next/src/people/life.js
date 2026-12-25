@@ -83,15 +83,6 @@ export function load() {
     if ((!ew && !ns) || ![-3, 3].every((d) => isRoad(x + d, z) && isRoad(x, z + d))) continue;
     if (add(i, x, z, ns ? 0 : PI / 2, 34, 1.4, hash(i, 6) < 0.12)) n++;
   }
-  // 25mまでは今の版の姿（目・髪・袖の細かい形。その先は新しい土台の形）。1人ずつ、どの姿かを場所の乱数で決める
-  for (const t in crowd)
-    for (let v = 0, n = variants(t); v < n; v++)
-      scatter(
-        crowd[t].filter((o) => floor(hash(o.x, o.z, 9) * n) === v),
-        levels(t, v),
-        MAT.人,
-      { cell: 300, wide: 600, reach: 40 },
-    );
   for (let i = 0; i < 16; i++)
     carts.push({
       x: (i % 2 ? 1 : -1) * (9 + hash(i, 31) * 8),
@@ -101,6 +92,27 @@ export function load() {
       walk: [0.55, 60, hash(i, 32), 7],
       tint: [1, 1, 1, 2],
     });
+  // 牛車のお供：先に牛飼童、左右に車副、車によって後ろにも1〜2人。車と同じ輪を、横に ds ずれて回る（輪1周の長さをそろえるので、ずっと離れない）
+  carts.forEach((c, i) => {
+    const [v, L, late, R] = c.walk,
+      lap = (2 * (L + PI * R)) / (v * 400);
+    [['牛飼童', 5.9, 1.15], ['従者', 0.5, 2.1], ['従者', 0.1, -2.1], ...[['従者', -3.1, 0.7], ['従者', -3.8, -0.8]].slice(0, i % 3)].forEach(([who, ahead, ds], n) => {
+      const t = '庶',
+        k = robe(t, hash(i, 51 + n));
+      let z = late + (ahead - (PI * ds) / 2) / (v * 400);
+      while ((((z * 7.31) % 1) + 1) % 1 > 0.38 || z < 0) z += lap; // 雨の日も、車だけが残らないように（素材「人」の、雨で減る人の式）
+      crowd[t].push({ x: c.x, z: c.z, r: 0, s: 1, walk: [v, L - PI * ds, z, R + ds], tint: [k.r, k.g, k.b, 1], who });
+    });
+  });
+  // 25mまでは今の版の姿（目・髪・袖の細かい形。その先は新しい土台の形）。1人ずつ、どの姿かを場所の乱数で決める
+  for (const t in crowd)
+    for (let v = 0, n = variants(t); v < n; v++)
+      scatter(
+        crowd[t].filter((o) => floor(hash(o.x, o.z, 9) * n) === v),
+        levels(t, v),
+        MAT.人,
+      { cell: 300, wide: 600, reach: 40 },
+    );
   scatter(
     carts,
     [
