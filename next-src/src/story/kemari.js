@@ -197,6 +197,7 @@ function join() {
 }
 function leave() {
   if (J.on === 'in') say(floor(rnd() * N), pick(TALK.leave));
+  if (J.best) bus.emit('note', { t: `蹴鞠の輪に入った。いちばん続いたのは${J.best}度。` });
   J = null;
   box.hidden = keys.hidden = true;
   foot.visible = false;

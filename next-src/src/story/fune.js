@@ -220,6 +220,7 @@ function land(at) {
   eyeNow.up = 1.6;
   b.yaw = b.roll = b.lean = b.stoop = 0;
   if (done) b.lat = to.lat;
+  if (done) bus.emit('note', { t: `荷舟に乗って、${to.name}まで行った。` });
   place(b);
   R = null;
   talk.pause(false);

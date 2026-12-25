@@ -73,6 +73,7 @@ function handOver(p, n) {
     t = n === '蛤の貝' ? (f ? SAY.hamaguriF : SAY.hamaguri) : n === '桜貝' ? (kid ? SAY.sakuraKid : SAY.sakura) : n === '子安貝' ? SAY.koyasu : n === '銭' ? SAY.zeni : kid ? SAY.kid : FOOD.has(n) ? SAY.food : CLOTH.has(n) ? SAY.cloth : SAY.other;
   bus.emit('sfx', { k: 'mise' });
   bus.emit('notice', { t: `${n}を贈った` });
+  bus.emit('note', { t: `${p.name}に${n}を贈った。` });
   say(p, t, [['またな', '$end']]);
 }
 export function load() {

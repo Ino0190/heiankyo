@@ -100,7 +100,7 @@ function phase(p, text) {
     r.oncontextmenu = (e) => e.preventDefault();
     F.press = set;
   } else if (p === 'landed') {
-    b('持ち帰る', () => (quest.give(F.fish[0]), phase('done', F.fish[0] + 'を持ち帰った')), 'main');
+    b('持ち帰る', () => (quest.give(F.fish[0]), bus.emit('note', { t: `${F.fish[0]}を釣り、持ち帰った。` }), phase('done', F.fish[0] + 'を持ち帰った')), 'main');
     b('放す', () => phase('done', F.fish[0] + 'を水へ放した'));
     return;
   } else b('もう一度', cast, 'main');

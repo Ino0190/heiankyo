@@ -1,0 +1,311 @@
+import { THREE, sin, cos, hypot, min, max, abs, PI } from '../core/core.js';
+import * as bus from '../core/bus.js';
+import * as clock from '../environment/clock.js';
+import { U } from '../environment/air.js';
+import { fue } from '../environment/music.js';
+import { scene } from '../presentation/scatter.js';
+import { wallAt } from '../world/solid.js';
+import { standY } from '../people/body.js';
+import * as quest from './quest.js';
+import * as talk from './talk.js';
+import * as post from './post.js';
+/* しぐさ：お辞儀・手を振る・祈る・座る・笛を吹く。お辞儀と手を振るのには、16m までの人が返す（動きは素材「人」の頂点シェーダー。知らせは U.uAct）。
+   社寺や辻の神（data/sugo.json の worship 16か所）の前で祈ると、参拝になる。
+   笛は「犬丸の竹笛」をもらってから。吹き続けると、9秒で笙、20秒で篳篥、32秒で鼓が加わる（今の版の HEIAN_FUE_SESSION のまま）。聞く人は、近くの道から歩いてくる
+   自分の体は見えないので、目の高さ（eye.dip）とうつむき（eye.nod）と、鉄の手で表す */
+const DUR = { bow: 1.8, wave: 2, pray: 3.2 },
+  JOIN = [9, 20, 32],
+  FLUTE = '犬丸の竹笛',
+  SAY = [['どれ、われも笙を', 'よい笛だ。笙を合わせよう'], ['篳篥を持っておる。合わせよう', 'われは篳篥で'], ['拍子をとろう', '鼓も入れよう']];
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+let shrines = [],
+  A = null, // いまのしぐさ { k, t, x, z }
+  crowdAt = -99,
+  T = 0,
+  hands = null,
+  light = null,
+  F = null, // 笛 { t, n, folk }
+  ring = null,
+  eyeNow = null;
+export async function load() {
+  shrines = (await (await fetch('data/sugo.json')).json()).worship;
+}
+// ── 手 ── 鉄の腕（ブリキの筒と、三つ指）
+function build() {
+  const tin = new THREE.MeshLambertMaterial({ color: 0x8b9298 }),
+    dark = new THREE.MeshLambertMaterial({ color: 0x5d646a });
+  hands = [1, -1].map((s) => {
+    const g = new THREE.Group(),
+      put = (geo, m, x, y, z, rz = 0) => {
+        const q = new THREE.Mesh(geo, m);
+        q.position.set(x, y, z);
+        q.rotation.z = rz;
+        g.add(q);
+      };
+    put(new THREE.CylinderGeometry(0.026, 0.04, 0.46, 18), tin, 0, -0.27, 0);
+    for (let i = 0; i < 4; i++) put(new THREE.TorusGeometry(0.0275 + i * 0.0022, 0.005, 6, 20).rotateX(PI / 2), dark, 0, -0.12 - i * 0.07, 0);
+    put(new THREE.SphereGeometry(0.046, 20, 14).scale(0.86, 1.1, 0.42), tin, 0, 0, 0); // 手のひら
+    put(new THREE.CylinderGeometry(0.031, 0.031, 0.022, 18), dark, 0, -0.052, 0); // 手首の輪
+    for (const [x, r] of [[-0.024, 0.1], [0.001, 0], [0.026, -0.1]]) put(new THREE.CapsuleGeometry(0.0105, 0.062, 4, 10), tin, x, 0.075, 0, r);
+    put(new THREE.CapsuleGeometry(0.0105, 0.04, 4, 10), tin, -s * 0.046, 0.02, 0, s * 0.9);
+    g.visible = false;
+    scene.add(g);
+    return g;
+  });
+  const n = 48,
+    c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d'),
+    gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,244,200,1)');
+  gr.addColorStop(0.35, 'rgba(255,200,90,.85)');
+  gr.addColorStop(1, 'rgba(255,170,40,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 64, 64);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  light = new THREE.Points(g, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.2, transparent: true, depthWrite: false, opacity: 0 }));
+  light.userData.seed = Array.from({ length: n }, () => [Math.random() * 6.28, 0.8 + Math.random() * 2, 0.6 + Math.random() * 0.8, Math.random()]);
+  light.frustumCulled = false;
+  light.visible = false;
+  scene.add(light);
+}
+
+const ui = document.createElement('div');
+ui.innerHTML = `<style>
+#actMenu{position:fixed;left:calc(14px + env(safe-area-inset-left));bottom:calc(136px + env(safe-area-inset-bottom));display:grid;gap:6px;justify-items:start;z-index:3}
+#actMenu>button{background:var(--pane);border-radius:26px;min-height:48px;padding:0 14px;white-space:nowrap}
+#actMenu div{display:grid;gap:6px}#actMenu div button{background:rgba(30,18,14,.88);border-radius:24px;min-height:46px;padding:0 18px;text-align:left;white-space:nowrap}
+#actMenu[hidden],#actMenu div[hidden],#actMenu button[hidden]{display:none}
+#blessing{position:fixed;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(420px,calc(100% - 32px));text-align:center;z-index:6;pointer-events:none;background:rgba(250,244,232,.95);color:#2a1a12;border-radius:10px;padding:14px 22px;transition:opacity .6s;opacity:0}
+#blessing b{font-size:18px}#blessing p{margin:6px 0 0;font-size:16px;line-height:1.7}#blessing small{font-size:13px;opacity:.75}
+@media (max-width:600px){#actMenu{bottom:calc(192px + env(safe-area-inset-bottom))}}
+body.playing #actMenu,body.riding #actMenu,body.indoors #actMenu{display:none}
+</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="fue">笛を吹く</button></div><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
+document.body.append(ui);
+const menu = ui.querySelector('#actMenu'),
+  list = menu.firstElementChild,
+  btn = menu.lastElementChild,
+  card = ui.querySelector('#blessing');
+btn.onclick = () => {
+  if (A && (A.k === 'sit' || A.k === 'fue')) return stop();
+  list.hidden = !list.hidden;
+  btn.setAttribute('aria-expanded', String(!list.hidden));
+};
+list.onclick = (e) => {
+  const k = e.target.dataset.k;
+  if (k) (list.hidden = true), btn.setAttribute('aria-expanded', 'false'), act(k);
+};
+const KEYS = { KeyB: 'bow', KeyG: 'wave', KeyV: 'pray', KeyC: 'sit', KeyY: 'fue' };
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.repeat || e.metaKey || e.ctrlKey || menu.hidden || document.body.matches('.playing,.riding,.indoors')) return;
+  const k = KEYS[e.code];
+  if (k) A?.k === k && (k === 'sit' || k === 'fue') ? stop() : act(k);
+});
+const hasFlute = () => !!quest.items()[FLUTE] || quest.done('kuruma_nukarumi');
+
+export function act(k) {
+  if (!eyeNow?.walk || talk.isOpen()) return;
+  if (k === 'fue' && !hasFlute()) return;
+  if (A) stop();
+  if (!hands) build();
+  A = { k, t: 0, x: eyeNow.x, z: eyeNow.z };
+  if (k === 'bow' || k === 'wave') {
+    bus.emit('sfx', { k: 'act.' + k });
+    if (T - crowdAt > 6) (crowdAt = T), U.uAct.value.set(eyeNow.x, eyeNow.z, U.uT.value + (k === 'bow' ? 0.95 : 0.15), k === 'bow' ? 1 : 2) // お辞儀は、顔を上げた時に返してくれるのが見える;
+  } else if (k === 'pray') {
+    bus.emit('sfx', { k: 'act.pray' });
+    const w = shrines.find((s) => hypot(max(0, abs(eyeNow.x - s.x) - s.hx), max(0, abs(eyeNow.z - s.z) - s.hz)) < 18);
+    if (w) worship(w);
+  } else if (k === 'fue') startFue();
+  if (k === 'sit' || k === 'fue') btn.textContent = k === 'sit' ? '立つ' : '笛をやめる';
+}
+function stop() {
+  if (F) endFue();
+  A = null;
+  btn.textContent = 'しぐさ';
+  for (const h of hands) h.visible = false;
+}
+// ── 参拝 ──
+let bless = 0;
+function worship(w) {
+  const K = 'heian2-worship',
+    c = JSON.parse(localStorage.getItem(K) || '{}'),
+    el = (t, x) => Object.assign(document.createElement(t), { textContent: x });
+  c[w.key] = (c[w.key] || 0) + 1;
+  localStorage.setItem(K, JSON.stringify(c));
+  card.replaceChildren(el('b', (w.tera ? '合掌　' : '拝礼　') + w.label), el('p', w.t), el('small', c[w.key] > 1 ? `ここに参るのは ${c[w.key]} 度目` : 'はじめての参拝'));
+  card.style.opacity = 1;
+  bless = 4.6;
+  bus.emit('note', { t: `${w.label}に手を合わせた。${w.t}` });
+}
+// ── 笛 ──
+function startFue() {
+  fue.start();
+  F = { t: 0, n: 0 };
+  if (!ring) {
+    const R = [0x3f5574, 0x8c6a45, 0xb5566a, 0x6b6a45, 0xd59a5a, 0x7a3b3a, 0x5f8a7a];
+    ring = R.map((robe, i) => ({ p: post.make({ type: i === 2 || i === 4 || i === 6 ? '女' : '庶', name: i === 2 || i === 4 || i === 6 ? '女' : '町の人', robe, i, lines: ['よい音じゃのう', '鉄の童が、笛を吹いておる', 'もう一曲、聞かせておくれ'] }), on: false }));
+  }
+  // 道のまっすぐ通っている向きから、一人ずつ歩いてくる
+  const { x, z } = eyeNow,
+    dirs = Array.from({ length: 28 }, (_, i) => (i / 28) * PI * 2).map((a) => {
+      let r = 3.4;
+      while (r < 26 && !wallAt(x + sin(a) * r, z + cos(a) * r) && abs(standY(x + sin(a) * r, z + cos(a) * r) - standY(x, z)) < 1.6) r += 0.8;
+      return [a, r];
+    }),
+    good = dirs.filter((d) => d[1] > 14);
+  const day = clock.now().hour >= 5.5 && clock.now().hour < 21;
+  F.folk = [];
+  ring.forEach((o, i) => {
+    if (!day || !good.length) return;
+    // 前のほうに半円に並ぶ（笙・篳篥・鼓の3人は前列）
+    const a = eyeNow.yaw + PI + (i - 3) * 0.42 + (Math.random() - 0.5) * 0.12,
+      r = i % 2 ? 4.4 : 3.6,
+      gx = x + sin(a) * r,
+      gz = z + cos(a) * r;
+    if (wallAt(gx, gz)) return;
+    const near = good.slice().sort((p, q) => abs(Math.atan2(sin(p[0] - a), cos(p[0] - a))) - abs(Math.atan2(sin(q[0] - a), cos(q[0] - a))))[i % min(3, good.length)];
+    Object.assign(o, { go: [gx, gz], from: [x + sin(near[0]) * near[1], z + cos(near[0]) * near[1]], wait: 2.5 + i * 2.6 + Math.random(), s: 0, away: false });
+    F.folk.push(o);
+  });
+}
+function endFue() {
+  fue.stop();
+  const n = F.folk.filter((o) => o.s >= 1).length;
+  if (F.t > 8) bus.emit('note', { t: '笛を吹いた。' + (n ? `${n}人が足を止めて聞いた。` : '') + (F.n ? ['', '笙', '笙と篳篥', '笙と篳篥と鼓'][F.n] + 'が加わった。' : '') });
+  for (const o of F.folk) (o.away = true), (o.wait = Math.random() * 3);
+  F = null;
+}
+function listeners(dt) {
+  for (const o of ring) {
+    if (!o.go) continue;
+    if ((o.wait -= dt) > 0) {
+      if (!o.away) post.show(o.p, false);
+      continue;
+    }
+    const L = hypot(o.go[0] - o.from[0], o.go[1] - o.from[1]) || 1;
+    o.s = min(1, max(0, o.s + ((o.away ? -1 : 1) * dt * 1.25) / L));
+    if (o.away && o.s <= 0) {
+      o.go = null;
+      post.show(o.p, false);
+      continue;
+    }
+    const x = o.from[0] + (o.go[0] - o.from[0]) * o.s,
+      z = o.from[1] + (o.go[1] - o.from[1]) * o.s,
+      still = o.s >= 1;
+    post.show(o.p, true);
+    post.put(o.p, x, z, still && A ? Math.atan2(A.x - x, A.z - z) + sin(T * 1.7 + o.p.v.x) * 0.06 : Math.atan2(o.go[0] - o.from[0], o.go[1] - o.from[1]) + (o.away ? PI : 0), still ? 0 : 1.25);
+  }
+}
+
+const V = new THREE.Vector3(),
+  ease = (a, b, x) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
+// 手を画面の中に置く（x・y・z＝目から見た場所、rz・rx＝傾き）
+function hand(i, eye, x, y, z, rz, rx = 0, size = 1) {
+  const h = hands[i],
+    cam = _cam;
+  h.visible = true;
+  h.scale.setScalar(size);
+  h.position.copy(V.set(x, y, z).applyQuaternion(cam.quaternion).add(cam.position));
+  h.quaternion.copy(cam.quaternion);
+  h.rotateZ(rz);
+  h.rotateX(rx);
+}
+let _cam = null,
+  pipe = null;
+export function tick(dt, eye, cam) {
+  eyeNow = eye;
+  if (cam) _cam = cam;
+  dt = min(dt, 0.1);
+  T += dt;
+  menu.hidden = !eye.walk || !!eye.ride || talk.isOpen() || !!eye.room;
+  list.lastElementChild.hidden = !hasFlute();
+  if (U.uAct.value.w && T - crowdAt > 6) U.uAct.value.w = 0;
+  if (bless > 0 && (bless -= dt) < 0.6) card.style.opacity = 0;
+  if (ring) listeners(dt);
+  let nod = 0,
+    dip = 0;
+  if (hands) for (const h of hands) h.visible = false;
+  if (pipe) pipe.visible = false;
+  if (light) light.visible = false;
+  if (A) {
+    A.t += dt;
+    const t = A.t;
+    if (!eye.walk || eye.ride || document.body.classList.contains('playing') || hypot(eye.x - A.x, eye.z - A.z) > (DUR[A.k] ? 3 : 0.4)) stop();
+    else if (A.k === 'bow') {
+      const k = ease(0, 0.45, t) * (1 - ease(1.15, 1.8, t));
+      nod = -0.62 * k;
+      dip = 0.3 * k;
+    } else if (A.k === 'wave') {
+      const k = ease(0, 0.3, t) * (1 - ease(1.65, 2, t)),
+        w = sin((t - 0.3) * 12.5) * 0.32 * k;
+      hand(0, eye, (_cam.aspect < 1 ? 0.2 : 0.34) + w * 0.12, -0.55 + 0.5 * k, -0.72, -w - 0.1);
+    } else if (A.k === 'pray') {
+      const k = ease(0, 0.6, t) * (1 - ease(2.5, 3.2, t));
+      nod = -0.3 * k;
+      dip = 0.06 * k;
+      for (const i of [0, 1]) {
+        const s = i ? -1 : 1;
+        hand(i, eye, s * (0.021 + 0.25 * (1 - k)), -0.62 + 0.47 * k, -0.5, s * 0.34 * (1 - k * 0.55)); // 手のひらを向き合わせる
+        hands[i].rotateY((s * PI) / 2.15);
+      }
+      if (bless > 0) glow(eye, t / 3.2);
+    } else if (A.k === 'sit' || A.k === 'fue') {
+      const k = ease(0, 0.7, t);
+      dip = 0.78 * k * (A.k === 'sit' ? 1 : 0);
+      if (A.k === 'fue') {
+        flute(k, t);
+        F.t += dt;
+        while (F.n < 3 && F.t > JOIN[F.n]) {
+          const o = F.folk.filter((q) => q.s >= 1)[F.n];
+          if (!o) break; // 加わる人が来るまで待つ
+          talk.bubble(o.p, pick(SAY[F.n]));
+          fue.join(++F.n);
+        }
+      }
+    }
+    if (A && DUR[A.k] && A.t > DUR[A.k]) A = null;
+  }
+  eye.nod = nod;
+  eye.dip = dip;
+}
+function flute(k, t) {
+  if (!pipe) {
+    pipe = new THREE.Group();
+    const bam = new THREE.MeshLambertMaterial({ color: 0xa8894a }),
+      b = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.46, 12).rotateZ(PI / 2), bam);
+    pipe.add(b);
+    for (let i = 0; i < 7; i++) {
+      const h = new THREE.Mesh(new THREE.CircleGeometry(0.0045, 10), new THREE.MeshBasicMaterial({ color: 0x2a1c10 }));
+      h.position.set(0.02 + i * 0.028, 0.0125, 0.003);
+      h.rotation.x = -PI / 2;
+      pipe.add(h);
+    }
+    scene.add(pipe);
+  }
+  pipe.visible = true;
+  const s = _cam.aspect < 1 ? 0.6 : 1, // 縦長の画面では小さく、真ん中へ寄せる
+    ox = s < 1 ? -0.07 : 0,
+    oy = s < 1 ? -0.02 : 0;
+  pipe.scale.setScalar(s);
+  pipe.position.copy(V.set(0.1 * s + ox, (-0.3 + 0.12 * k + sin(t * 1.4) * 0.004) * s + oy, -0.44).applyQuaternion(_cam.quaternion).add(_cam.position));
+  pipe.quaternion.copy(_cam.quaternion);
+  pipe.rotateX(0.5);
+  pipe.rotateZ(-0.12);
+  hand(0, null, 0.235 * s + ox, (-0.27 + 0.05 * k + sin(t * 7) * 0.003) * s + oy, -0.45, 0.7, -0.5, 0.72 * s);
+  hand(1, null, 0.075 * s + ox, (-0.255 + 0.05 * k + sin(t * 6 + 1) * 0.003) * s + oy, -0.46, -0.55, -0.5, 0.72 * s);
+}
+function glow(eye, u) {
+  light.visible = true;
+  const p = light.geometry.attributes.position,
+    y = standY(eye.x, eye.z);
+  light.userData.seed.forEach(([a, r, v, ph], i) => {
+    const w = (u * v + ph) % 1;
+    p.setXYZ(i, eye.x + cos(a) * r * (1 - w * 0.4), y + 0.2 + w * 3.4, eye.z + sin(a) * r * (1 - w * 0.4));
+  });
+  p.needsUpdate = true;
+  light.material.opacity = min(1, u * 5) * min(1, (1 - u) * 3) * 0.9;
+}
+bus.on('talk.start', () => A && stop());
+export const info = () => ({ A: A && { k: A.k, t: +A.t.toFixed(2) }, F: F && { t: +F.t.toFixed(1), n: F.n, folk: F.folk.map((o) => +o.s.toFixed(2)) }, act: U.uAct.value.toArray(), flute: hasFlute(), shrines: shrines.length });

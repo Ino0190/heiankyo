@@ -403,9 +403,56 @@ function build() {
   M.B = band(M.walk);
   drone(M.walk);
 }
+// ── 鉄の童の笛（story/shigusa.js）。吹き続けると、笙・篳篥・鼓が順に加わる。曲と順番は今の版の HEIAN_FUE_SONGS のまま ──
+const AIRS = [
+  { beat: 0.75, mel: [[0, 2, 'B5'], [2, 1, 'A5'], [3, 1, 'B5'], [4, 2, 'C#6'], [6, 2, 'E6'], [8, 1, 'C#6'], [9, 1, 'B5'], [10, 2, 'A5'], [12, 1, 'F#5'], [13, 1, 'A5'], [14, 2, 'B5'], [16, 3, 'E6'], [19, 1, 'F#6'], [20, 2, 'E6'], [22, 1, 'C#6'], [23, 1, 'B5'], [24, 4, 'A5'], [28, 4, 'B5']], sho: '一乞凢一工凢乞一', taiko: [0, 16], shoko: [8, 24], kakko: [[13, 15.6], [29, 31.6]] },
+  { beat: 0.45, mel: [[0, 1, 'E6'], [1, 1, 'C#6'], [2, 1, 'B5'], [3, 1, 'C#6'], [4, 2, 'E6'], [6, 1, 'F#6'], [7, 1, 'E6'], [8, 1, 'C#6'], [9, 1, 'B5'], [10, 2, 'A5'], [12, 1, 'B5'], [13, 1, 'C#6'], [14, 2, 'B5'], [16, 1, 'A5'], [17, 1, 'B5'], [18, 1, 'C#6'], [19, 1, 'E6'], [20, 2, 'F#6'], [22, 1, 'E6'], [23, 1, 'C#6'], [24, 2, 'B5'], [26, 1, 'A5'], [27, 1, 'F#5'], [28, 4, 'A5']], sho: '乞一凢乞一工凢乞', taiko: [0, 8, 16, 24], shoko: [4, 12, 20, 28], kakko: [[6, 7.8], [14, 15.8], [22, 23.8], [30, 31.8]] },
+  { beat: 1, mel: [[0, 3, 'F#5'], [3, 1, 'A5'], [4, 4, 'B5'], [8, 2, 'A5'], [10, 2, 'F#5'], [12, 4, 'E5'], [16, 3, 'A5'], [19, 1, 'B5'], [20, 4, 'C#6'], [24, 2, 'B5'], [26, 2, 'A5'], [28, 4, 'B5']], sho: '乙乞一乞', taiko: [0], shoko: [16], kakko: [[30, 31.8]] },
+];
+let F = null; // 吹いている間 { g, B, song, rep, x, next, stage }
+export const fue = {
+  start() {
+    if (!audio.running()) return;
+    C = audio.ctx;
+    const g = gain(0.9, audio.out);
+    F = { g, B: band(g), song: 0, rep: 0, x: 0, next: C.currentTime + 0.3, stage: 0 };
+  },
+  // 加わった人の数（1＝笙、2＝篳篥、3＝鼓）
+  join(n) {
+    if (F) F.stage = n;
+  },
+  stop() {
+    if (!F) return;
+    F.g.gain.setTargetAtTime(0, C.currentTime, 0.15);
+    const g = F.g;
+    setTimeout(() => g.disconnect(), 4000);
+    F = null;
+  },
+};
+// 1拍ずつ、先の0.6秒ぶんを予約する
+function blow(now) {
+  while (F.next < now + 0.6) {
+    const S = AIRS[F.song],
+      b = S.beat,
+      x = F.x,
+      t = F.next,
+      step = 32 / S.sho.length;
+    for (const [q, n, k] of S.mel) if (q === x) F.B.ryu(t, n * b, k), F.stage > 1 && F.B.hichi(t, n * b, k === 'E5' ? 'E4' : k.replace(/\d/, (v) => v - 1));
+    if (F.stage > 0 && x % step === 0) F.B.sho(t, step * b + 0.4, S.sho[x / step]);
+    if (F.stage > 2) {
+      if (S.taiko.includes(x)) F.B.taiko(t, 0.5);
+      if (S.shoko.includes(x)) F.B.shoko(t, 0.05);
+      for (const [a, z] of S.kakko) if (a === x) roll(F.B, t, t + (z - a) * b);
+    }
+    F.next += b;
+    tally('鉄の童の笛');
+    if (++F.x === 32) (F.x = 0), ++F.rep === 2 && ((F.rep = 0), (F.song = (F.song + 1) % AIRS.length));
+  }
+}
 // 200ms ごと。先の1.2秒ぶんを予約しておく
 export function tick(eye) {
   if (!audio.running()) return;
+  if (F) blow(C.currentTime);
   if (!M) {
     if (!sw.on) return;
     build();
@@ -427,7 +474,7 @@ export function tick(eye) {
     M.mode = mode;
   }
   if (!M.on) return;
-  M.zone.gain.setTargetAtTime(eye.walk ? quiet(eye.x, eye.z) : 1, now, 0.7);
+  M.zone.gain.setTargetAtTime(F ? 0 : eye.walk ? quiet(eye.x, eye.z) : 1, now, 0.7);
   for (const E of ESTATES) flute(E, now, eye);
   biwa(now, eye);
   if (M.next < now) M.next = now + 0.3;
