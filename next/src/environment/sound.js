@@ -198,6 +198,15 @@ const SFX = {
     for (let i = 0, n = 2 + ((rnd() * 3) | 0); i < n; i++) tone(t + i * 0.11, { f: f * (i % 2 ? 0.88 : 1), glide: f * 0.7, g: 0.02, d: 0.09, attack: 0.01 });
   }],
   kaze: [10, 60, (t) => hiss(t, { type: 'lowpass', f: 420, q: 0.6, g: 0.06, d: 3.4, attack: 1.4, sweep: [240, 520] })],
+  // 門をたたいて、きしんで開く
+  mon: [10, 60, (t) => {
+    for (let i = 0; i < 3; i++) (tone(t + i * 0.17, { type: 'triangle', f: 150, glide: 80, g: 0.12, d: 0.12 }), hiss(t + i * 0.17, { type: 'lowpass', f: 700, q: 0.7, g: 0.08, d: 0.06 }));
+    tone(t + 0.75, { type: 'sawtooth', f: 210, glide: 150, g: 0.012, d: 0.7, attack: 0.15 });
+  }],
+  // 凧：紙が風にはためく
+  tako: [10, 60, (t) => {
+    for (let i = 0; i < 6; i++) hiss(t + i * 0.09, { type: 'bandpass', f: 1200 + rnd() * 500, q: 0.9, g: 0.03, d: 0.07, attack: 0.01 });
+  }],
   // 背中のねじを巻く（宿で休んだ夜）
   neji: [10, 60, (t) => {
     for (let i = 0; i < 9; i++) tin(t + 0.15 + i * 0.34, 0.03);

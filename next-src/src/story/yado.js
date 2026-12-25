@@ -51,6 +51,19 @@ const HOMES = {
       ['人夫', 'よう止まって寝とったのう。巻いといたから、今日も荷揚げを頼むぞ'],
     ],
   },
+  // 若君の凧を手伝うと、家司が貸してくれる（tako.js）
+  tei: {
+    name: '下働きの長屋の三の間',
+    match: () => false,
+    first: '小さな板の間。壁には若君の凧が掛けてある',
+    floor: 'sand',
+    dawn: '……夜が明けるころ、廊を駆けてくる小さな足音。キリ、キリ、キリ……',
+    wake: [
+      ['若君', 'おはよう、鉄の童！ わたしが巻いたんだ。……乳母には内緒ぞ'],
+      ['若君', '朝いちばんに来て巻いてやったぞ。今日も凧を揚げような'],
+      ['若君', '鉄の童は、巻かぬと動かぬのだな。明日もわたしが巻いてやる'],
+    ],
+  },
 };
 // 楼の中で調べられる物（今の版の HEIAN_LOFT_TEXT のまま）
 const LOOK = [
@@ -79,7 +92,7 @@ ui.innerHTML = `<style>
 #yadoNight p{max-width:34em;font-size:18px;line-height:1.9;text-align:center;text-wrap:balance;transition:opacity .5s;color:#ece4d0}
 #yadoDoor[hidden],#yadoKeys[hidden],#yadoDeco[hidden],#yadoNight[hidden]{display:none}
 body.indoors #talkBtn{bottom:calc(136px + env(safe-area-inset-bottom))}
-body.indoors :is(#actBtn,#liftBtn,#kemariBtn,#fishBtn,#tsujiBtn,#yadoDoor,footer nav){display:none!important}
+body.indoors :is(#actBtn,#liftBtn,#kemariBtn,#fishBtn,#tsujiBtn,#monBtn,#yadoDoor,footer nav){display:none!important}
 @media (max-width:600px){#yadoDoor{left:calc(50% - 65px);padding:0 16px;font-size:16px}#yadoKeys button{padding:0 14px}
 body.indoors #talkBtn{bottom:calc(196px + env(safe-area-inset-bottom))}#yadoKeys{flex-wrap:wrap;justify-content:center;width:calc(100% - 20px)}body.indoors #stick{bottom:calc(200px + env(safe-area-inset-bottom))}#yadoDeco{bottom:calc(196px + env(safe-area-inset-bottom))}}
 </style><button id="yadoDoor" hidden></button><div id="yadoKeys" hidden><button>外へ出る</button><button hidden>飾る</button><button></button><button hidden></button></div><section id="yadoDeco" hidden aria-label="飾る"></section><div id="yadoNight" hidden role="status"><p></p></div>`;
@@ -120,8 +133,9 @@ talk.offer((p) => {
         node: { t: H.offer(p), c: [['お願いする', () => take(id, p)], ['ほかの話', '$start'], ['また今度', '$end']] },
       };
 });
-function take(id, p) {
-  S.at[id] = HOMES[id].door(p);
+const take = (id, p) => lend(id, HOMES[id].door(p));
+export function lend(id, door) {
+  S.at[id] = door;
   save();
   say(HOMES[id].name + 'に寝泊まりできるようになった');
 }
@@ -166,7 +180,7 @@ async function build(id) {
     if (p.uv) g.setAttribute('uv', new THREE.BufferAttribute(a.subarray(p.uv, p.uv + p.n * 2), 2));
     const m = new THREE.Mesh(
       g,
-      new THREE.MeshLambertMaterial({ vertexColors: true, map: pics[p.map] || null, polygonOffset: p.tr && p.o === 1, polygonOffsetFactor: -2, side: p.o < 1 ? THREE.DoubleSide : THREE.FrontSide, transparent: p.tr, opacity: p.o, depthWrite: !p.tr, emissive: p.e ? new THREE.Color(...p.e) : 0 }),
+      new THREE.MeshLambertMaterial({ vertexColors: true, map: pics[p.map] || null, alphaTest: p.cut || 0, polygonOffset: p.tr && p.o === 1, polygonOffsetFactor: -2, side: p.o < 1 || p.cut ? THREE.DoubleSide : THREE.FrontSide, transparent: p.tr, opacity: p.o, depthWrite: !p.tr, emissive: p.e ? new THREE.Color(...p.e) : 0 }),
     );
     s.add(m);
     if (p.light) (m.userData.o = p.o), R.shafts.push(m);
@@ -215,7 +229,7 @@ function shell(R, w, d, h) {
       g.push(b);
     },
     ruin = R.id === 'rajo',
-    wall = ruin ? 6965814 : 8020552,
+    wall = { rajo: 6965814, ichi: 8020552, tei: 9073494 }[R.id],
     DARK = 3812386,
     door = ruin ? 2.2 : 1.7, // 戸口の幅の半分
     top = ruin ? 3.6 : 3;
@@ -450,7 +464,7 @@ export async function rest() {
   } else {
     await line('（ゼンマイがほどけきって、目の灯が細くなる。鉄の童は座ったまま止まった）');
     await wait(3000);
-    await line('……夜のうちに、だれかが背中の鍵を回している。キリ、キリ、キリ……');
+    await line(H.dawn || '……夜のうちに、だれかが背中の鍵を回している。キリ、キリ、キリ……');
     bus.emit('sfx', { k: 'neji' });
     await wait(3400);
     if (clock.now().hour >= WAKE) clock.setDay(clock.now().day + 1);
@@ -499,7 +513,7 @@ export function tick(now, dt) {
   if (eye.walk) for (const id in S.at) if (hypot(S.at[id].x - eye.x, S.at[id].z - eye.z) < S.at[id].r) near = id;
   doorBtn.hidden = !near || talk.isOpen();
   // 持ち上げる・釣りなどのボタンが出ている時は、その上へ
-  if (near) doorBtn.classList.toggle('up', ['liftBtn', 'fishBtn', 'kemariBtn'].some((q) => document.getElementById(q)?.hidden === false));
+  if (near) doorBtn.classList.toggle('up', ['liftBtn', 'fishBtn', 'kemariBtn', 'monBtn'].some((q) => document.getElementById(q)?.hidden === false));
   if (near && doorBtn.dataset.id !== near) doorBtn.textContent = HOMES[(doorBtn.dataset.id = near)].name + 'へ入る';
 }
 // 部屋の中の目
