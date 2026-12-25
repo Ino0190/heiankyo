@@ -101,7 +101,7 @@ export function load() {
         k = robe(t, hash(i, 51 + n));
       let z = late + (ahead - (PI * ds) / 2) / (v * 400);
       while ((((z * 7.31) % 1) + 1) % 1 > 0.38 || z < 0) z += lap; // 雨の日も、車だけが残らないように（素材「人」の、雨で減る人の式）
-      crowd[t].push({ x: c.x, z: c.z, r: 0, s: 1, walk: [v, L - PI * ds, z, R + ds], tint: [k.r, k.g, k.b, 1], who });
+      crowd[t].push({ x: c.x, z: c.z, r: 0, s: 1, walk: [v, L - PI * ds, z, R + ds], tint: [k.r, k.g, k.b, 1.2], who }); // 1.2＝車に道を譲らない人
     });
   });
   // 25mまでは今の版の姿（目・髪・袖の細かい形。その先は新しい土台の形）。1人ずつ、どの姿かを場所の乱数で決める

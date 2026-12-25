@@ -1,7 +1,7 @@
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
-/* 実績：都でしたことの積み重ね。名前と条件は今の版の HEIAN_ACH のまま。新しい土台でまだできないこと（写真・追いかける・百鬼夜行など）は、ここに並べない
+/* 実績：都でしたことの積み重ね。名前と条件は今の版の HEIAN_ACH のまま。新しい土台でまだできないこと（写真・追いかけるなど）は、ここに並べない
    数は、知らせ deed { k, v } で増える。v があれば、違う種類の数を数える。保存は heian2-jisseki { c:{数}, s:{種類}, got:{id:日} } */
 const KEY = 'heian2-jisseki',
   S = { c: {}, s: {}, got: {}, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
@@ -50,6 +50,7 @@ const LIST = [
   ['gates', '門籍三通', '内裏・後宮・邸の門籍がそろった', () => ['dairi', 'kokyu', 'tei'].every((g) => quest.Q.gate?.[g])],
   ['seasons', '四季を巡る', '春・夏・秋・冬を都で過ごした', () => K('season') >= 4],
   ['rain', '雨の中を', '雨の日に都を歩いた', () => C('rain') >= 1],
+  ['hyakki', '百鬼に遭う', '百鬼夜行に行き合った', () => !!quest.Q.gate?.hyakki, true],
   ['shotai', '昌泰の変の後', '昌泰四年正月二十五日（昌泰の変）を越えた', () => clock.now().day >= clock.dayOf([901, 1, 25]), true], // true＝果たすまで名を伏せる
 ];
 bus.on('deed', ({ k, v, n = 1, top }) => {

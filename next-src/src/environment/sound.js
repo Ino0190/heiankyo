@@ -269,6 +269,13 @@ const SFX = {
   tako: [10, 60, (t) => {
     for (let i = 0; i < 6; i++) hiss(t + i * 0.09, { type: 'bandpass', f: 1200 + rnd() * 500, q: 0.9, g: 0.03, d: 0.07, attack: 0.01 });
   }],
+  // 百鬼夜行：車の軋みに似た音と、ささやき
+  yako: [25, 160, (t, v) => {
+    const f = 95 + rnd() * 70;
+    tone(t, { type: 'sawtooth', f, glide: f * 1.35, g: 0.035 * v, d: 0.7, attack: 0.2 });
+    hiss(t, { f: 700 + rnd() * 500, q: 7, g: 0.07 * v, d: 0.8, attack: 0.25 });
+    for (let i = 0; i < 5; i++) hiss(t + 0.2 + i * 0.13 + rnd() * 0.05, { f: 3000 + rnd() * 1500, q: 2, g: 0.02 * v, d: 0.1, attack: 0.03 });
+  }],
   // 背中のねじを巻く（宿で休んだ夜）
   neji: [10, 60, (t) => {
     for (let i = 0; i < 9; i++) tin(t + 0.15 + i * 0.34, 0.03);

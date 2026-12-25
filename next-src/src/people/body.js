@@ -86,6 +86,7 @@ export function bodies(geo, n) {
 const ease = (a, b, x) => ((x = Math.min(1, Math.max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 // 歩く人 q＝{x,z,yaw} が、行く手にいるこちらをよけた位置にする（q を書き換えて返す）
 export function aside(q) {
+  yieldTo(q);
   const E = U.uEye.value,
     f = [sin(q.yaw), cos(q.yaw)],
     dx = q.x - E.x,
@@ -97,6 +98,26 @@ export function aside(q) {
   q.z -= f[0] * k;
   return q;
 }
+function yieldTo(q) {
+  const fx = sin(q.yaw),
+    fz = cos(q.yaw);
+  let mx = 0,
+    mz = 0;
+  for (const c of U.uCar.value) {
+    const ex = q.x - c.x,
+      ez = q.z - c.y;
+    if (ex * ex + ez * ez > 200) continue;
+    const al = ex * c.z + ez * c.w,
+      la = ex * c.w - ez * c.z,
+      k = Math.max(0, 2.7 - Math.abs(la)) * (1 - ease(6, 11, al)) * ease(-8, -4, al) * ease(0.7, 0.92, Math.abs(fx * c.z + fz * c.w)) * (la < 0 ? -1 : 1);
+    mx += c.w * k;
+    mz -= c.z * k;
+  }
+  q.x += mx;
+  q.z += mz;
+}
+// 百鬼夜行の間、家に隠れているか
+export const cowers = (x, z) => U.uYako.value.w > 0.5 && hypot(x - U.uYako.value.x, z - U.uYako.value.y) < U.uYako.value.z;
 // 雨で家に入った通行人か。away は、閉まっている市の人（street.js）（walk[2] は1人ずつの乱数）
 export const indoors = (o) => o.away || (o.walk[2] * 7.31) % 1 > 1 - 0.6 * U.uRain.value;
 // 話している相手（通行人・場面の人・物語の人）を止めて、こちらへ向ける。1人だけ。知らせ talk.start の body＝{ x, z }（形を置いた場所）と pos＝いまの位置

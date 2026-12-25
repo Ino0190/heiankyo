@@ -48,8 +48,40 @@ async function mesh(name) {
   m.matrixAutoUpdate = false;
   m.name = name;
   m.userData = d;
+  trim(m, unit);
   scene.add(m);
   return m;
+}
+// ── 見えない分を描かない ── 目の画面と影の地図のそれぞれで、かかっている区切りの、始めから終わりまでだけを描く。形も絵も変わらない
+const F = new THREE.Frustum(),
+  PV = new THREE.Matrix4(),
+  BOX = new THREE.Box3();
+function trim(m, unit) {
+  const g = m.geometry,
+    P = m.userData.parts,
+    pad = 1.5 / unit; // 頂点を少し動かす素材のぶん
+  let full = [0, Infinity];
+  const cut = (cam) => {
+      full = [g.drawRange.start, g.drawRange.count];
+      F.setFromProjectionMatrix(PV.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(m.matrixWorld));
+      const hide = m.userData.hide;
+      let at = 0,
+        a = -1,
+        z = 0;
+      for (let i = 0; i < P.length; i += 8) {
+        const n = P[i + 1];
+        if (hide?.has(i >> 5) || !n) continue; // 遠い区画：16のマスを4つずつに分けてある。抜いたマスは詰めてある（hole）
+        BOX.min.set(P[i + 2] - pad, P[i + 3] - pad, P[i + 4] - pad);
+        BOX.max.set(P[i + 5] + pad, P[i + 6] + pad, P[i + 7] + pad);
+        if (F.intersectsBox(BOX)) (a = a < 0 ? at : a), (z = at + n);
+        at += n;
+      }
+      g.setDrawRange(max(0, a), a < 0 ? 0 : z - a);
+    },
+    back = () => g.setDrawRange(...full); // 測る線（story/fune.js）は、いつも全部を見る
+  m.onBeforeRender = (R, s, cam) => cut(cam);
+  m.onBeforeShadow = (R, o, cam, sc) => cut(sc);
+  m.onAfterRender = m.onAfterShadow = back;
 }
 export async function load(progress) {
   info = await (await fetch('data/tiles.json')).json();
@@ -58,7 +90,7 @@ export async function load(progress) {
   await Promise.all(
     names.map(async (n) => {
       const m = await mesh(n);
-      far.set(n, { m, all: m.userData.idx.slice(), hide: new Set() });
+      far.set(n, { m, all: m.userData.idx.slice(), hide: (m.userData.hide = new Set()) });
       progress?.(++done / names.length);
     }),
   );

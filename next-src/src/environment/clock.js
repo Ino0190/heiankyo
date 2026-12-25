@@ -81,6 +81,7 @@ export function setDay(d) {
 }
 // 年の日の植物の様子（今の版の heianPlantState。季節の木は season.js）
 // その日に降るか（雪・夕立も）。雨の御卜（story/uranai.js）の答え合わせ
+export const monthOf = (d) => row(d).month;
 export const rained = (d) => row(d).w === 'rain' || row(d).yudachi;
 export const plants = (doy) => C.plants[clamp(floor(doy), 1, C.plants.length) - 1];
 // いまの都：{ day, hour, weather, ...その日の暦 }
