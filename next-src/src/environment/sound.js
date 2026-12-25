@@ -9,6 +9,7 @@ import { floorAt } from '../world/solid.js';
 import { walkAt } from '../people/day.js';
 import { crowd, carts } from '../people/life.js';
 import * as cast from '../people/cast.js';
+import * as street from '../people/street.js';
 /* 音：足音・人の声のざわめき・川と堀・雨と雷・牛車・蹴鞠。音のファイルは無く、全部その場で合成する。
    音の作り（周波数・長さ・大きさ）と聞こえる距離は、今の版の heianSfx… のまま（距離は m に直した）
    ほかのファイルは、鳴らしたい所で bus.emit('sfx', { k: 名前, x, z }) と知らせるだけ。名前は下の SFX
@@ -306,7 +307,7 @@ function people(x, z) {
   const t = U.uT.value;
   for (const k in crowd)
     for (const o of crowd[k]) {
-      if (abs(o.x - x) > 90 || abs(o.z - z) > 90) continue;
+      if (abs(o.x - x) > 90 || abs(o.z - z) > 90 || o.away) continue;
       const p = walkAt(o, t);
       if (hypot(p.x - x, p.z - z) < 25) n++;
     }
@@ -367,9 +368,9 @@ export function tick(now, dt, eye) {
       }
   // 牛車：近い3台
   if (eye.walk)
-    for (const c of carts) {
+    for (const c of [...carts, ...street.wheels()]) {
       if (abs(c.x - eye.x) > 60 || abs(c.z - eye.z) > 80) continue;
-      const p = walkAt(c, U.uT.value);
+      const p = c.walk ? walkAt(c, U.uT.value) : c;
       if (hypot(p.x - eye.x, p.z - eye.z) > 32) continue;
       let w = wheels.get(c);
       if (!w) wheels.set(c, (w = { roll: 0, gata: rnd() * 2, creak: rnd() * 3 }));
