@@ -6,12 +6,13 @@ import { eye } from '../player/controls.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as rojo from './rojo.js';
+import * as tsukai from './tsukai.js';
 /* 宿：寝泊まりする所を借りて、部屋に入り、物を飾り、朝まで（昼は日暮れまで）休む。
    借りる相手・台詞・部屋の形と小道具・飾る場所と飾れる品・休む時刻は、今の版の「居候の部屋」のまま（data/yado は tools/export_yado.mjs が書き出す）。
    部屋は都とは別の場面（room）に組み、入っている間は main.js がそちらを描く。eye は入った所に残し、部屋の中の位置は eye.room が持つ。
    今の版の部屋は外から見下ろす作りで、手前の壁と天井が無い。目の高さで中に立つので、手前の壁・戸口・天井はここで足した（部屋の寸法・色はそのまま） */
 const KEY = 'heian2-yado',
-  S = { at: {}, deco: {}, slept: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
+  S = { at: {}, deco: {}, box: {}, slept: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
   save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const EN = 0.4, // 壁から離れる長さ
   NIGHT = [18, 5],
@@ -87,7 +88,7 @@ ui.innerHTML = `<style>
 #yadoKeys{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));display:flex;gap:8px;z-index:4}
 #yadoKeys button{min-height:48px;padding:0 18px;border-radius:24px;background:rgba(30,18,14,.88);white-space:nowrap}
 #yadoDeco{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(136px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 24px));max-height:44vh;overflow:auto;padding:14px 16px;background:rgba(30,18,14,.92);border-radius:8px;z-index:6}
-#yadoDeco p{font-size:17px;margin-bottom:10px}#yadoDeco div{display:flex;flex-wrap:wrap;gap:8px}#yadoDeco button{background:rgba(255,255,255,.12)}
+#yadoDeco p{font-size:17px;margin-bottom:10px}#yadoDeco div{display:flex;flex-wrap:wrap;gap:8px}#yadoDeco .end{margin-top:12px}#yadoDeco div+p{margin-top:12px}#yadoDeco button{background:rgba(255,255,255,.12)}
 #yadoNight{position:fixed;inset:0;z-index:60;display:grid;place-content:center;background:#05070c;opacity:0;transition:opacity .9s;padding:0 24px}
 #yadoNight p{max-width:34em;font-size:18px;line-height:1.9;text-align:center;text-wrap:balance;transition:opacity .5s;color:#ece4d0}
 #yadoDoor[hidden],#yadoKeys[hidden],#yadoDeco[hidden],#yadoNight[hidden]{display:none}
@@ -95,18 +96,19 @@ body.indoors #talkBtn{bottom:calc(136px + env(safe-area-inset-bottom))}
 body.indoors :is(#actBtn,#liftBtn,#kemariBtn,#fishBtn,#tsujiBtn,#monBtn,#yadoDoor,footer nav){display:none!important}
 @media (max-width:600px){#yadoDoor{left:calc(50% - 65px);padding:0 16px;font-size:16px}#yadoKeys button{padding:0 14px}
 body.indoors #talkBtn{bottom:calc(196px + env(safe-area-inset-bottom))}#yadoKeys{flex-wrap:wrap;justify-content:center;width:calc(100% - 20px)}body.indoors #stick{bottom:calc(200px + env(safe-area-inset-bottom))}#yadoDeco{bottom:calc(196px + env(safe-area-inset-bottom))}}
-</style><button id="yadoDoor" hidden></button><div id="yadoKeys" hidden><button>外へ出る</button><button hidden>飾る</button><button></button><button hidden></button></div><section id="yadoDeco" hidden aria-label="飾る"></section><div id="yadoNight" hidden role="status"><p></p></div>`;
+</style><button id="yadoDoor" hidden></button><div id="yadoKeys" hidden><button>外へ出る</button><button hidden>飾る</button><button></button><button hidden></button><button hidden>葛籠</button></div><section id="yadoDeco" hidden aria-label="飾る"></section><div id="yadoNight" hidden role="status"><p></p></div>`;
 document.body.append(ui);
 const $ = (q) => ui.querySelector(q),
   doorBtn = $('#yadoDoor'),
   keys = $('#yadoKeys'),
-  [outBtn, decoBtn, restBtn, lookBtn] = keys.children,
+  [outBtn, decoBtn, restBtn, lookBtn, boxBtn] = keys.children,
   panel = $('#yadoDeco'),
   dark = $('#yadoNight');
 doorBtn.onclick = () => enter(near);
 outBtn.onclick = () => leave();
-decoBtn.onclick = () => (panel.hidden ? draw() : (panel.hidden = true));
+decoBtn.onclick = () => (panel.hidden || panel.dataset.k !== 'deco' ? draw() : (panel.hidden = true));
 restBtn.onclick = () => rest();
+boxBtn.onclick = () => (panel.hidden || panel.dataset.k !== 'box' ? chest() : (panel.hidden = true));
 lookBtn.onclick = () => {
   const q = LOOK[spot],
     n = (I.looked[q.id] = (I.looked[q.id] || 0) + 1);
@@ -342,6 +344,37 @@ function draw() {
   p.textContent = cur ? cur + 'を飾っている' : row.children.length ? 'ここはまだ空いている' : '飾れる物を持っていない。花や貝、土器、櫛、布などを飾れる';
   b('閉じる', () => (panel.hidden = true));
   panel.replaceChildren(p, row);
+  panel.dataset.k = 'deco';
+  panel.hidden = false;
+}
+// 葛籠：持ち物を預ける・出す。預けた物は、この部屋に残る
+function chest() {
+  const B = (S.box[I.id] ||= {}),
+    bag = quest.items(),
+    col = (title, src, go) => {
+      const p = document.createElement('p'),
+        d = document.createElement('div'),
+        list = Object.entries(src).filter(([, n]) => n > 0);
+      p.textContent = title;
+      for (const [k, n] of list) {
+        const b = document.createElement('button');
+        b.textContent = k + (n > 1 ? '×' + n : '');
+        b.onclick = () => (go(k), save(), chest());
+        d.append(b);
+      }
+      if (!list.length) d.textContent = 'なし';
+      return [p, d];
+    },
+    close = document.createElement('button');
+  close.textContent = '閉じる';
+  close.className = 'end';
+  close.onclick = () => (panel.hidden = true);
+  panel.replaceChildren(
+    ...col('持ち物から預ける', bag, (k) => (quest.give(k, -1, true), (B[k] = (B[k] || 0) + 1))),
+    ...col('葛籠から出す', B, (k) => ((B[k] -= 1), B[k] || delete B[k], quest.give(k, 1, true))),
+    close,
+  );
+  panel.dataset.k = 'box';
   panel.hidden = false;
 }
 
@@ -481,6 +514,11 @@ export async function rest() {
   dark.hidden = true;
   asleep = false;
   keys.hidden = !I;
+  if (I && !dusk) {
+    await wait(900);
+    const r = eye.room;
+    if (I && r && !talk.isOpen()) tsukai.morning(I.id, { key: 'yado-tsukai', plain: true, pos: () => new THREE.Vector3(r.x, r.y, r.z), hidden: () => false });
+  }
 }
 
 // 毎フレーム。外では入口を探し、中では部屋の明かりと飾る場所を見る
@@ -501,7 +539,10 @@ export function tick(now, dt) {
       const d = hypot(r.x - x, r.z - z);
       if (d < bd) (bd = d), (b = i);
     });
-    if (b !== slot) (slot = b), (panel.hidden = true);
+    if (b !== slot) (slot = b), panel.dataset.k === 'deco' && (panel.hidden = true);
+    const chestNear = hypot(r.x - I.M.box[0], r.z - I.M.box[1]) < 3.2;
+    boxBtn.hidden = !chestNear;
+    if (!chestNear && panel.dataset.k === 'box') panel.hidden = true;
     decoBtn.hidden = slot < 0;
     spot = I.id === 'rajo' ? LOOK.findIndex((q) => hypot(r.x - q.x, r.z - q.z) < q.r) : -1;
     lookBtn.hidden = spot < 0;
