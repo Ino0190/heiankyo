@@ -13,14 +13,29 @@ const held = new Map(),
         .then((r) => r.json())
         .then((j) => (packs = j))
     : Promise.resolve();
+// 読めなかったら、間をあけて3回まで読み直す（電波が切れた時に、建物が抜けたままにならないように）
+async function get(url) {
+  for (let i = 0; ; i++)
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(url + ' ' + r.status);
+      return await r.arrayBuffer();
+    } catch (e) {
+      if (i === 3) throw e;
+      await new Promise((ok) => setTimeout(ok, 600 * 3 ** i));
+    }
+}
 export async function bytes(name) {
   await ready;
   const p = packs?.[name];
-  if (!p) return (await fetch('data/' + name)).arrayBuffer();
+  if (!p) return get('data/' + name);
   const [file, o, n] = p;
   let h = held.get(file);
   if (h) held.delete(file);
-  else h = fetch('data/' + file).then((r) => r.arrayBuffer());
+  else {
+    h = get('data/' + file);
+    h.catch(() => held.delete(file)); // 読めなかった物は覚えておかない。次に要る時に、もう一度読む
+  }
   held.set(file, h);
   if (held.size > 16) held.delete(held.keys().next().value);
   return (await h).slice(o, o + n);

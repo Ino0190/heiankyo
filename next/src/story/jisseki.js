@@ -1,7 +1,7 @@
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
-/* 実績：都でしたことの積み重ね。名前と条件は今の版の HEIAN_ACH のまま。新しい土台でまだできないこと（空の旅・ホバーなど）は、ここに並べない
+/* 実績：都でしたことの積み重ね。名前と条件は今の版の HEIAN_ACH のまま。新しい土台でまだできないこと（童の鞠など）は、ここに並べない
    数は、知らせ deed { k, v } で増える。v があれば、違う種類の数を数える。保存は heian2-jisseki { c:{数}, s:{種類}, got:{id:日} } */
 const KEY = 'heian2-jisseki',
   S = { c: {}, s: {}, got: {}, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
@@ -16,6 +16,7 @@ const C = (k) => S.c[k] || 0,
   quests = () => Object.keys(L.quests).filter((k) => !k.includes(':') && quest.done(k)).length;
 const LIST = [
   ['rajomon', '都の表玄関', '羅城門を見つけた', () => at('rajomon')],
+  ['tour', '天翔ける童', '空の旅を終わりまで見た', () => C('tour') >= 1],
   ['funaoka', '船岡の頂', '船岡山の山頂に登った', () => at('funaokaTop')],
   ['toba', '都の外へ', '鳥羽津まで行った', () => at('tobatsu')],
   ['disc10', '都の歩き始め', '名所を10か所発見した', () => found(10)],
@@ -24,6 +25,7 @@ const LIST = [
   ['walk1', '歩き初め', '歩いて1km進んだ', () => C('walk') >= 1000],
   ['walk10', '健脚', '歩いて10km進んだ', () => C('walk') >= 10000],
   ['walk42', '鉄の足', '歩いて42km進んだ', () => C('walk') >= 42000],
+  ['hover10', '風を切る童', '浮いて10km走った', () => C('hover') >= 10000],
   ['loop', '京の外回り', '都の四隅（京極と一条・九条の角）をすべて回った', () => K('corner') >= 4],
   ['talk10', '顔見知り', '10人と話した', () => K('talk') >= 10],
   ['talk50', '町の噂好き', '50人と話した', () => K('talk') >= 50],
@@ -78,7 +80,7 @@ export function tick(eye) {
   if (eye.walk && !eye.ride && !eye.room) {
     if (last) {
       const d = Math.hypot(eye.x - last[0], eye.z - last[1]);
-      if (d > 0.1 && d < 8) bus.emit('deed', { k: 'walk', n: d });
+      if (d > 0.1 && d < 8) bus.emit('deed', { k: eye.hover ? 'hover' : 'walk', n: d });
       if (d > 0.1 && clock.on('rain') === true && !C('rain')) bus.emit('deed', { k: 'rain' });
     }
     last = [eye.x, eye.z];

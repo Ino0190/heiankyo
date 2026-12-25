@@ -55,6 +55,8 @@ import * as itonami from './people/itonami.js';
 import * as ikimono from './world/ikimono.js';
 import * as hiroi from './story/hiroi.js';
 import * as tsuite from './story/tsuite.js';
+import * as tabi from './story/tabi.js';
+import * as uku from './story/uku.js';
 import * as utsusu from './story/utsusu.js';
 import * as yields from './people/yield.js';
 import * as hyakki from './story/hyakki.js';
@@ -103,7 +105,7 @@ export function frame(now, still) {
   U.uMist.value = light.sky.mist * (1 - z * 0.8);
   R.toneMappingExposure = light.sky.exposure;
   deck += ((eye.walk ? floorAt(eye.x, eye.z) : 0) - deck) * min(1, dt * 9);
-  cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up - (eye.dip || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
+  cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up - (eye.dip || 0) + (eye.lift || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
   cam.rotation.set(eye.pitch + (eye.nod || 0), eye.yaw, 0, 'YXZ');
   cam.fov = lerp(eye.fov * (cam.aspect < 1 ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
   if (eye.room) yado.camera(cam);
@@ -158,6 +160,8 @@ tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
 tick.every('荷舟', 0, (f) => fune.tick(f.now, f.dt, f.eye), told);
 tick.every('百鬼夜行', 0, (f) => hyakki.tick(f.dt, f.eye, f.cam), told);
 tick.every('落ちている物', 0, (f) => hiroi.tick(f.now, f.eye, f.cam), told);
+tick.every('空の旅', 0, (f) => tabi.tick(f.dt, f.eye), told);
+tick.every('浮く', 0, (f) => uku.tick(f.dt, f.eye), told);
 tick.every('ついていく', 0, (f) => tsuite.tick(f.now, f.dt, f.eye), told);
 tick.every('河岸', 0, (f) => niage.tick(f.dt, f.eye), told);
 tick.every('鳥羽津', 0, (f) => tsu.tick(f.dt, f.eye), told);
@@ -245,6 +249,8 @@ window.heian = {
   hiroi,
   tsuite,
   utsusu,
+  tabi,
+  uku,
   hentsugi,
   uranai,
   sound,
@@ -280,6 +286,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       yumi.load();
       kikigaki.load(L, places);
       utsusu.load(places);
+      tabi.load(places);
       voices.more(itonami.folk);
       itonami.partner(talk.partner);
       await itonami.load();

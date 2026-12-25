@@ -6,6 +6,7 @@ import { eye } from '../player/controls.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as rojo from './rojo.js';
+import * as rosu from './rosu.js';
 import * as tsukai from './tsukai.js';
 /* 宿：寝泊まりする所を借りて、部屋に入り、物を飾り、朝まで（昼は日暮れまで）休む。
    借りる相手・台詞・部屋の形と小道具・飾る場所と飾れる品・休む時刻は、今の版の「居候の部屋」のまま（data/yado は tools/export_yado.mjs が書き出す）。
@@ -70,6 +71,7 @@ const HOMES = {
 const LOOK = [
   { id: 'graffiti', x: 9, z: 3.94, r: 2.2, name: '柱の刻みを調べる', t: ['古い文字が刻まれている。誰かの名だろうか。', '「清人」と読める。日を数えた棒が、その下に四本並んでいる。'] },
   { id: 'comb', x: -3.2, z: 4.6, r: 2.2, name: '古い櫛を調べる', t: ['古い櫛が落ちている。歯が欠けていて、誰かが長く使ったようだ。', '櫛の背に小さな刻みがある。柱の字と、手が似ているような気もする。', '櫛は、変わらずそこにある。'] },
+  { id: 'cloth', x: -2.4, z: -2.2, r: 1.8, name: '布切れを調べる', t: ['小さな布切れだ。巣の材料にしたのだろう。'] },
 ];
 const say = (t) => bus.emit('notice', { t });
 let meta = null,
@@ -211,6 +213,7 @@ async function build(id) {
   s.background = new THREE.Color();
   s.fog = new THREE.Fog(0xffffff, 40, id === 'rajo' ? 2600 : 420);
   s.add((R.deco = new THREE.Group()));
+  if (id === 'rajo') rosu.dress(s);
   return R;
 }
 // 今の版には無い、手前の壁・戸口・天井
@@ -529,6 +532,7 @@ export function tick(now, dt) {
     r.y += ((f ? f[4] : 0) - r.y) * 0.18;
     lamp();
     rojo.tick(dt, r, eye.yaw, asleep);
+    if (I.id === 'rajo') rosu.tick(dt, r);
     keys.hidden = asleep || talk.isOpen();
     if (keys.hidden) panel.hidden = true;
     const k = 0.86 + 0.14 * sin(now / 90) * sin(now / 173);
@@ -544,7 +548,7 @@ export function tick(now, dt) {
     boxBtn.hidden = !chestNear;
     if (!chestNear && panel.dataset.k === 'box') panel.hidden = true;
     decoBtn.hidden = slot < 0;
-    spot = I.id === 'rajo' ? LOOK.findIndex((q) => hypot(r.x - q.x, r.z - q.z) < q.r) : -1;
+    spot = I.id === 'rajo' ? LOOK.findIndex((q) => (q.id !== 'cloth' || rosu.cloth()) && hypot(r.x - q.x, r.z - q.z) < q.r) : -1;
     lookBtn.hidden = spot < 0;
     if (spot >= 0 && lookBtn.textContent !== LOOK[spot].name) lookBtn.textContent = LOOK[spot].name;
     restBtn.textContent = night() ? '朝まで休む' : '日暮れまで休む';
