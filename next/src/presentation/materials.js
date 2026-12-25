@@ -90,7 +90,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
   人: dress(base({ side: 2 }), {
     head: `vec3 wayOf(float s,float L,float R){float per=2.*L+6.28318*R,q=mod(s,per);
     if(q<L)return vec3(R,q-L*.5,0.);if(q<L+3.14159*R){float a=(q-L)/R;return vec3(R*cos(a),L*.5+R*sin(a),-a);}if(q<2.*L+3.14159*R)return vec3(-R,L*.5-(q-L-3.14159*R),-3.14159);float a=(q-2.*L-3.14159*R)/R;return vec3(-R*cos(a),-L*.5-R*sin(a),-3.14159-a);}
-    uniform vec4 uAct;uniform vec4 uDance;uniform float uBeat;
+    uniform vec4 uAct;uniform vec4 uDance;uniform float uBeat;uniform vec4 uYako;uniform vec4 uCar[4];
     void bendAt(inout vec3 p,inout vec3 n,float y0,float a){float c=cos(a),s=sin(a),y=p.y-y0,z=p.z;p.y=y0+y*c-z*s;p.z=y*s+z*c;n.yz=vec2(n.y*c-n.z*s,n.y*s+n.z*c);} /* 高さ y0 で前へ折る（腕は、前へ上げる向きが負） */` + 'uniform vec3 uEye;uniform vec4 uStop;attribute vec4 iW;attribute vec4 iC;attribute float iW2;varying vec3 vR;uniform float uRain;',
     move: `vR=iC.rgb;bool held=distance(instanceMatrix[3].xz,uStop.xy)<.02;float s=iW.x*(uT-(held?uStop.z:0.)+iW.z*400.),L=iW.y,R=iW.w,hd,ak=0.,at=0.;vec2 c;bool still=iC.a>2.5;
     if(uAct.w>.5&&!held&&(iC.a<1.5||(still&&iC.a<3.5))){ // しぐさに返す人：16m までの人が、近い順に少しずつ遅れて返す。その間は足を止め、あとで少し急いで追いつく
@@ -125,7 +125,10 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
       else if(k==7&&id==40)bendAt(P,objectNormal,.97,-2.5);
     }
     if(iC.a<1.5||own)P.y+=abs(sw)*.03;float fd=held&&uStop.w>-9.?uStop.w-atan(instanceMatrix[2].x,instanceMatrix[2].z):hd;if(ak>0.){vec2 e=uAct.xy-(instanceMatrix*vec4(c.x,0.,c.y,1.)).xz;float t=atan(e.x,e.y)-atan(instanceMatrix[2].x,instanceMatrix[2].z)-hd;fd=hd+atan(sin(t),cos(t))*ak;}float ch=cos(fd),sh=sin(fd); /* 話している間はこちらを向く */ P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2;
-    if((iC.a<1.5||own)&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<25.){ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,1.05-abs(e))*(1.-smoothstep(1.2,4.,abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）`,
+    if((iC.a<1.5||own)&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<25.){ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,1.05-abs(e))*(1.-smoothstep(1.2,4.,abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）
+    if(iC.a<1.5&&uYako.w>.5&&distance((instanceMatrix*vec4(c.x,0.,c.y,1.)).xz,uYako.xy)<uYako.z)P=vec3(0.); // 百鬼夜行の間は、家に隠れる
+    if(iC.a<1.1&&iW.x>.01){vec2 o=(instanceMatrix*vec4(c.x,0.,c.y,1.)).xz;      vec2 h=(instanceMatrix*vec4(sin(hd),0.,cos(hd),0.)).xz;h/=length(h);for(int i=0;i<4;i++){vec4 q=uCar[i];vec2 e=o-q.xy;if(dot(e,e)>200.)continue;vec2 n=vec2(q.w,-q.z);float al=dot(e,q.zw),la=dot(e,n),w=(1.-smoothstep(6.,11.,al))*smoothstep(-8.,-4.,al)*smoothstep(.7,.92,abs(dot(h,q.zw)));
+        vec2 mv=n*(la<0.?-1.:1.)*max(0.,2.7-abs(la))*w;vec3 a0=instanceMatrix[0].xyz,a2=instanceMatrix[2].xyz;P.xz+=vec2(dot(mv,a0.xz),dot(mv,a2.xz))/dot(a0,a0);}} // 同じ道を行く牛車には、道の脇へ寄って譲る（body.js の yieldTo() と同じ式）`,
     paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>30.5&&vM<31.5){if(h21(floor(gl_FragCoord.xy))>.38)discard;}if(vM>31.5&&vM<32.5){${AJIRO}} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
     C*=.8+.3*smoothstep(0.,1.4,vL.y);`,
   }),

@@ -414,7 +414,7 @@ function torch(i, t, [mx, mz], now) {
       const map = new THREE.CanvasTexture(c);
       map.colorSpace = THREE.SRGBColorSpace;
       const soft = (color, opacity) => new THREE.SpriteMaterial({ map, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
-      glow = { halo: soft(0xffa040, 0.75), core: soft(0xfff0c8, 1), stick: new THREE.MeshLambertMaterial({ color: 0x4a3220 }), rod: new THREE.CylinderGeometry(0.032, 0.042, 1.1, 6) };
+      glow = { halo: soft(0xffa040, 0.75), core: soft(0xfff0c8, 1), stick: new THREE.MeshLambertMaterial({ color: 0x4a3220 }), rod: new THREE.CylinderGeometry(0.032, 0.042, 1.1, 6), disc: new THREE.PlaneGeometry(8.4, 8.4).rotateX(-PI / 2), pool: new THREE.MeshBasicMaterial({ map, color: 0xd9782c, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }) };
     }
     const o = new THREE.Group(),
       stick = new THREE.Mesh(glow.rod, glow.stick),
@@ -424,7 +424,11 @@ function torch(i, t, [mx, mz], now) {
     stick.rotation.x = 0.38;
     a.position.set(0.41, 1.76, 0.52);
     b.position.set(0.41, 1.74, 0.51);
-    o.add(stick, a, b);
+    // 足もとの地面の照り。灯りを置く代わりに、光の輪を地面に重ねる
+    const lit = new THREE.Mesh(glow.disc, glow.pool);
+    lit.position.set(0.41, 0.07, 0.6);
+    lit.renderOrder = 3;
+    o.add(stick, a, b, lit);
     scene.add(o);
     flames.push(o);
   }
@@ -436,6 +440,7 @@ function torch(i, t, [mx, mz], now) {
   o.rotation.y = t.yaw;
   o.children[1].scale.setScalar(1.1 * f);
   o.children[2].scale.set(0.34 * (2 - f) * 0.9, 0.46 * f, 1);
+  o.children[3].scale.setScalar(0.86 + 0.14 * f);
 }
 // ── 話しかけられる人 ── 部品の名前から役を決める（役の分け方は今の版と同じ）。台詞は voices.js と talk.js が選ぶ
 const ROLE = [[/^随兵|^騎手/, '検非違使', '検非違使'], [/^牛飼童/, '牛飼童', '牛飼童'], [/^従者/, '従者', '従者'], [/^行商/, '行商', '行商'], [/^人夫/, '人夫', '人夫'], [/^見物/, '庶民', '町の人']];
@@ -624,6 +629,7 @@ export function tick(now, dt, eye) {
 }
 // 車輪の音（sound.js）と琵琶の曲（music.js）が使う、いまの位置
 export const wheels = () => TROUPES.filter((t) => t.cart && t.seen && t.d < 60 && t.form === 'm' && !t.hold && !t.way);
+export const moving = () => TROUPES.filter((t) => t.seen && t.d < 90 && t.form === 'm' && !t.hold && (t.cart || t.trip === '荷車')); // 進んでいる車（yield.js）
 export const biwa = () => TROUPES.find((t) => t.biwa && t.seen);
 export const all = () => TROUPES; // 検査用
 export const info = () => ({ seen: TROUPES.filter((t) => t.seen).map((t) => [t.gyoretsu ? '牛車' + t.gyoretsu.i + ' ' + t.gyoretsu.name + ' ' + t.form : t.name, Math.round(t.x), Math.round(t.z), Math.round(t.d), +(t.y ?? 0).toFixed(2)]), open: markets.map((m) => m.open) });

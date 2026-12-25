@@ -2,7 +2,7 @@ import { THREE, floor, hypot, hash } from '../core/core.js';
 import { TALK } from '../core/ledger.js';
 import { wallAt } from '../world/solid.js';
 import { walkAt } from '../people/day.js';
-import { aside, clockOf, indoors, standY } from '../people/body.js';
+import { aside, clockOf, indoors, standY, cowers } from '../people/body.js';
 import * as cast from '../people/cast.js';
 import * as street from '../people/street.js';
 import * as clock from '../environment/clock.js';
@@ -161,7 +161,7 @@ function collect(eye) {
       d = hypot(v.x - eye.x, v.z - eye.z);
     if (d > VOICE.reach) continue;
     const tags = tagsAt(v.x, v.z);
-    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => indoors(w.o), body: w.o }, { d, tags, who: roleOf(w, tags), ware: w.o.ware })));
+    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => indoors(w.o) || (cowers(w.v.x, w.v.z)), body: w.o }, { d, tags, who: roleOf(w, tags), ware: w.o.ware })));
     w.p.name = w.p.who === '庶民' ? '町の人' : w.p.who;
   }
   // 街路の人々（検非違使・人夫・行商・牛車のお供）
@@ -325,6 +325,7 @@ function chat(now, hour, ok) {
   return false;
 }
 // 話しかけられる通行人（talk.js が、手の届く所だけ見る）。台詞が無いときのひとことも、ここから出す
+export const around = () => cands; // 近い順の、声の届く人（hyakki.js）
 export const passers = () => cands.filter((p) => (!p.id || p.folk) && p.d < 12);
 export const remark = (p) => (p.data?.says ? p.data.says[floor(Math.random() * p.data.says.length)] : lineFor(p, clock.now().hour));
 // 夕占（uranai.js）用：これまでに出た声の数、それより後に出た最初の声、だれも話さない時に耳へ入る声

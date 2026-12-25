@@ -52,6 +52,8 @@ import * as sugo from './story/sugo.js';
 import * as shigusa from './story/shigusa.js';
 import * as kikigaki from './story/kikigaki.js';
 import * as itonami from './people/itonami.js';
+import * as yields from './people/yield.js';
+import * as hyakki from './story/hyakki.js';
 import * as niage from './story/niage.js';
 import * as hentsugi from './story/hentsugi.js';
 import * as tsukai from './story/tsukai.js';
@@ -149,6 +151,7 @@ tick.every('町の営み', 0, (f) => itonami.tick(f.now, f.eye), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
 tick.every('荷舟', 0, (f) => fune.tick(f.now, f.dt, f.eye), told);
+tick.every('百鬼夜行', 0, (f) => hyakki.tick(f.dt, f.eye, f.cam), told);
 tick.every('河岸', 0, (f) => niage.tick(f.dt, f.eye), told);
 tick.every('鳥羽津', 0, (f) => tsu.tick(f.dt, f.eye), told);
 tick.every('射場', 0, (f) => yumi.tick(f.dt, f.eye, f.cam), told);
@@ -159,6 +162,7 @@ tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
+tick.every('道を譲る', 0, (f) => yields.tick(f.eye));
 tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
 tick.every('曲', 200, (f) => music.tick(f.eye), told);
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
@@ -227,6 +231,7 @@ window.heian = {
   kikigaki,
   itonami,
   niage,
+  hyakki,
   hentsugi,
   uranai,
   sound,

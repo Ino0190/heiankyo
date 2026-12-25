@@ -50,7 +50,7 @@ const again = () => box.hidden || side === 'note' || draw();
 kikigaki.onChange(() => box.hidden || side !== 'note' || box.querySelector('input:focus') || draw());
 bus.on('notice', ({ t }) => toast(t));
 bus.on('quest.item', ({ name, n, quiet }) => (quiet || toast(n > 0 ? `${name}をもらった` : `${name}を渡した`), again()));
-bus.on('quest.gate', () => toast('門籍に名が載った'));
+bus.on('quest.gate', ({ id }) => toast(id === 'hyakki' ? '百鬼夜行に行き合った' : '門籍に名が載った'));
 bus.on('quest.set', ({ key, value }) => {
   if (quest.nameOf(key)) toast(`${quest.done(key) ? '頼みごとを済ませた' : value === 1 ? '頼みごとを受けた' : '手がかりを得た'}：${quest.nameOf(key)}`);
   again();
