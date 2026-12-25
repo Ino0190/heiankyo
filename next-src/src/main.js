@@ -43,6 +43,7 @@ import * as uranai from './story/uranai.js';
 import * as tako from './story/tako.js';
 import * as waka from './story/waka.js';
 import * as fune from './story/fune.js';
+import * as tsukai from './story/tsukai.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
 import './ui/clock.js';
@@ -203,6 +204,7 @@ window.heian = {
   street,
   music,
   questlist,
+  tsukai,
   boot: () => boot,
   ticks: tick.report,
   pixels: R.domElement,

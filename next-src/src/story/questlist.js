@@ -7,6 +7,7 @@ import * as town from './town.js';
 import * as carry from './carry.js';
 import * as yado from './yado.js';
 import * as uranai from './uranai.js';
+import * as tsukai from './tsukai.js';
 /* 頼みごとの一覧：受けている頼みごとと、次に会う人。まだ受けていない頼みごとの、近くの入口も出す。
    次に会う人は書き置きを持たず、会話の条件（quest.leads）から毎回さがす。進んだことの知らせ（受けた・手がかり・済ませた・品）もここ */
 const ui = document.createElement('div');
@@ -34,6 +35,7 @@ btn.onclick = () => {
 export async function load(lines, spots, e) {
   [L, places, eye] = [lines, spots, e];
   world = await (await fetch('data/people.json')).json();
+  tsukai.load(L, world);
   btn.hidden = false;
 }
 function toast(t) {
@@ -118,6 +120,21 @@ function draw() {
     };
   box.replaceChildren(el('h2', '受けている頼みごと'));
   box.append(going.length ? list(going.map((q) => row(quest.nameOf(q.id), q.c ? `${q.c.text}。${way(q.c)}` : q.s ? `${q.s.name}に会う。${way(q.s)}` : '今は進められない。時刻や日が変わると進むことがある'))) : el('p', 'まだありません'));
+  // 使い：預かっていれば届ける先、いなければ頼みたい人
+  const c = tsukai.carrying(),
+    who = c ? [c] : tsukai.asking(),
+    at = (id) => spot({ char: id });
+  if (who.length)
+    box.append(
+      el('h2', c ? '預かっている物' : '使いを頼みたい人'),
+      list(
+        who
+          .map((q) => [q, at(c ? q.to : q.from)])
+          .filter((q) => q[1])
+          .sort((a, b) => far(a[1]) - far(b[1]))
+          .map(([q, s]) => row(c ? `${q.item} → ${s.name}` : s.name, way(s))),
+      ),
+    );
   box.append(el('h2', '近くで困っている人'), fresh.length ? list(fresh.slice(0, 5).map((q) => row(q.s.name, way(q.s)))) : el('p', '今の時刻にはいません'));
   const it = Object.entries(quest.items());
   if (it.length) box.append(el('h2', '持ち物'), el('p', it.map(([n, k]) => n + (k > 1 ? '×' + k : '')).join('、')));
