@@ -7,8 +7,10 @@ export function every(name, ms, fn, when = null) {
   jobs.push({ name, ms, fn, when, last: -1e9, n: 0, sum: 0, max: 0 });
 }
 // f = { now, dt, eye, cam, zoom, far }。main.js の frame() が1回ずつ呼ぶ
-export function run(f) {
+// only: この名前の仕事だけ動かす（部屋の中にいる間）
+export function run(f, only) {
   for (const j of jobs) {
+    if (only && !only.has(j.name)) continue;
     if (j.when && !j.when()) continue;
     if (f.now - j.last < j.ms) continue;
     j.last = f.now;

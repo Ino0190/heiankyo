@@ -77,7 +77,10 @@ export function tick(dt) {
   }
   const f = (keys.KeyW || keys.ArrowUp || 0) - (keys.KeyS || keys.ArrowDown || 0) - stick.y,
     s = (keys.KeyD || keys.ArrowRight || 0) - (keys.KeyA || keys.ArrowLeft || 0) + stick.x;
-  if (!eye.walk || !(f || s)) return;
+  if (!(eye.walk || eye.room) || !(f || s)) return;
   const v = dt * (keys.ShiftLeft ? 12 : 4.2);
-  move(eye, (-sin(eye.yaw) * f + cos(eye.yaw) * s) * v, (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v);
+  const dx = (-sin(eye.yaw) * f + cos(eye.yaw) * s) * v,
+    dz = (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v;
+  if (eye.room) eye.room.move(dx * 0.7, dz * 0.7); // 部屋の中（story/yado.js）
+  else move(eye, dx, dz);
 }
