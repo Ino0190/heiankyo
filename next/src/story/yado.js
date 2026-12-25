@@ -5,6 +5,7 @@ import * as light from '../environment/light.js';
 import { eye } from '../player/controls.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
+import * as rojo from './rojo.js';
 /* 宿：寝泊まりする所を借りて、部屋に入り、物を飾り、朝まで（昼は日暮れまで）休む。
    借りる相手・台詞・部屋の形と小道具・飾る場所と飾れる品・休む時刻は、今の版の「居候の部屋」のまま（data/yado は tools/export_yado.mjs が書き出す）。
    部屋は都とは別の場面（room）に組み、入っている間は main.js がそちらを描く。eye は入った所に残し、部屋の中の位置は eye.room が持つ。
@@ -77,9 +78,10 @@ ui.innerHTML = `<style>
 #yadoNight{position:fixed;inset:0;z-index:60;display:grid;place-content:center;background:#05070c;opacity:0;transition:opacity .9s;padding:0 24px}
 #yadoNight p{max-width:34em;font-size:18px;line-height:1.9;text-align:center;text-wrap:balance;transition:opacity .5s;color:#ece4d0}
 #yadoDoor[hidden],#yadoKeys[hidden],#yadoDeco[hidden],#yadoNight[hidden]{display:none}
-body.indoors :is(#talkBtn,#actBtn,#liftBtn,#kemariBtn,#fishBtn,#tsujiBtn,#bubbles,#yadoDoor,footer nav){display:none!important}
+body.indoors #talkBtn{bottom:calc(136px + env(safe-area-inset-bottom))}
+body.indoors :is(#actBtn,#liftBtn,#kemariBtn,#fishBtn,#tsujiBtn,#yadoDoor,footer nav){display:none!important}
 @media (max-width:600px){#yadoDoor{left:calc(50% - 65px);padding:0 16px;font-size:16px}#yadoKeys button{padding:0 14px}
-#yadoKeys{flex-wrap:wrap;justify-content:center;width:calc(100% - 20px)}body.indoors #stick{bottom:calc(200px + env(safe-area-inset-bottom))}#yadoDeco{bottom:calc(196px + env(safe-area-inset-bottom))}}
+body.indoors #talkBtn{bottom:calc(196px + env(safe-area-inset-bottom))}#yadoKeys{flex-wrap:wrap;justify-content:center;width:calc(100% - 20px)}body.indoors #stick{bottom:calc(200px + env(safe-area-inset-bottom))}#yadoDeco{bottom:calc(196px + env(safe-area-inset-bottom))}}
 </style><button id="yadoDoor" hidden></button><div id="yadoKeys" hidden><button>外へ出る</button><button hidden>飾る</button><button></button><button hidden></button></div><section id="yadoDeco" hidden aria-label="飾る"></section><div id="yadoNight" hidden role="status"><p></p></div>`;
 document.body.append(ui);
 const $ = (q) => ui.querySelector(q),
@@ -100,10 +102,11 @@ lookBtn.onclick = () => {
 addEventListener('keydown', (e) => {
   if (e.repeat || e.target.tagName === 'INPUT' || asleep) return;
   if (I) {
+    if (talk.isOpen()) return;
     if (e.code === 'KeyF') leave();
     if (e.code === 'KeyG' && !decoBtn.hidden) decoBtn.click();
     if (e.code === 'KeyZ') rest();
-    if (e.code === 'KeyE' && !lookBtn.hidden) lookBtn.click();
+    if (e.code === 'KeyE' && !lookBtn.hidden && document.getElementById('talkBtn').hidden) lookBtn.click();
     if (e.code === 'Escape') panel.hidden = true;
   } else if (e.code === 'KeyF' && !doorBtn.hidden) enter(near);
 });
@@ -158,6 +161,7 @@ async function build(id) {
   });
   for (const p of M.parts) {
     if (!p.o) continue;
+    if (p.o === 0.22) p.o = 0.07; // 蜘蛛の巣。近くで見ると板に見えるので薄くする
     const g = geo(a, p.at, p.n);
     if (p.uv) g.setAttribute('uv', new THREE.BufferAttribute(a.subarray(p.uv, p.uv + p.n * 2), 2));
     const m = new THREE.Mesh(
@@ -348,7 +352,8 @@ export async function enter(id) {
   eye.pitch = -0.08;
   document.body.classList.add('indoors');
   keys.hidden = false;
-  talk.pause(true);
+  talk.hush();
+  rojo.enter(id, I.s, I.M.blocks, S.at[id]);
   show();
   lamp(true);
   bus.emit('yado.in', { id });
@@ -360,13 +365,15 @@ export async function enter(id) {
 }
 export function leave() {
   if (!I || asleep) return;
+  if (talk.isOpen()) talk.close();
+  talk.hush();
+  rojo.leave();
   eye.yaw = I.back[0];
   eye.pitch = I.back[1];
   delete eye.room;
   I = null;
   document.body.classList.remove('indoors');
   keys.hidden = panel.hidden = true;
-  talk.pause(false);
   bus.emit('yado.out', {});
 }
 // 歩く。壁と小道具（今の版の当たり）を、軸ごとにすべって避ける
@@ -463,12 +470,15 @@ export async function rest() {
 }
 
 // 毎フレーム。外では入口を探し、中では部屋の明かりと飾る場所を見る
-export function tick(now) {
+export function tick(now, dt) {
   if (I) {
     const r = eye.room,
       f = I.M.floors.find((q) => r.x > q[0] && r.x < q[1] && r.z > q[2] && r.z < q[3]);
     r.y += ((f ? f[4] : 0) - r.y) * 0.18;
     lamp();
+    rojo.tick(dt, r, eye.yaw, asleep);
+    keys.hidden = asleep || talk.isOpen();
+    if (keys.hidden) panel.hidden = true;
     const k = 0.86 + 0.14 * sin(now / 90) * sin(now / 173);
     for (const l of I.fires) l.intensity = I.low * k;
     let b = -1,

@@ -189,6 +189,15 @@ const SFX = {
     hiss(t + 0.05, { type: 'highpass', f: 4200, q: 0.7, g: 0.07, d: 0.025, attack: 0.001 });
   }],
   juu: [10, 60, (t) => hiss(t, { type: 'bandpass', f: 3600, q: 0.5, g: 0.06, d: 0.7, attack: 0.02 })],
+  // 楼上：衣ずれ・朝の小鳥・夜の風
+  kinu: [10, 60, (t) => {
+    for (let i = 0; i < 3; i++) hiss(t + i * 0.5, { type: 'bandpass', f: 1900 - i * 200, q: 0.8, g: 0.035, d: 0.4, attack: 0.14 });
+  }],
+  kotori: [10, 60, (t) => {
+    const f = 3300 + rnd() * 900;
+    for (let i = 0, n = 2 + ((rnd() * 3) | 0); i < n; i++) tone(t + i * 0.11, { f: f * (i % 2 ? 0.88 : 1), glide: f * 0.7, g: 0.02, d: 0.09, attack: 0.01 });
+  }],
+  kaze: [10, 60, (t) => hiss(t, { type: 'lowpass', f: 420, q: 0.6, g: 0.06, d: 3.4, attack: 1.4, sweep: [240, 520] })],
   // 背中のねじを巻く（宿で休んだ夜）
   neji: [10, 60, (t) => {
     for (let i = 0; i < 9; i++) tin(t + 0.15 + i * 0.34, 0.03);
