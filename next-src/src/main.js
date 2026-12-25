@@ -4,6 +4,7 @@ import { GATE_N, GATE_S, TREES } from './core/ledger.js';
 import { U } from './environment/air.js';
 import { scene, pickLevels } from './presentation/scatter.js';
 import * as terrain from './world/terrain.js';
+import * as sound from './environment/sound.js';
 import * as water from './world/water.js';
 import * as land from './world/land.js';
 import * as tiles from './world/tiles.js';
@@ -120,6 +121,7 @@ tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
 tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
+tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
 await Promise.all([terrain.load(), clock.load(), water.load()]);
@@ -171,6 +173,7 @@ window.heian = {
   carry,
   fish,
   kemari,
+  sound,
   questlist,
   boot: () => boot,
   ticks: tick.report,

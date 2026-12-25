@@ -120,7 +120,7 @@ function doAct(a) {
   if (!a) return;
   const { s, x } = a;
   quest.set(s.sp.q + '=' + x.set);
-  for (const f of [].concat(x.sfx || [])) quest.note('音（まだ無い）', f);
+  for (const f of [].concat(x.sfx || [])) bus.emit('sfx', { k: f, x: s.ox, z: s.oz });
   if (x.done?.say) speak(s, x.done.say);
   actNow = null;
   act.hidden = true;
@@ -162,7 +162,7 @@ export function tick(now, dt, eye) {
       if (c.once === 'save' ? cueSaved[key] : c.once ? s.cueAt[ci] : now < (s.cueAt[ci] || 0)) return;
       s.cueAt[ci] = c.once ? 1 : now + (c.every || 60) * 1000;
       if (c.once === 'save') localStorage.setItem(cueKey, JSON.stringify(Object.assign(cueSaved, { [key]: 1 })));
-      for (const f of [].concat(c.sfx || [])) quest.note('音（まだ無い）', f);
+      for (const f of [].concat(c.sfx || [])) bus.emit('sfx', { k: f, x: s.ox, z: s.oz });
       if (c.say) speak(s, c.say);
     });
   }

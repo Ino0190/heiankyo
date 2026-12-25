@@ -1,0 +1,425 @@
+import { hypot, min, max, abs, clamp } from '../core/core.js';
+import { U } from './air.js';
+import * as bus from '../core/bus.js';
+import * as clock from './clock.js';
+import * as water from '../world/water.js';
+import { roads } from '../world/land.js';
+import { floorAt } from '../world/solid.js';
+import { walkAt } from '../people/day.js';
+import { crowd, carts } from '../people/life.js';
+import * as cast from '../people/cast.js';
+/* 音：足音・人の声のざわめき・川と堀・雨と雷・牛車・蹴鞠。音のファイルは無く、全部その場で合成する。
+   音の作り（周波数・長さ・大きさ）と聞こえる距離は、今の版の heianSfx… のまま（距離は m に直した）
+   ほかのファイルは、鳴らしたい所で bus.emit('sfx', { k: 名前, x, z }) と知らせるだけ。名前は下の SFX
+   鳴り始めるのは、画面に初めて触れてから（ブラウザの決まり）。右上のボタンで消せる（heian2-sound に保存） */
+const LEVEL = 0.6,
+  VOICES = 32, // 同時に鳴る数
+  KEY = 'heian2-sound',
+  rnd = Math.random;
+let A = null, // { ctx, out, noise }
+  on = localStorage.getItem(KEY) !== '0',
+  live = 0,
+  T = 0;
+const count = {}; // 検査用：鳴らした回数
+
+function start() {
+  if (A || !on) return;
+  const C = window.AudioContext || window.webkitAudioContext;
+  if (!C) return;
+  const ctx = new C(),
+    out = ctx.createGain(),
+    lim = ctx.createDynamicsCompressor(),
+    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate),
+    d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
+  out.gain.value = LEVEL;
+  Object.entries({ threshold: -12, ratio: 6, knee: 10, attack: 0.006, release: 0.18 }).forEach(([k, v]) => (lim[k].value = v)); // 今の版と同じ抑え方
+  out.connect(lim).connect(ctx.destination);
+  A = { ctx, out, noise };
+  ctx.resume();
+}
+// ── 音の部品 ──
+const hum = (src, t) => {
+  if (live >= VOICES) return null;
+  live++;
+  src.onended = () => live--;
+  return max(t, A.ctx.currentTime + 0.025);
+};
+const env = (g, t, attack, d) => {
+  const p = A.ctx.createGain();
+  p.gain.setValueAtTime(1e-4, t);
+  p.gain.linearRampToValueAtTime(g, t + attack);
+  p.gain.exponentialRampToValueAtTime(1e-4, t + d);
+  return p;
+};
+function hiss(t, { type = 'bandpass', f = 1000, q = 1, g = 0.1, d = 0.1, attack = 0.004, sweep = null }) {
+  const s = A.ctx.createBufferSource();
+  if ((t = hum(s, t)) == null) return;
+  const fl = A.ctx.createBiquadFilter();
+  s.buffer = A.noise;
+  s.loop = true;
+  fl.type = type;
+  fl.Q.value = q;
+  if (sweep) (fl.frequency.setValueAtTime(sweep[0], t), fl.frequency.exponentialRampToValueAtTime(sweep[1], t + d));
+  else fl.frequency.value = f;
+  s.connect(fl).connect(env(g, t, attack, d)).connect(A.out);
+  s.start(t, rnd() * 1.5);
+  s.stop(t + d + 0.05);
+}
+function tone(t, { type = 'sine', f = 440, g = 0.05, d = 0.2, attack = 0.005, glide = null }) {
+  const o = A.ctx.createOscillator();
+  if ((t = hum(o, t)) == null) return;
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  if (glide) o.frequency.exponentialRampToValueAtTime(glide, t + d);
+  o.connect(env(g, t, attack, d)).connect(A.out);
+  o.start(t);
+  o.stop(t + d + 0.05);
+}
+const tin = (t, g) => {
+  tone(t, { type: 'triangle', f: 1650 * (0.96 + rnd() * 0.08), g, d: 0.09 });
+  tone(t + 0.004, { f: 2470 * (0.97 + rnd() * 0.06), g: g * 0.6, d: 0.07 });
+};
+const STEP = {
+  sand: { f: 1150, q: 0.8, g: 0.16, d: 0.09 },
+  grass: { type: 'lowpass', f: 650, q: 0.7, g: 0.13, d: 0.13 },
+  wood: { f: 420, q: 1.3, g: 0.09, d: 0.07, thump: 165 },
+  stone: { type: 'highpass', f: 2300, q: 0.7, g: 0.08, d: 0.05, click: true },
+  water: { f: 900, q: 1.5, g: 0.15, d: 0.2, splash: true },
+};
+function step(t, kind, big) {
+  const S = STEP[kind],
+    k = big ? 1.6 : 1,
+    r = 0.9 + rnd() * 0.2;
+  hiss(t, { ...S, f: S.f * r, g: S.g * k, d: S.d * (big ? 1.2 : 1) });
+  if (S.thump) tone(t, { f: S.thump * r, g: 0.06 * k, d: 0.12, glide: S.thump * 0.7 });
+  if (S.click) hiss(t + 0.012, { type: 'highpass', f: 4200, q: 0.5, g: 0.05 * k, d: 0.025 });
+  if (S.splash) hiss(t + 0.02, { q: 2, g: 0.08 * k, d: 0.22, sweep: [2200, 500] });
+  // 鉄の足
+  tone(t, { type: 'triangle', f: 430 * r, glide: 300 * r, g: 0.05, d: 0.07, attack: 0.002 });
+  tin(t + 0.006, big ? 0.03 : 0.022);
+}
+// ── 名前で鳴らす音。[聞こえ始めの近さ, 聞こえなくなる遠さ, 鳴らし方(時刻, 大きさ)] ──
+const SFX = {
+  'kemari.kick': [10, 60, (t, v) => {
+    const f = 230 + rnd() * 50;
+    tone(t, { type: 'triangle', f, glide: f * 0.65, g: 0.08 * v, d: 0.12 });
+    hiss(t, { f: 850, q: 2, g: 0.05 * v, d: 0.07 });
+  }],
+  'kemari.mine': [10, 60, (t) => {
+    tone(t, { type: 'triangle', f: 260, glide: 170, g: 0.08, d: 0.12 });
+    hiss(t, { f: 900, q: 2, g: 0.05, d: 0.07 });
+    tin(t + 0.01, 0.01);
+  }],
+  'kemari.drop': [10, 60, (t, v) => {
+    tone(t, { f: 140, glide: 90, g: 0.05 * v, d: 0.14 });
+    hiss(t, { type: 'lowpass', f: 500, q: 0.7, g: 0.03 * v, d: 0.08 });
+  }],
+  // おおっ、という何人かの声
+  oh: [10, 60, (t, v) => {
+    for (let i = 0, n = 5 + ((rnd() * 3) | 0); i < n; i++) {
+      const at = t + rnd() * 0.22,
+        f = 105 + rnd() * 80,
+        d = 0.55 + rnd() * 0.3,
+        o = A.ctx.createOscillator(),
+        g = A.ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * 0.92, at);
+      o.frequency.linearRampToValueAtTime(f * 1.18, at + d * 0.35);
+      o.frequency.linearRampToValueAtTime(f * 0.85, at + d);
+      g.gain.setValueAtTime(1e-4, at);
+      g.gain.linearRampToValueAtTime(0.022 * v, at + 0.08);
+      g.gain.setValueAtTime(0.02 * v, at + d * 0.55);
+      g.gain.exponentialRampToValueAtTime(1e-4, at + d);
+      o.connect(g);
+      for (const [F, Q, k] of [[500, 4, 1], [850, 6, 0.6]]) {
+        const b = A.ctx.createBiquadFilter(),
+          kg = A.ctx.createGain();
+        b.type = 'bandpass';
+        b.frequency.value = F * (0.95 + rnd() * 0.1);
+        b.Q.value = Q;
+        kg.gain.value = k;
+        g.connect(b).connect(kg).connect(A.out);
+      }
+      o.start(at);
+      o.stop(at + d + 0.05);
+    }
+    hiss(t, { f: 700, g: 0.012 * v, d: 0.7, attack: 0.12 });
+  }],
+  splash: [6, 30, (t, v) => {
+    hiss(t, { ...STEP.water, g: 0.12 * v });
+    hiss(t + 0.02, { q: 2, g: 0.07 * v, d: 0.25, sweep: [2200, 500] });
+  }],
+  moo: [15, 90, (t, v) => {
+    tone(t, { type: 'sawtooth', f: 150, glide: 112, g: 0.02 * v, d: 1.25, attack: 0.18 });
+    tone(t, { type: 'triangle', f: 76, glide: 58, g: 0.03 * v, d: 1.3, attack: 0.2 });
+  }],
+  // 牛車の車輪：転がる・がたつく・きしむ
+  roll: [4, 32, (t, v) => hiss(t, { type: 'lowpass', f: 170 + rnd() * 60, q: 0.8, g: 0.04 * v, d: 0.16, attack: 0.03 })],
+  gata: [4, 32, (t, v) => {
+    tone(t, { type: 'triangle', f: 110, glide: 70, g: 0.07 * v, d: 0.12 });
+    hiss(t, { f: 600, q: 1.5, g: 0.05 * v, d: 0.08 });
+    tone(t + 0.07, { type: 'triangle', f: 95, glide: 65, g: 0.04 * v, d: 0.1 });
+  }],
+  creak: [4, 60, (t, v) => {
+    const f = 480 + rnd() * 120;
+    tone(t, { type: 'sawtooth', f, glide: f * 0.8, g: 0.009 * v, d: 0.35, attack: 0.08 });
+  }],
+};
+let ear = { x: 0, z: 0 };
+const far = (d, a, b) => (d >= b ? 0 : d <= a ? 1 : ((b - d) / (b - a)) ** 2);
+bus.on('sfx', ({ k, x = ear.x, z = ear.z, v = 1 }) => {
+  const s = SFX[k];
+  if (!s) return console.warn('知らない音', k);
+  const w = v * far(hypot(x - ear.x, z - ear.z), s[0], s[1]);
+  if (w < 0.03) return;
+  count[k] = (count[k] || 0) + 1;
+  if (ready()) s[2](A.ctx.currentTime + 0.01, w);
+});
+const ready = () => on && A?.ctx.state === 'running';
+
+// ── ずっと鳴っている音（ざわめき・水・雨）。大きさだけを変える ──
+const loop = (buf, offset = 1.5) => {
+  const s = A.ctx.createBufferSource();
+  s.buffer = buf;
+  s.loop = true;
+  s.start(0, rnd() * offset);
+  return s;
+};
+const filter = (type, f, q) => {
+  const b = A.ctx.createBiquadFilter();
+  b.type = type;
+  b.frequency.value = f;
+  b.Q.value = q;
+  return b;
+};
+const gain = (v) => {
+  const g = A.ctx.createGain();
+  g.gain.value = v;
+  return g;
+};
+const sway = (param, list) => {
+  for (const [hz, depth] of list) {
+    const o = A.ctx.createOscillator();
+    o.frequency.value = hz;
+    o.connect(gain(depth)).connect(param);
+    o.start();
+  }
+};
+function beds() {
+  const murmur = { master: gain(0), next: 0 };
+  murmur.master.connect(A.out);
+  murmur.voices = [340, 560, 820, 1250].map((f) => {
+    const b = filter('bandpass', f, 3.2),
+      g = gain(0);
+    loop(A.noise).connect(b).connect(g).connect(murmur.master);
+    return { b, g, f, next: 0 };
+  });
+  const w = { master: gain(0), lp: filter('lowpass', 1600, 0.4), low: gain(0.9), mid: gain(0.4) },
+    src = loop(A.noise);
+  src.connect(w.lp).connect(w.low).connect(w.master);
+  src.connect(filter('bandpass', 900, 0.9)).connect(w.mid).connect(w.master);
+  w.master.connect(A.out);
+  sway(w.lp.frequency, [[0.13, 420], [0.37, 230]]);
+  sway(w.mid.gain, [[0.9, 0.14], [2.3, 0.07]]);
+  Object.assign(A, { murmur, water: w });
+}
+// 雨：短い粒の音をたくさん重ねた5秒を、くり返す。初めて降った時に作る
+function rainBuffer() {
+  const sr = A.ctx.sampleRate,
+    N = sr * 5,
+    buf = A.ctx.createBuffer(2, N, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let k = 0; k < 3250; k++) {
+      const t0 = (rnd() * N) | 0,
+        w = (2 * Math.PI * 900 * 6.5 ** rnd()) / sr,
+        tau = sr * (0.7 + rnd() * 2.3) * 0.001,
+        a = min(4, -Math.log(1 - rnd() * 0.985)),
+        ph = rnd() * 6.283;
+      for (let j = 0, L = min(N, (tau * 6) | 0); j < L; j++) d[(t0 + j) % N] += a * Math.exp(-j / tau) * Math.sin(ph + w * j);
+    }
+    let lp = 0,
+      eg = 0,
+      eb = 0;
+    const bed = new Float32Array(N);
+    for (let i = 0; i < N; i++) ((lp += 0.07 * (rnd() * 2 - 1 - lp)), (bed[i] = lp), (eb += lp * lp), (eg += d[i] * d[i]));
+    const kb = 0.55 * Math.sqrt(eg / eb);
+    let e = 0;
+    for (let i = 0; i < N; i++) ((d[i] += bed[i] * kb), (e += d[i] * d[i]));
+    const k = 0.22 / Math.sqrt(e / N);
+    for (let i = 0; i < N; i++) d[i] = Math.tanh(d[i] * k * 1.2) / 1.2;
+  }
+  return buf;
+}
+// 雨の強さ。雪は音がしない
+const rainK = () => {
+  const x = clock.now();
+  if (x.weather !== 'rain' || x.snow) return 0;
+  return x.thunder || x.yudachi ? 1 : x.wet >= 3 ? 0.85 : x.kind === 'drizzle' ? 0.4 : x.kind === 'shower' ? 0.7 : 0.6;
+};
+function thunder(t, vol) {
+  const s = loop(A.noise),
+    lp = filter('lowpass', 300, 0.7),
+    g = gain(1e-4);
+  lp.frequency.setValueAtTime(300, t);
+  lp.frequency.exponentialRampToValueAtTime(70, t + 3.4);
+  g.gain.setValueAtTime(1e-4, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.1);
+  let at = t + 0.1,
+    v = vol;
+  for (let i = 0; i < 7; i++) g.gain.linearRampToValueAtTime((v *= 0.8) * (0.45 + rnd() * 0.7), (at += 0.25 + rnd() * 0.5));
+  g.gain.exponentialRampToValueAtTime(1e-4, at + 1.3);
+  s.connect(lp).connect(g).connect(A.out);
+  s.stop(at + 1.5);
+}
+
+// ── いまいる所の音 ──
+const pixel = (x, z, ch) => {
+  const c = ((x + 2560) / 2.5) | 0,
+    r = ((z + 1280) / 2.5) | 0;
+  return c >= 0 && r >= 0 && c < roads.w && r < roads.h ? roads.data[(r * roads.w + c) * 4 + ch] : 0;
+};
+const surface = (x, z) => {
+  if (floorAt(x, z) > 0.05) return water.holes.some((r) => x > r[0] - 3 && x < r[1] + 3 && z > r[2] && z < r[3]) ? 'wood' : 'stone'; // 橋の板か、基壇の石
+  return pixel(x, z, 2) > 200 ? 'water' : pixel(x, z, 0) < 90 && pixel(x, z, 1) > 150 ? 'grass' : 'sand';
+};
+// 内裏に近いほど静か
+const quiet = (x, z) => {
+  if (abs(x) > 563 || abs(z) > 690) return 1;
+  const s = clamp((hypot(x - 172.5, z + 115) - 130) / 320, 0, 1);
+  return 0.6 - 0.35 * (1 - s * s * (3 - 2 * s));
+};
+const rate = { near: 0, water: 0 };
+function people(x, z) {
+  let n = 0;
+  const t = U.uT.value;
+  for (const k in crowd)
+    for (const o of crowd[k]) {
+      if (abs(o.x - x) > 90 || abs(o.z - z) > 90) continue;
+      const p = walkAt(o, t);
+      if (hypot(p.x - x, p.z - z) < 25) n++;
+    }
+  for (const p of cast.near) if (p.d < 25) n++;
+  return n;
+}
+function waterAt(x, z) {
+  // [堀・大宮川・側溝までの近さで決まる大きさ, 鴨川なら true]
+  let g = 0;
+  for (const [x0, x1, z0, z1] of water.holes) {
+    const w = x1 - x0,
+      d = hypot(max(x0 - x, 0, x - x1), max(z0 - z, 0, z - z1)),
+      [R, v] = w > 5 ? [30, 0.055] : w > 2.6 ? [20, 0.045] : [8, 0.02];
+    if (d < R) g = max(g, (1 - d / R) ** 2 * v);
+  }
+  let river = 0;
+  if (x > 2170)
+    find: for (let r = 0; r <= 80; r += 8)
+      for (let i = 0; i < 12; i++) {
+        const px = x + r * Math.cos(i * 0.5236);
+        if (px > 2200 && pixel(px, z + r * Math.sin(i * 0.5236), 2) > 200) {
+          river = (1 - r / 88) ** 2 * 0.11;
+          break find;
+        }
+      }
+  return river > g ? [river, true] : [g, false];
+}
+let last = null,
+  walked = 0,
+  slow = 0,
+  flash = 0;
+const wheels = new Map();
+export function tick(now, dt, eye) {
+  T = now;
+  ear = eye;
+  // 足音：歩いた道のりで1歩ずつ。飛んだ時（場所のボタン）は鳴らさない
+  const d = last ? hypot(eye.x - last.x, eye.z - last.z) : 0;
+  last = { x: eye.x, z: eye.z };
+  if (eye.walk && d > 0.001 && d < 2) {
+    const run = d / max(dt, 0.001) > 7;
+    walked += d / (run ? 3 : 1.55);
+    if (walked >= 1) {
+      walked %= 1;
+      const s = surface(eye.x, eye.z);
+      count['step.' + s] = (count['step.' + s] || 0) + 1;
+      if (ready()) step(A.ctx.currentTime + 0.005, s, run);
+    }
+  } else if (d === 0) walked = 0.5;
+  if (!ready()) return;
+  if (!A.murmur) beds();
+  const ct = A.ctx.currentTime;
+  if (rate.near > 0)
+    for (const v of A.murmur.voices)
+      if (ct >= v.next) {
+        v.next = ct + 0.1 + rnd() * 0.15;
+        v.g.gain.setTargetAtTime(rnd() < 0.35 ? 0 : 0.3 + rnd() * 0.7, ct, 0.04);
+        v.b.frequency.setTargetAtTime(v.f * (0.85 + rnd() * 0.3), ct, 0.05);
+      }
+  // 牛車：近い3台
+  if (eye.walk)
+    for (const c of carts) {
+      if (abs(c.x - eye.x) > 60 || abs(c.z - eye.z) > 80) continue;
+      const p = walkAt(c, U.uT.value);
+      if (hypot(p.x - eye.x, p.z - eye.z) > 32) continue;
+      let w = wheels.get(c);
+      if (!w) wheels.set(c, (w = { roll: 0, gata: rnd() * 2, creak: rnd() * 3 }));
+      for (const [k, a, b, v] of [['roll', 0.11, 0.05, 1], ['gata', 1.5, 3.5, 1], ['creak', 2, 3, 0.9]])
+        if ((w[k] -= dt) <= 0) ((w[k] = a + rnd() * b), bus.emit('sfx', { k, x: p.x, z: p.z, v }));
+    }
+  if (now < slow) return;
+  slow = now + 400;
+  const n = eye.walk ? people(eye.x, eye.z) : 0,
+    [wv, river] = eye.walk ? waterAt(eye.x, eye.z) : [0, false],
+    k = rainK();
+  rate.people = n;
+  rate.near = min(1, Math.sqrt(n / 30)) * 0.09 * quiet(eye.x, eye.z);
+  rate.water = wv;
+  rate.river = river;
+  rate.rain = k * 0.11;
+  A.murmur.master.gain.setTargetAtTime(rate.near, ct, 0.6);
+  A.water.master.gain.setTargetAtTime(wv, ct, 0.5);
+  A.water.lp.frequency.setTargetAtTime(river ? 1250 : 2500, ct, 0.6);
+  A.water.mid.gain.setTargetAtTime(river ? 0.3 : 0.55, ct, 0.6);
+  if (k && !A.rain) {
+    const g = gain(0),
+      mod = gain(1),
+      s = loop(rainBuffer(), 4);
+    s.connect(mod).connect(g).connect(A.out);
+    sway(mod.gain, [[0.17, 0.14], [0.61, 0.05]]);
+    A.rain = { g, s };
+  }
+  if (A.rain) (A.rain.g.gain.setTargetAtTime(rate.rain, ct, 0.9), A.rain.s.playbackRate.setTargetAtTime(0.92 + 0.14 * k, ct, 0.8));
+  // 雷（雷の鳴る日の、降っている間だけ）
+  if (k && clock.now().thunder) {
+    if (!flash) flash = now + 3000 + rnd() * 5000;
+    else if (now > flash) {
+      const lag = 0.4 + rnd() * 3.6;
+      flash = now + 7000 + rnd() * 16000;
+      count.thunder = (count.thunder || 0) + 1;
+      thunder(ct + lag, 0.6 / (1 + lag * 0.45));
+    }
+  } else flash = 0;
+}
+
+// ── 入り切り ──
+const btn = document.createElement('button');
+btn.id = 'soundBtn';
+btn.setAttribute('aria-label', '音');
+btn.innerHTML = `<style>#soundBtn{position:fixed;top:calc(14px + env(safe-area-inset-top));right:calc(118px + env(safe-area-inset-right));width:48px;padding:0;background:var(--pane);display:grid;place-items:center}#soundBtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#soundBtn[aria-pressed=true] .off,#soundBtn[aria-pressed=false] .on{display:none}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>`;
+document.body.append(btn);
+const show = () => btn.setAttribute('aria-pressed', on);
+show();
+btn.onclick = () => {
+  on = !on;
+  localStorage.setItem(KEY, on ? '1' : '0');
+  show();
+  if (on) A ? A.ctx.resume() : start();
+  else A?.ctx.suspend();
+};
+for (const e of ['pointerdown', 'pointerup', 'keydown'])
+  addEventListener(e, (q) => {
+    if (!on || btn.contains(q.target)) return;
+    A ? A.ctx.state !== 'running' && !document.hidden && A.ctx.resume() : start();
+  });
+document.addEventListener('visibilitychange', () => A && (document.hidden || !on ? A.ctx.suspend() : A.ctx.resume()));
+export const info = () => ({ on, state: A?.ctx.state || null, live, count: { ...count }, ...rate, surface: last && surface(last.x, last.z) });

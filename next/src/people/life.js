@@ -43,10 +43,10 @@ const overWater = (o) => {
   }
   return false;
 };
+export const carts = []; // 朱雀大路の牛車（読むだけ。environment/sound.js が車輪の音に使う）
 export const crowd = { 官: [], 庶: [], 女: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
 export function load() {
-  const carts = [],
-    add = (i, x, z, r, len, lane, slow) => {
+  const add = (i, x, z, r, len, lane, slow) => {
       const t = i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
         k = robe(t, hash(i, 3)), // 衣の色・形は body.js（名前のある人・場面の人と同じ）
         kid = t === '女' && hash(i, 4) > 0.6 ? 0.82 : 1;
@@ -97,6 +97,7 @@ export function load() {
       x: (i % 2 ? 1 : -1) * (9 + hash(i, 31) * 8),
       z: i < 2 ? 800 + i * 46 : 950 + i * 215,
       s: 1,
+      r: 0,
       walk: [0.55, 60, hash(i, 32), 7],
       tint: [1, 1, 1, 2],
     });

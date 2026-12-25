@@ -90,6 +90,7 @@ function build() {
   foot.add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.5, 12).translate(0, 0.27, -0.1), iron), new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.32), iron));
   scene.add(ball, foot);
 }
+const sfx = (k, p, v) => bus.emit('sfx', { k, x: p.x, z: p.z, v });
 const say = (i, text) => talk.bubble(P[i].say, text);
 
 // ── 鞠を回す ──
@@ -103,12 +104,14 @@ function step() {
       const f = footOf(J, true),
         a = rnd() * PI * 2;
       J.rally = 0;
+      sfx('kemari.drop', f);
       say(floor(rnd() * N), J.early === K.t0 ? TALK.early : rnd() < 0.5 ? TALK.late : pick(TALK.drop));
       Object.assign(K, { kind: 'drop', h: ME, t0: t, dur: X.drop, from: f, rest: { x: f.x + cos(a) * 0.9, z: f.z + sin(a) * 0.9 } });
       break;
     }
     if (t <= K.t0 + K.dur) break;
     const t0 = K.t0 + K.dur;
+    if (t - t0 < 0.3) sfx('kemari.kick', ball.position);
     if (K.kind === 'drop') {
       // いちばん近い人が拾って、また始める
       const d = P.map((p) => hypot(p.x - K.rest.x, p.z - K.rest.z)),
@@ -216,6 +219,9 @@ function kick() {
   const b = ball.position;
   Object.assign(K, { prev: K.h, h: ME, to: j, t0: t, dur: 1.5 + rnd() * 0.4, hi: 3 + rnd() * 1.5, from: { x: b.x, z: b.z } });
   J.mine++;
+  sfx('kemari.mine', b);
+  const hit = TALK.count[J.rally + 1];
+  if (hit || (good && rnd() < 0.75)) sfx('oh', b, hit ? 1 : 0.75);
   note(good ? 'よい！' : t < end ? '少し早い' : '少し遅い');
   best(++J.rally);
   if (good && !TALK.count[J.rally] && rnd() < 0.6) say(j, pick(TALK.good));
