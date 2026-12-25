@@ -106,9 +106,14 @@ function phase(p, text) {
   } else b('もう一度', cast, 'main');
   b('やめる', close);
 }
+const splash = (v) => {
+  F.splashAt = T + 350 + Math.random() * 250;
+  bus.emit('sfx', { k: 'splash', x: F.hx, z: F.hz, v });
+};
 function cast() {
   Object.assign(F, { fish: pick(F.S.fish()), dist: 1, ten: 0, seed: Math.random() * 6, biteAt: T + 2500 + Math.random() * 7000 });
   phase('wait', '糸を垂らして、当たりを待つ…');
+  splash(0.6);
 }
 function strike() {
   if (F.phase === 'wait') return phase('done', '早すぎた。魚は逃げた');
@@ -126,6 +131,7 @@ function pull(dt) {
     say(F.state === 'calm' ? 'おとなしくなった。巻け' : '暴れだした！ 手を止めろ');
   }
   const wild = F.state === 'thrash';
+  if (wild && T > F.splashAt) splash(0.8);
   if (F.reel) {
     F.ten += (wild ? H.tenThrash : H.tenCalm) * dt;
     F.dist -= (wild ? 0.03 : H.reel[0] - b * H.reel[1]) * dt;
@@ -224,7 +230,7 @@ export function tick(now, dt, eye, cam) {
   if (F) {
     btn.hidden = true;
     if (!eye.walk || hypot(eye.x - F.S.x, eye.z - F.S.z) > 1.5) return close(); // 歩いて離れたら、やめる
-    if (F.phase === 'wait' && T > F.biteAt) phase('bite', '来た！ 今、合わせろ！');
+    if (F.phase === 'wait' && T > F.biteAt) (phase('bite', '来た！ 今、合わせろ！'), splash(1));
     else if (F.phase === 'bite' && T - F.since > 1100) phase('done', '遅かった。魚に逃げられた');
     else if (F.phase === 'fight') pull(dt);
     return draw(cam);

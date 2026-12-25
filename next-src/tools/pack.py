@@ -24,6 +24,10 @@ for top in ('src', 'vendor', 'data'):
     for d, _, fs in os.walk(os.path.join(root, top)):
         files += [os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/') for f in fs if not f.startswith('.')]
 files = sorted(f for f in files if f != 'data/packs.json')
+# 歩ける床（w_）があるのに tiles.json に印が無いと、壁を通り抜け、橋も渡れなくなる。bake.py のあとに bake_land.py を忘れた時に起きる
+mark = {n for n, v in json.load(open(os.path.join(root, 'data/tiles.json'))).items() if len(v) > 6 and v[6]}
+if not mark or mark != {'0_' + f[7:-3] for f in files if f.startswith('data/w_')}:
+    sys.exit('歩ける床の印が tiles.json と合いません。bake.py のあとに bake_land.py を動かしてください')
 cell = re.compile(r'data/([012werq])_(-?\d+)_(-?\d+)(\.bin)?\.gz$')
 groups, loose = {}, []
 for f in files:
