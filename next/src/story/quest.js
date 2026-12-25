@@ -59,13 +59,14 @@ export function gate(ids) {
 const BAG = 'heian2-bag',
   bag = JSON.parse(localStorage.getItem(BAG) || '{}');
 export const items = () => ({ ...bag });
-export function give(list, k = 1) {
+// quiet＝「もらった・渡した」の知らせを出さない
+export function give(list, k = 1, quiet = false) {
   for (const n of [].concat(list || [])) {
     if (k < 0 && !bag[n]) continue;
     bag[n] = (bag[n] || 0) + k;
     if (bag[n] <= 0) delete bag[n];
     localStorage.setItem(BAG, JSON.stringify(bag));
-    bus.emit('quest.item', { name: n, n: k });
+    bus.emit('quest.item', { name: n, n: k, quiet });
   }
 }
 

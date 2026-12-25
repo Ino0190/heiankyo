@@ -37,6 +37,7 @@ import * as town from './story/town.js';
 import * as carry from './story/carry.js';
 import * as kemari from './story/kemari.js';
 import * as fish from './story/fish.js';
+import * as yado from './story/yado.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
 import './ui/clock.js';
@@ -82,14 +83,17 @@ export function frame(now, still) {
   cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up, eye.z);
   cam.rotation.set(eye.pitch, eye.yaw, 0, 'YXZ');
   cam.fov = lerp(eye.fov * (cam.aspect < 1 ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
+  if (eye.room) yado.camera(cam);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
   U.uEye.value.copy(cam.position);
   light.aim(eye, half, far ? 760 : half * 0.82, ground);
-  tick.run({ now, dt, eye, cam, zoom: z, far });
-  pickLevels(cam);
+  const room = yado.scene();
+  tick.run({ now, dt, eye, cam, zoom: z, far }, room ? INDOOR : null);
+  if (room) R.toneMappingExposure = 1.05;
+  else pickLevels(cam);
   R.info.reset();
-  R.render(scene, cam);
+  R.render(room || scene, cam);
   stat.calls = R.info.render.calls;
   stat.tris = R.info.render.triangles;
   if (still) return;
@@ -107,6 +111,7 @@ export function frame(now, still) {
 }
 // 毎フレームの仕事の一覧（core/tick.js）。上から順に動く。2つ目の数＝何msおきか（0＝毎フレーム）
 const told = () => story;
+const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿']); // 部屋の中にいる間も動かす仕事
 tick.every('時計', 0, (f) => clock.tick(f.dt));
 tick.every('雨', 250, () => rain.tick());
 tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom));
@@ -122,6 +127,7 @@ tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told)
 tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
 tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
+tick.every('宿', 0, (f) => yado.tick(f.now), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
 tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
@@ -178,6 +184,7 @@ window.heian = {
   carry,
   fish,
   kemari,
+  yado,
   sound,
   street,
   music,
@@ -201,6 +208,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       town.load(L);
       carry.load(L);
       fish.load(L);
+      await yado.load();
       talk.source(town.folk); // 物語の人を先に、通行人を後に
       talk.source(voices.passers);
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });

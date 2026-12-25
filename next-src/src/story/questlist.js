@@ -5,6 +5,7 @@ import { whereAt } from '../people/day.js';
 import * as quest from './quest.js';
 import * as town from './town.js';
 import * as carry from './carry.js';
+import * as yado from './yado.js';
 /* 頼みごとの一覧：受けている頼みごとと、次に会う人。まだ受けていない頼みごとの、近くの入口も出す。
    次に会う人は書き置きを持たず、会話の条件（quest.leads）から毎回さがす。進んだことの知らせ（受けた・手がかり・済ませた・品）もここ */
 const ui = document.createElement('div');
@@ -42,7 +43,7 @@ function toast(t) {
 }
 const again = () => box.hidden || draw();
 bus.on('notice', ({ t }) => toast(t));
-bus.on('quest.item', ({ name, n }) => (toast(n > 0 ? `${name}をもらった` : `${name}を渡した`), again()));
+bus.on('quest.item', ({ name, n, quiet }) => (quiet || toast(n > 0 ? `${name}をもらった` : `${name}を渡した`), again()));
 bus.on('quest.gate', () => toast('門籍に名が載った'));
 bus.on('quest.set', ({ key, value }) => {
   if (quest.nameOf(key)) toast(`${quest.done(key) ? '頼みごとを済ませた' : value === 1 ? '頼みごとを受けた' : '手がかりを得た'}：${quest.nameOf(key)}`);
@@ -92,7 +93,7 @@ export function next(id) {
 }
 export function lists() {
   const ids = Object.keys(L.quests).filter((k) => !k.includes(':')),
-    going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id), c: carry.hint(id) })),
+    going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id), c: carry.hint(id) || yado.hint(id) })),
     fresh = ids
       .filter((k) => quest.get(k) < 1)
       .map((id) => ({ id, s: next(id) }))

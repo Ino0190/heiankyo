@@ -14,6 +14,9 @@ const sources = [];
 export const source = (f) => sources.push(f);
 let other = {}; // { roles(役)→役の一覧, remark(相手)→ひとこと }
 export const helpers = (o) => (other = o);
+// 会話の始めに足す選択肢（宿を借りる、など）。f(相手) → { label, node } か、何も返さない。node の選択肢の行き先は、関数・'$start'（始めに戻る）・'$end'
+const offers = [];
+export const offer = (f) => offers.push(f);
 const seen = new Map(); // id → near の1人（このコマの位置）
 const fromCast = (n) => {
   let o = seen.get(n.p.id);
@@ -73,7 +76,7 @@ function start(p) {
 }
 function show(id) {
   const { d, p } = open,
-    n = d.nodes[id];
+    n = typeof id === 'object' ? id : d.nodes[id];
   if (!n) {
     quest.note('無い節', d.id + '.' + id);
     return close();
@@ -88,7 +91,7 @@ function show(id) {
   const choice = (label, go) => {
     const b = document.createElement('button');
     b.textContent = label;
-    b.onclick = () => (go === '$end' ? close() : show(go));
+    b.onclick = () => (go === '$end' ? close() : typeof go === 'function' ? (close(), go()) : show(go === '$start' ? d.start || 's' : go));
     cs.append(b);
   };
   for (const c of n.c || []) {
@@ -96,12 +99,17 @@ function show(id) {
       const ok = quest.cond(c[2].if, { hour: hourNow(), who: p.id });
       if (ok !== true) continue;
     }
-    if (c[1] !== '$end' && !d.nodes[c[1]]) {
+    if (typeof c[1] === 'string' && c[1][0] !== '$' && !d.nodes[c[1]]) {
       quest.note('行き先の無い選択肢', d.id + '→' + c[1]);
       continue;
     }
     choice(c[0], c[1]);
   }
+  if (id === (d.start || 's'))
+    for (const f of offers) {
+      const o = f(p);
+      if (o) choice(o.label, o.node);
+    }
   if (n.end || !cs.childElementCount) choice('閉じる', '$end');
   cs.firstElementChild?.focus();
 }

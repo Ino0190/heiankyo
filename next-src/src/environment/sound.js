@@ -41,11 +41,12 @@ function ready() {
     for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
     out.gain.value = LEVEL;
     out.connect(audio.out);
-    A = { ctx, out, noise, on: true };
+    A = { ctx, out, noise, lv: LEVEL };
   }
-  if (A.on !== sw.on) {
-    A.on = sw.on;
-    A.out.gain.setTargetAtTime(sw.on ? LEVEL : 0, ctx.currentTime, 0.1);
+  const lv = sw.on ? (ear?.room ? LEVEL * 0.55 : LEVEL) : 0; // 部屋の中では、外の音を小さく
+  if (A.lv !== lv) {
+    A.lv = lv;
+    A.out.gain.setTargetAtTime(lv, ctx.currentTime, 0.1);
   }
   return sw.on;
 }
@@ -175,6 +176,10 @@ const SFX = {
   creak: [4, 60, (t, v) => {
     const f = 480 + rnd() * 120;
     tone(t, { type: 'sawtooth', f, glide: f * 0.8, g: 0.009 * v, d: 0.35, attack: 0.08 });
+  }],
+  // 背中のねじを巻く（宿で休んだ夜）
+  neji: [10, 60, (t) => {
+    for (let i = 0; i < 9; i++) tin(t + 0.15 + i * 0.34, 0.03);
   }],
 };
 // ── 知らせを受けて鳴らす ──
@@ -344,14 +349,15 @@ export function tick(now, dt, eye) {
   T = now;
   ear = eye;
   // 足音：歩いた道のりで1歩ずつ。飛んだ時（場所のボタン）は鳴らさない
-  const d = last ? hypot(eye.x - last.x, eye.z - last.z) : 0;
-  last = { x: eye.x, z: eye.z };
+  const at = eye.room || eye, // 部屋の中では、部屋の中の位置
+    d = last ? hypot(at.x - last.x, at.z - last.z) : 0;
+  last = { x: at.x, z: at.z };
   if (eye.walk && d > 0.001 && d < 2) {
     const run = d / max(dt, 0.001) > 7;
     walked += d / (run ? 3 : 1.55);
     if (walked >= 1) {
       walked %= 1;
-      const s = surface(eye.x, eye.z);
+      const s = eye.room ? (eye.room.y > 0.3 ? 'wood' : eye.room.floor) : surface(eye.x, eye.z);
       count['step.' + s] = (count['step.' + s] || 0) + 1;
       if (ready()) step(A.ctx.currentTime + 0.005, s, run);
     }
