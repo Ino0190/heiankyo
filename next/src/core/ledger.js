@@ -29,4 +29,4 @@ export const LOD = { near: 110, mid: 620, ditch: 460 }; // 建物の「近」「
 export const TALK = { reach: 3, bubbles: 3, bubbleSec: 6 }; // 話せる距離(m)・吹き出しの同時の数・出ている秒
 export const EAVES = { reach: 70, fine: 22, step: 4 }; // 軒先の瓦を描く距離、細かい形にする距離、詰め直すまでに動く距離
 export const TREES = { near: 70, willow: 45 }; // 今の版の木の形（葉の板）を使う距離(m)。その先は新しい土台の丸い塊（treeshapes.js）。willow＝柳の距離（今の版の柳は1本 3,600 三角形と重く、70m では楼上で上限を超えた）。季節（花・紅葉・落葉）は environment/season.js
-export const PERSON = { near: 25, named: 45, mid: 160, far: 900, reach: 260 }; // 人の姿を替える距離(m)。near＝今の版の姿（群衆。30m では楼上の夜で三角形が上限を超えた）、named＝名前のある人の今の版の姿（人数が少ない）、reach＝名前のある人を描く距離
+export const PERSON = { near: 40, named: 45, mid: 160, far: 900, reach: 260 }; // 人の姿を替える距離(m)。near＝今の版の姿（群衆。建物の見えない分を描かなくしたので、25m から延ばした）、named＝名前のある人の今の版の姿（人数が少ない）、reach＝名前のある人を描く距離

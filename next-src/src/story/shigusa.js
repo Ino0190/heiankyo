@@ -9,6 +9,8 @@ import { standY, dancing } from '../people/body.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as post from './post.js';
+import * as tsuite from './tsuite.js';
+import * as utsusu from './utsusu.js';
 /* しぐさ：お辞儀・手を振る・祈る・座る・笛を吹く。お辞儀と手を振るのには、16m までの人が返す（動きは素材「人」の頂点シェーダー。知らせは U.uAct）。
    社寺や辻の神（data/sugo.json の worship 16か所）の前で祈ると、参拝になる。
    笛は「犬丸の竹笛」をもらってから。吹き続けると、9秒で笙、20秒で篳篥、32秒で鼓が加わる（今の版の HEIAN_FUE_SESSION のまま）。聞く人は、近くの道から歩いてくる
@@ -81,14 +83,16 @@ ui.innerHTML = `<style>
 #blessing{position:fixed;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(420px,calc(100% - 32px));text-align:center;z-index:6;pointer-events:none;background:rgba(250,244,232,.95);color:#2a1a12;border-radius:10px;padding:14px 22px;transition:opacity .6s;opacity:0}
 #blessing b{font-size:18px}#blessing p{margin:6px 0 0;font-size:16px;line-height:1.7}#blessing small{font-size:13px;opacity:.75}
 @media (max-width:600px){#actMenu{bottom:calc(192px + env(safe-area-inset-bottom))}}
+@media (max-height:600px){#actMenu div{grid-template-columns:auto auto}}
 body.playing #actMenu,body.riding #actMenu,body.indoors #actMenu{display:none}
-</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="fue">笛を吹く</button></div><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
+</style><div id="actMenu" hidden><div hidden><button data-k="bow">お辞儀</button><button data-k="wave">手を振る</button><button data-k="pray">祈る</button><button data-k="sit">座る</button><button data-k="odori">踊る</button><button data-k="tsuite">ついていく</button><button data-k="utsusu">写す</button><button data-k="fue">笛を吹く</button></div><button aria-expanded="false">しぐさ</button></div><div id="blessing" role="status"></div>`;
 document.body.append(ui);
 const menu = ui.querySelector('#actMenu'),
   list = menu.firstElementChild,
   btn = menu.lastElementChild,
   card = ui.querySelector('#blessing');
 btn.onclick = () => {
+  if (tsuite.on()) return tsuite.stop('ついていくのをやめた');
   if (A && LONG[A.k]) return stop();
   list.hidden = !list.hidden;
   btn.setAttribute('aria-expanded', String(!list.hidden));
@@ -98,7 +102,7 @@ list.onclick = (e) => {
   if (k) (list.hidden = true), btn.setAttribute('aria-expanded', 'false'), act(k);
 };
 const LONG = { sit: '立つ', fue: '笛をやめる', odori: '踊りをやめる' }; // やめるまで続くしぐさ
-const KEYS = { KeyQ: 'odori', KeyB: 'bow', KeyG: 'wave', KeyV: 'pray', KeyC: 'sit', KeyY: 'fue' };
+const KEYS = { KeyX: 'tsuite', KeyP: 'utsusu', KeyQ: 'odori', KeyB: 'bow', KeyG: 'wave', KeyV: 'pray', KeyC: 'sit', KeyY: 'fue' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.repeat || e.metaKey || e.ctrlKey || menu.hidden || document.body.matches('.playing,.riding,.indoors')) return;
   const k = KEYS[e.code];
@@ -106,9 +110,12 @@ addEventListener('keydown', (e) => {
 });
 const hasFlute = () => !!quest.items()[FLUTE] || quest.done('kuruma_nukarumi');
 
+let following = false;
 export function act(k) {
   if (!eyeNow?.walk || talk.isOpen()) return;
   if (k === 'fue' && !hasFlute()) return;
+  if (k === 'utsusu') return utsusu.shoot();
+  if (k === 'tsuite') return tsuite.on() ? tsuite.stop('ついていくのをやめた') : tsuite.start(eyeNow);
   if (A) stop();
   if (!hands) build();
   A = { k, t: 0, x: eyeNow.x, z: eyeNow.z };
@@ -280,6 +287,8 @@ export function tick(dt, eye, cam) {
   T += dt;
   menu.hidden = !eye.walk || !!eye.ride || talk.isOpen() || !!eye.room;
   list.lastElementChild.hidden = !hasFlute();
+  list.querySelector('[data-k=tsuite]').hidden = !tsuite.can();
+  if (tsuite.on() !== following) (following = tsuite.on()), (btn.textContent = following ? 'ついていくのをやめる' : 'しぐさ');
   if (U.uAct.value.w && T - crowdAt > 6) U.uAct.value.w = 0;
   if (bless > 0 && (bless -= dt) < 0.6) card.style.opacity = 0;
   if (ring) listeners(dt);
