@@ -198,6 +198,11 @@ const SFX = {
     for (let i = 0, n = 2 + ((rnd() * 3) | 0); i < n; i++) tone(t + i * 0.11, { f: f * (i % 2 ? 0.88 : 1), glide: f * 0.7, g: 0.02, d: 0.09, attack: 0.01 });
   }],
   kaze: [10, 60, (t) => hiss(t, { type: 'lowpass', f: 420, q: 0.6, g: 0.06, d: 3.4, attack: 1.4, sweep: [240, 520] })],
+  // 棹：水を押して、しずくが落ちる
+  sao: [8, 40, (t, v) => {
+    hiss(t, { type: 'bandpass', f: 520, q: 0.7, g: 0.05 * v, d: 0.6, attack: 0.18, sweep: [380, 900] });
+    for (let i = 0; i < 4; i++) tone(t + 0.5 + i * 0.09 + rnd() * 0.05, { f: 900 + rnd() * 700, glide: 1500 + rnd() * 500, g: 0.008 * v, d: 0.05 });
+  }],
   // 門をたたいて、きしんで開く
   mon: [10, 60, (t) => {
     for (let i = 0; i < 3; i++) (tone(t + i * 0.17, { type: 'triangle', f: 150, glide: 80, g: 0.12, d: 0.12 }), hiss(t + i * 0.17, { type: 'lowpass', f: 700, q: 0.7, g: 0.08, d: 0.06 }));
@@ -382,7 +387,7 @@ export function tick(now, dt, eye) {
   const at = eye.room || eye, // 部屋の中では、部屋の中の位置
     d = last ? hypot(at.x - last.x, at.z - last.z) : 0;
   last = { x: at.x, z: at.z };
-  if (eye.walk && d > 0.001 && d < 2) {
+  if (eye.walk && !eye.ride && d > 0.001 && d < 2) {
     const run = d / max(dt, 0.001) > 7;
     walked += d / (run ? 3 : 1.55);
     if (walked >= 1) {
