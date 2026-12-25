@@ -87,7 +87,10 @@ function apply(s, k) {
   const st = stageOf(s.sp, quest.get(s.sp.q)),
     hide = !!st.hide;
   if (st.give && !s.gaveNoted) {
-    quest.note('まだ扱わない', 'give ' + st.give);
+    const it = s.sp.items?.[st.give],
+      k = 'heian2-got-' + st.give;
+    if (!it) quest.note('まだ扱わない', 'give ' + st.give);
+    else if (!localStorage.getItem(k)) localStorage.setItem(k, '1'), quest.give(it.name); // 場面を済ませた礼（犬丸の竹笛など）。1度だけ
     s.gaveNoted = true;
   }
   for (const [id, o] of Object.entries(s.P)) {

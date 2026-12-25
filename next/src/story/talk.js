@@ -91,6 +91,7 @@ function show(id) {
     return close();
   }
   box.querySelector('p').textContent = quest.said(pick(n.t));
+  if (!d.only && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: box.querySelector('p').textContent });
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
   quest.give(n.give);

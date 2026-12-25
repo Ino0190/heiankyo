@@ -274,6 +274,7 @@ export function tick(dt, eye) {
       G.phase = 'done';
       G.win = G.me.alive || (!G.op.alive && G.me.t >= G.op.t && !G.me.out);
       S.best = max(S.best, G.me.t);
+      bus.emit('note', { t: `童と独楽の${G.mode === 'battle' ? 'ぶつけ合い' : '長回し'}をして、${G.win ? '勝った' : '負けた'}。` });
       talk.bubble(G.k.p, pick(G.me.out || G.op.out ? SAY.out : G.win ? SAY.win : SAY.lose));
       if (G.win && !S.win++) quest.give('栗', 2); // 初めて勝った礼（今の版と同じ）
       localStorage.setItem(KEY, JSON.stringify(S));

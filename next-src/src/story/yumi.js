@@ -349,6 +349,7 @@ function landed(dx, dy, p, shake) {
   S[b] = max(S[b], sum);
   const say = c >= 2 ? '見事。正月の射礼に出ても恥ずかしくないぞ' : n === 3 ? '三本とも的に入れたか。風もよう見ておる' : n === 2 ? '筋はよい。満ちるまで待てば、もっと中る' : n === 1 ? '一本は的に入った。矢の落ちと風を見るのだ' : 'はは、垜の土が喜んでおる。黒星の上と風上を狙え';
   msg.textContent = `合計 ${sum}点／30点（最高 ${S[b]}点${rec ? '・更新' : ''}）　${who(G.site)}「${say}」`;
+  bus.emit('note', { t: `${G.site.name}の射場で${G.far ? '遠射' : '弓'}を射させてもらった。約${G.m}mを三本で${sum}点。${who(G.site)}は「${say}」と言った。` });
   if (n >= 2 && S.day !== clock.now().day) (S.day = clock.now().day), quest.give('米'); // 褒美は1日に1度
   save();
   go.textContent = 'もう一度';

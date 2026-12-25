@@ -226,6 +226,26 @@ const SFX = {
     tone(t, { type: 'triangle', f: 900 + rnd() * 200, glide: 620, g: 0.09 * v, d: 0.06 });
     hiss(t, { f: 2100, q: 2, g: 0.07 * v, d: 0.04 });
   }],
+  // しぐさ：鉄の腰がきしむお辞儀、手を振る、手を合わせる
+  'act.bow': [5, 30, (t) => {
+    for (const [a, f0, f1] of [[0.05, 520, 380], [1.2, 380, 520]]) (tone(t + a, { type: 'sawtooth', f: f0, glide: f1, g: 0.03, d: 0.32, attack: 0.06 }), hiss(t + a, { f: 1600, q: 6, g: 0.05, d: 0.3, attack: 0.05 }));
+    tin(t + 0.5, 0.03);
+  }],
+  'act.wave': [5, 30, (t) => {
+    for (let i = 0; i < 6; i++) tin(t + 0.3 + i * 0.25, 0.012);
+  }],
+  'act.pray': [5, 30, (t) => {
+    for (const [a, f] of [[0.5, 3520], [0.53, 4435], [0.58, 3729]]) tone(t + a, { f, g: 0.014, d: 1.1 });
+  }],
+  // 双六：筒を振って賽を転がす、石を置く
+  sugo: [12, 60, (t, v) => {
+    for (let j = 0; j < 9; j++) hiss(t + j * 0.15 + rnd() * 0.05, { f: 1700 + rnd() * 900, q: 3, g: 0.06 * v, d: 0.035 });
+    for (let j = 0; j < 3; j++) (hiss(t + 1.6 + j * 0.09, { f: 950 + rnd() * 300, q: 2.2, g: 0.14 * v * (1 - j * 0.25), d: 0.05 }), tone(t + 1.6 + j * 0.09, { type: 'triangle', f: 420 + rnd() * 80, g: 0.035 * v, d: 0.06 }));
+  }],
+  'sugo.ishi': [8, 40, (t, v) => {
+    hiss(t, { f: 1100, q: 3, g: 0.12 * v, d: 0.04 });
+    tone(t, { type: 'triangle', f: 520, glide: 380, g: 0.05 * v, d: 0.06 });
+  }],
   // 品を受け渡す
   mise: [5, 30, (t) => {
     for (let i = 0; i < 3; i++) hiss(t + i * 0.07, { f: 1900 - i * 300, q: 1.2, g: 0.045, d: 0.05 });

@@ -48,6 +48,9 @@ import * as post from './story/post.js';
 import * as yumi from './story/yumi.js';
 import * as koma from './story/koma.js';
 import * as mise from './story/mise.js';
+import * as sugo from './story/sugo.js';
+import * as shigusa from './story/shigusa.js';
+import * as kikigaki from './story/kikigaki.js';
 import * as tsukai from './story/tsukai.js';
 import * as questlist from './story/questlist.js';
 import * as tick from './core/tick.js';
@@ -91,8 +94,8 @@ export function frame(now, still) {
   U.uMist.value = light.sky.mist * (1 - z * 0.8);
   R.toneMappingExposure = light.sky.exposure;
   deck += ((eye.walk ? floorAt(eye.x, eye.z) : 0) - deck) * min(1, dt * 9);
-  cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up, eye.z);
-  cam.rotation.set(eye.pitch, eye.yaw, 0, 'YXZ');
+  cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up - (eye.dip || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
+  cam.rotation.set(eye.pitch + (eye.nod || 0), eye.yaw, 0, 'YXZ');
   cam.fov = lerp(eye.fov * (cam.aspect < 1 ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
   if (eye.room) yado.camera(cam);
   cam.updateProjectionMatrix();
@@ -145,6 +148,9 @@ tick.every('荷舟', 0, (f) => fune.tick(f.now, f.dt, f.eye), told);
 tick.every('鳥羽津', 0, (f) => tsu.tick(f.dt, f.eye), told);
 tick.every('射場', 0, (f) => yumi.tick(f.dt, f.eye, f.cam), told);
 tick.every('独楽', 0, (f) => koma.tick(f.dt, f.eye), told);
+tick.every('盤双六', 0, (f) => sugo.tick(f.dt, f.eye), told);
+tick.every('しぐさ', 0, (f) => shigusa.tick(f.dt, f.eye, f.cam), told);
+tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
@@ -211,6 +217,9 @@ window.heian = {
   yumi,
   koma,
   mise,
+  sugo,
+  shigusa,
+  kikigaki,
   uranai,
   sound,
   street,
@@ -243,6 +252,9 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       post.load(L);
       mise.load();
       yumi.load();
+      kikigaki.load(L, places);
+      await sugo.load();
+      await shigusa.load();
       await fune.load();
       await waka.load(L);
       talk.source(town.folk); // 物語の人を先に、通行人を後に

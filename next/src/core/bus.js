@@ -12,6 +12,7 @@
    quest.gate  { id }          門の許しが出た（story/quest.js）
    quest.item  { name, n }     品をもらった・渡した（story/quest.js）
    sfx         { k, x, z, v }  音を鳴らす。k は environment/sound.js の SFX の名前、x,z は鳴る所、v は大きさ（省くと、その場で普通の大きさ）
+   note        { who, id, t }  聞いた言葉・したことを、聞き書き帳に書く（who が無ければ鉄の童がしたこと。story/talk.js ほか → story/kikigaki.js）
    notice      { t }           画面の上に短く出す（story/carry.js → story/questlist.js） */
 const ears = new Map();
 export function on(type, fn) {
