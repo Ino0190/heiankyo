@@ -1,4 +1,4 @@
-import { THREE, sin, cos, col } from '../core/core.js';
+import { THREE, sin, cos, PI, col } from '../core/core.js';
 import { PERSON } from '../core/ledger.js';
 import * as bus from '../core/bus.js';
 import { U } from '../environment/air.js';
@@ -34,6 +34,36 @@ export const nearShape = (type, variant = 0) => {
   const s = personNear(type, variant);
   return s.geo ? s.geo() : s.clone();
 };
+// 童の形：烏帽子を外し、左右に みずら を結う（耳の横で束ねた髪）
+export function childShape() {
+  const g = nearShape('庶', 0),
+    a = g.attributes,
+    keep = [],
+    n = a.position.count;
+  for (let i = 0; i < n; i += 3) {
+    const hat = a.aM.getX(i) === 0 && a.color.getX(i) < 0.015 && [0, 1, 2].some((k) => a.position.getY(i + k) > 1.42);
+    if (!hat) keep.push(i, i + 1, i + 2);
+  }
+  const add = [];
+  for (const s of [-1, 1]) {
+    const h = new THREE.SphereGeometry(0.062, 12, 9).toNonIndexed().scale(0.8, 1.25, 0.95).translate(s * 0.205, 1.31, -0.01),
+      t = new THREE.CylinderGeometry(0.036, 0.036, 0.022, 10).toNonIndexed().rotateZ(PI / 2).translate(s * 0.182, 1.38, -0.01);
+    add.push([h, [0.022, 0.013, 0.01]], [t, [0.62, 0.1, 0.07]]);
+  }
+  const out = new THREE.BufferGeometry();
+  for (const k in a) {
+    const z = a[k].itemSize,
+      v = [];
+    for (const i of keep) for (let c = 0; c < z; c++) v.push(a[k].array[i * z + c]);
+    for (const [q, rgb] of add)
+      for (let i = 0; i < q.attributes.position.count; i++)
+        if (k === 'color') v.push(...rgb);
+        else if (q.attributes[k]) for (let c = 0; c < z; c++) v.push(q.attributes[k].array[i * z + c]);
+        else for (let c = 0; c < z; c++) v.push(0);
+    out.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), z));
+  }
+  return out;
+}
 export const farShape = (type) => person(type, true).geo();
 // 描くための形の入れ物。歩き方 iW（速さ・道のり・ずらし・横幅）と色 iC（rgb・どう動くか）と坂 iW2 を、1人ずつ持つ
 // iC.a：1=道を往復する人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人・場面の人） 4=置いた場所で片足を振り上げる人（蹴鞠）

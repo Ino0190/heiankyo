@@ -1,5 +1,5 @@
 import { THREE, floor, abs, hypot, col } from '../core/core.js';
-import { bodies, nearShape, kindOf, standY, variants } from '../people/body.js';
+import { bodies, childShape, nearShape, kindOf, standY, variants } from '../people/body.js';
 import * as clock from '../environment/clock.js';
 import { tagsAt } from './voices.js';
 import * as quest from './quest.js';
@@ -67,7 +67,7 @@ export const present = (o, h) =>
 function build(o) {
   const p = o.data,
     type = p.female ? '女' : kindOf(p.who),
-    m = bodies(nearShape(type, floor(abs(o.x)) % variants(type)), 1),
+    m = bodies(p.child ? childShape() : nearShape(type, floor(abs(o.x)) % variants(type)), 1),
     c = col(p.robe ?? 0x6b6a45),
     a = m.geometry.attributes;
   // 年寄り：髪の黒だけを白くする（目の黒は、もっと暗い別の色）

@@ -66,19 +66,27 @@ export async function load(L) {
   });
   // 今の版は長さが 0.1m 単位なので、town.js に渡す時は 10 倍にする
   const one = (q, name, hid, life) => ({ x: q.x * 10, z: q.z * 10, who: q.who, name, hid, child: q.child, female: q.female, robe: q.robe, face: q.face, says: life });
+  for (const k of K) quest.word('waka:home' + k.i, () => !k.away);
   town.add(
     K.map((k) => ({
       id: 'tako' + k.i,
       hours: HOURS,
       showIf: '!rain&!snow',
-      people: [one(k.waka, '若君', 'waka' + k.i, null), ...k.see.map((q) => one(q, q.child ? '童' : q.female ? '女' : '庶民', null, q.child ? LIFE.seeKid : LIFE.see))],
+      people: [{ ...one(k.waka, '若君', 'waka' + k.i, null), showIf: 'waka:home' + k.i }, ...k.see.map((q) => one(q, q.child ? '童' : q.female ? '女' : '庶民', null, q.child ? LIFE.seeKid : LIFE.see))],
     })),
   );
   L.dialogs.push(...K.map((k) => dialog(k)));
 }
+// 続きの話（waka.js）が使う口：凧と若君を引っこめる・若君に足す選択肢・挨拶の差し替え
+let more = () => [],
+  greeting = () => null;
+export const choices = (f) => (more = f);
+export const greet = (f) => (greeting = f);
+export const away = (i, v) => K[i] && (K[i].away = v);
+export const boy = (i) => who(K[i]);
 const lent = () => !!yado.info().at.tei;
 quest.word('tako:lent', lent);
-quest.made('@wakaHello', () => (lent() ? '鉄の童、来たか！ 今日は何して遊ぶ？' : pick(LIFE.waka)));
+quest.made('@wakaHello', () => greeting() || (lent() ? '鉄の童、来たか！ 今日は何して遊ぶ？' : pick(LIFE.waka)));
 const dialog = (k) => ({
   id: 'waka' + k.i, hid: 'waka' + k.i, title: '若君', start: 's', if: 'robot',
   nodes: {
@@ -90,9 +98,12 @@ const dialog = (k) => ({
         ['なぞなぞをする', () => riddle(k), { if: 'tako:lent' }],
         ['また今度', '$end'],
       ],
+      more: () => (lent() && here(k) ? more(k.i) : []),
     },
   },
 });
+// 部屋を貸してくれた邸の若君か
+const here = (k) => Math.abs((yado.info().at.tei?.x ?? 1e9) - k.gate[0]) < 1;
 const who = (k) => (k.p ||= town.find('waka' + k.i));
 // 一日に一度、家司から唐菓子
 function pay() {
@@ -293,8 +304,8 @@ export function tick(now, dt, eye) {
   const h = clock.now().hour,
     fine = h >= HOURS[0] && h < HOURS[1] && clock.now().weather !== 'rain';
   for (const k of K) {
-    k.on = fine;
-    const near = fine && hypot(k.waka.x - eye.x, k.waka.z - eye.z) < FAR;
+    k.on = fine && !k.away;
+    const near = k.on && hypot(k.waka.x - eye.x, k.waka.z - eye.z) < FAR;
     k.m.visible = k.l.visible = near;
     if (!near) continue;
     if (F?.k === k) (k.len = F.len), (k.elev = F.elev);
