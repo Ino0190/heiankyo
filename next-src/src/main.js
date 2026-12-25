@@ -52,6 +52,10 @@ import * as sugo from './story/sugo.js';
 import * as shigusa from './story/shigusa.js';
 import * as kikigaki from './story/kikigaki.js';
 import * as itonami from './people/itonami.js';
+import * as ikimono from './world/ikimono.js';
+import * as hiroi from './story/hiroi.js';
+import * as tsuite from './story/tsuite.js';
+import * as utsusu from './story/utsusu.js';
 import * as yields from './people/yield.js';
 import * as hyakki from './story/hyakki.js';
 import * as niage from './story/niage.js';
@@ -113,6 +117,7 @@ export function frame(now, still) {
   else pickLevels(cam);
   R.info.reset();
   R.render(room || scene, cam);
+  utsusu.after(R.domElement, eye);
   stat.calls = R.info.render.calls;
   stat.tris = R.info.render.triangles;
   if (still) return;
@@ -152,6 +157,8 @@ tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // �
 tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
 tick.every('荷舟', 0, (f) => fune.tick(f.now, f.dt, f.eye), told);
 tick.every('百鬼夜行', 0, (f) => hyakki.tick(f.dt, f.eye, f.cam), told);
+tick.every('落ちている物', 0, (f) => hiroi.tick(f.now, f.eye, f.cam), told);
+tick.every('ついていく', 0, (f) => tsuite.tick(f.now, f.dt, f.eye), told);
 tick.every('河岸', 0, (f) => niage.tick(f.dt, f.eye), told);
 tick.every('鳥羽津', 0, (f) => tsu.tick(f.dt, f.eye), told);
 tick.every('射場', 0, (f) => yumi.tick(f.dt, f.eye, f.cam), told);
@@ -162,6 +169,7 @@ tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
+tick.every('生き物', 0, (f) => ikimono.tick(f.now, f.eye));
 tick.every('道を譲る', 0, (f) => yields.tick(f.eye));
 tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
 tick.every('曲', 200, (f) => music.tick(f.eye), told);
@@ -186,6 +194,7 @@ await Promise.all([
 ]);
 life.load();
 await street.load(); // 町の声が人の一覧を読む前に、市の人を足しておく
+ikimono.load().catch((e) => console.error('生き物を読めません', e));
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
 light.settle();
@@ -232,6 +241,10 @@ window.heian = {
   itonami,
   niage,
   hyakki,
+  ikimono,
+  hiroi,
+  tsuite,
+  utsusu,
   hentsugi,
   uranai,
   sound,
@@ -266,6 +279,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       mise.load();
       yumi.load();
       kikigaki.load(L, places);
+      utsusu.load(places);
       voices.more(itonami.folk);
       itonami.partner(talk.partner);
       await itonami.load();

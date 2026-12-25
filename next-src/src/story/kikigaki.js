@@ -3,6 +3,7 @@ import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
 import * as jisseki from './jisseki.js';
+import * as utsusu from './utsusu.js';
 /* 聞き書き帳：聞いた言葉、鉄の童がしたこと、会った人、見つけた場所、調べ書き。画面は「頼みごと」の札（questlist.js）の2つめの面に出す
    書くことは、知らせ note で届く（talk.js・各遊び）。調べ書き・記録の先・都の空気・右大臣をめぐる一年は、今の版の HEIAN_LINES.notebook の条件と文のまま
    保存は heian2-notes（新しい順に400まで）と heian2-found（見つけた場所） */
@@ -87,7 +88,7 @@ const el = (t, x, c) => {
   return e;
 };
 const css = document.createElement('style');
-css.textContent = `#qBox .kk{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}#qBox .kk button{min-height:38px;padding:0 12px;font-size:15px;background:rgba(255,255,255,.1);border-radius:19px;white-space:nowrap}#qBox .kk button[aria-pressed=true]{background:var(--red)}
+css.textContent = `#qBox .pics{display:flex;flex-wrap:wrap;gap:6px}#qBox .pics img{height:96px;border-radius:3px}#qBox .kk{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}#qBox .kk button{min-height:38px;padding:0 12px;font-size:15px;background:rgba(255,255,255,.1);border-radius:19px;white-space:nowrap}#qBox .kk button[aria-pressed=true]{background:var(--red)}
 #qBox input[type=search]{width:100%;min-height:42px;box-sizing:border-box;font:inherit;font-size:16px;color:inherit;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:0 12px;margin-bottom:6px}
 #qBox .memo{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.14)}#qBox .memo small{color:#e8b48c;opacity:1;margin-bottom:3px}#qBox .memo p{margin:0;white-space:pre-line}#qBox .memo .kk{margin:7px 0 0}#qBox .memo .kk button{min-height:34px;font-size:14px}
 #qBox .memo .tell{margin-top:7px;padding:9px 12px;border-left:3px solid #c9973b;background:rgba(201,151,59,.12);font-size:15px}#qBox .faint{opacity:.7}#qBox .lead{margin-bottom:8px;opacity:.85}`;
@@ -179,6 +180,14 @@ const PAGES = {
       if (where.length) box.append(memo('行った所', where.join('・')));
       if (who.length) box.append(memo('話した人', who.join('・')));
       const did = l.filter((q) => !q.w);
+      const pics = utsusu.of(d);
+      if (pics.length) {
+        const m = memo('写した絵'),
+          row = el('div', null, 'pics');
+        for (const q of pics) row.append(Object.assign(el('img'), { src: q.u, alt: q.t }));
+        m.append(row);
+        box.append(m);
+      }
       if (did.length) box.append(memo('したこと', did.map((q) => q.t).join('\n')));
     }
   },
