@@ -203,6 +203,33 @@ const SFX = {
     hiss(t, { type: 'bandpass', f: 520, q: 0.7, g: 0.05 * v, d: 0.6, attack: 0.18, sweep: [380, 900] });
     for (let i = 0; i < 4; i++) tone(t + 0.5 + i * 0.09 + rnd() * 0.05, { f: 900 + rnd() * 700, glide: 1500 + rnd() * 500, g: 0.008 * v, d: 0.05 });
   }],
+  // 弓：引く時のきしみ、弦の鳴り、的の板、垜の土
+  'yumi.hiku': [5, 40, (t) => {
+    for (let i = 0; i < 6; i++) tone(t + i * 0.2 + rnd() * 0.05, { type: 'sawtooth', f: 150 + i * 14, glide: 130 + i * 14, g: 0.006, d: 0.09 });
+  }],
+  'yumi.tsuru': [8, 60, (t, v) => {
+    tone(t, { type: 'triangle', f: 210, glide: 95, g: 0.09 * v, d: 0.22 });
+    hiss(t, { type: 'highpass', f: 2500, q: 0.7, g: 0.05 * v, d: 0.06 });
+    hiss(t + 0.03, { q: 1.2, g: 0.03 * v, d: 0.3, sweep: [2600, 900] });
+  }],
+  'yumi.mato': [20, 90, (t, v) => {
+    hiss(t, { f: 1500, q: 4, g: 0.2 * v, d: 0.05 });
+    tone(t, { type: 'triangle', f: 330, glide: 180, g: 0.08 * v, d: 0.09 });
+  }],
+  'yumi.tsuchi': [20, 90, (t, v) => hiss(t, { type: 'lowpass', f: 500, q: 0.8, g: 0.16 * v, d: 0.09 })],
+  // 独楽：放つ音と、ぶつかる音
+  'koma.go': [5, 30, (t) => {
+    hiss(t, { f: 1300, q: 1.4, g: 0.055, d: 0.09 });
+    tone(t, { type: 'triangle', f: 330, glide: 520, g: 0.035, d: 0.15 });
+  }],
+  'koma.hit': [5, 40, (t, v) => {
+    tone(t, { type: 'triangle', f: 900 + rnd() * 200, glide: 620, g: 0.09 * v, d: 0.06 });
+    hiss(t, { f: 2100, q: 2, g: 0.07 * v, d: 0.04 });
+  }],
+  // 品を受け渡す
+  mise: [5, 30, (t) => {
+    for (let i = 0; i < 3; i++) hiss(t + i * 0.07, { f: 1900 - i * 300, q: 1.2, g: 0.045, d: 0.05 });
+  }],
   // 門をたたいて、きしんで開く
   mon: [10, 60, (t) => {
     for (let i = 0; i < 3; i++) (tone(t + i * 0.17, { type: 'triangle', f: 150, glide: 80, g: 0.12, d: 0.12 }), hiss(t + i * 0.17, { type: 'lowpass', f: 700, q: 0.7, g: 0.08, d: 0.06 }));

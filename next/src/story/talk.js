@@ -114,7 +114,7 @@ function show(id) {
     }
     choice(c[0], c[1]);
   }
-  if (id === (d.start || 's'))
+  if (id === (d.start || 's') && !d.only) // only＝よその選択肢を足さない会話（店・独楽など）
     for (const f of offers) {
       const o = f(p);
       if (o) choice(o.label, o.node);

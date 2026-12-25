@@ -6,11 +6,12 @@ import { scene } from '../presentation/scatter.js';
 import { bodies, nearShape } from '../people/body.js';
 import * as terrain from '../world/terrain.js';
 import { wallAt, floorAt } from '../world/solid.js';
+import * as tsu from './tsu.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 /* 荷舟：堀川と西堀川の、二条・四条・市・九条の船着場を結ぶ渡し。船頭に頼むと乗れる。橋の下では頭を下げる。
    舟の形・船着場・橋の場所・船賃・船頭の言葉は、今の版の HEIAN_BOAT のまま（data/fune.json は tools/export_fune.mjs が書き出す）。
-   今の版にある九条より南（南の田の村・鳥羽津）へは、まだ行かない。
+   堀川の舟は、九条から堀川の下流と鴨川を下り、南の田の村と鳥羽津まで行く（道筋と水の高さは data/fune.json の south）。港は tsu.js。
    乗っている間は eye.ride を立て、eye.y（舟の床の高さ）と eye.up（座った目の高さ）で目の場所を決める */
 const HOURS = [5, 19],
   SPEED = 4.5,
@@ -43,6 +44,8 @@ let D = null,
 
 export async function load() {
   D = await (await fetch('data/fune.json')).json();
+  south(D.lines[0]);
+  await tsu.load();
   const g = new THREE.BufferGeometry(),
     ib = new THREE.InterleavedBuffer(new Float32Array(D.hull), 9);
   ['position', 'normal', 'color'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, 3, i * 3)));
@@ -91,13 +94,50 @@ export async function load() {
       a.iC.set([c.r, c.g, c.b, 3]);
       man.visible = false;
       const v = new THREE.Vector3();
-      const b = { i, li, L, S, z: S.z, lat: S.lat, dir: -1, o, pole, man, v, yaw: 0, roll: 0, ph: 0, half: 0, stoop: 0 };
+      const b = { i, li, L, S, x: river(L, S.z).x, z: S.z, lat: S.lat, dir: -1, o, pole, man, v, yaw: 0, roll: 0, ph: 0, half: 0, stoop: 0 };
       b.p = { key: 'fune' + i, who: '船頭', name: '船頭', tags: new Set(['any']), pos: () => v, hidden: () => !man.visible };
       boats.push(b);
     }),
   );
 }
-const waterY = (L, z) => terrain.Y(L.x, z) + D.water;
+// ── 九条より南 ── 道筋の点 [x, z, 水の高さ, 九条からの長さ]。都の中はまっすぐな堀なので、x は一定
+// 津の中は、泊まっている大きな川舟をよけて、真ん中の桟橋の先へ着ける（今の版の道筋は、泊まっている舟を通り抜ける）
+const KAMO = 6300; // ここから南は鴨川。川幅が広く、途中では降りられない
+const TSU = [[232, 7208, -35.5], [216, 7225.5, -34.5], [181.5, 7230, -34.48]];
+function south(L) {
+  const P = [[L.x, D.z[1], terrain.Y(L.x, D.z[1]) + D.water], ...D.south.path.filter((p) => p[1] > 4555 && p[0] > 240), ...TSU];
+  let s = 0;
+  P.forEach((p, i) => (p[3] = i ? (s += hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1])) : 0));
+  L.path = P;
+  const [m, t] = D.south.stops;
+  L.stops.push({ ...m, out: true }, { name: t.name, z: TSU[2][1], lat: 0, bank: [174.4, 7230], out: true });
+}
+// 川筋の、南北の位置 z の所：{ x, y＝水の高さ, h＝向きのずれ, s＝九条からの長さ }
+function river(L, z) {
+  const P = L.path;
+  if (!P || z <= P[0][1]) return { x: L.x, y: terrain.Y(L.x, z) + D.water, h: 0, s: z - D.z[1] };
+  let i = 1;
+  while (i < P.length - 1 && P[i][1] < z) i++;
+  const a = P[i - 1],
+    b = P[i],
+    k = min(1, (z - a[1]) / (b[1] - a[1])),
+    mix = (j) => a[j] + (b[j] - a[j]) * k;
+  return { x: mix(0), y: mix(2), h: Math.atan2(b[0] - a[0], b[1] - a[1]), s: mix(3) };
+}
+// 川の面は地面と同じ網目で描いていて、傾いた所では terrain.Y と最大1mずれる。乗っている間は、描いてある面を上から測って舟を浮かべる
+const ray = new THREE.Raycaster(),
+  DOWN = new THREE.Vector3(0, -1, 0);
+function surface(x, y, z, h) {
+  const g = scene.children.filter((o) => o.isMesh && !o.isInstancedMesh && o.visible && !o.userData.port && o.geometry.boundingSphere?.radius > 60);
+  let top = -1e9;
+  for (const d of [-3.5, 0, 3.5])
+    for (const s of [-0.7, 0.7]) {
+      ray.set(V.set(x + d * sin(h) + s * cos(h), y + 6, z + d * cos(h) - s * sin(h)), DOWN);
+      top = max(top, ray.intersectObjects(g, false)[0]?.point.y ?? -1e9);
+    }
+  return top;
+}
+const far = (L, a, b) => abs(river(L, a).s - river(L, b).s);
 const E = new THREE.Euler(0, 0, 0, 'YXZ'),
   M = new THREE.Matrix4(),
   M2 = new THREE.Matrix4(),
@@ -105,8 +145,17 @@ const E = new THREE.Euler(0, 0, 0, 'YXZ'),
   ONE = new THREE.Vector3(1, 1, 1),
   V = new THREE.Vector3();
 function place(b) {
-  b.o.position.set(b.L.x + b.lat, waterY(b.L, b.z), b.z);
-  b.o.rotation.set(0, (b.dir < 0 ? 0 : PI) + b.yaw, b.roll);
+  const q = river(b.L, b.z);
+  b.h ??= q.h;
+  b.h += Math.atan2(sin(q.h - b.h), cos(q.h - b.h)) * (R?.b === b ? b.turn ?? 1 : 1); // 川が曲がる所は、少しずつ向きを変える
+  b.x = q.x;
+  if (R?.b === b && b.z > D.z[1] + 35 && q.x > 207) {
+    if (!(--b.wait > 0)) (b.wait = 6), (b.top = surface(q.x, q.y, b.z, q.h));
+    b.off = (b.off || 0) + ((b.top > -1e8 ? clamp(b.top + 0.04 - q.y, -0.5, 2) : 0) - (b.off || 0)) * 0.25;
+  } else b.off = (b.off || 0) * 0.95;
+  q.y += b.off;
+  b.o.position.set(q.x + b.lat * cos(b.h), q.y, b.z - b.lat * sin(b.h));
+  b.o.rotation.set(0, (b.dir < 0 ? 0 : PI) + b.h + b.yaw, b.roll);
   b.o.updateMatrixWorld(true);
   // 船頭：艫に立ち、舳先のほうを向く。棹を押すと前へかがみ、橋の下では低くなる
   M2.compose(V.set(0.3, STERN - 0.55 * b.stoop, 2.7), Q.setFromEuler(E.set(b.lean || 0, PI, 0)), ONE);
@@ -132,7 +181,7 @@ function ask(b) {
         t: pick(SAY.ask) + '\n' + (quest.items()['米'] ? '（船賃は米一つ）' : '（米を持っていない）'),
         c: [
           ...b.L.stops.filter((s) => s !== b.S || abs(b.z - s.z) > 20).map((s) => [
-            `${s.name}まで（${(abs(s.z - b.z) / 1000).toFixed(1)}km）`,
+            `${s.name}まで（${(far(b.L, s.z, b.z) / 1000).toFixed(1)}km）`,
             () => {
               const paid = quest.items()['米'] > 0;
               if (paid) quest.give('米', -1);
@@ -150,7 +199,7 @@ export function board(b, to, opt = {}) {
   if (R || !eyeNow) return false;
   const dir = Math.sign(to.z - b.z) || -1;
   b.dir = dir;
-  R = { b, to, dir, z0: b.z, z1: to.z - dir * 1, lat0: b.lat, phase: 'board', t: 0, v: 0, up: SIT, fast: !!opt.fast, opt, from: [eyeNow.x, terrain.Y(eyeNow.x, eyeNow.z) + floorAt(eyeNow.x, eyeNow.z), eyeNow.z] };
+  R = { b, to, dir, z0: b.z, z1: to.out ? to.z : to.z - dir * 1, lat0: b.lat, phase: 'board', t: 0, v: 0, up: SIT, fast: !!opt.fast, opt, from: [eyeNow.x, terrain.Y(eyeNow.x, eyeNow.z) + floorAt(eyeNow.x, eyeNow.z), eyeNow.z] };
   place(b);
   eyeNow.ride = true;
   talk.pause(true);
@@ -182,6 +231,15 @@ function land(at) {
   opt.end?.();
 }
 function bank(b) {
+  if (b.z > D.z[1]) {
+    // 九条より南の川の岸（今の版と同じ、真ん中から11m）
+    for (const o of [11, -11, 16, -16]) {
+      const x = b.x + o * cos(b.h),
+        z = b.z - o * sin(b.h);
+      if (b.z < KAMO && !wallAt(x, z)) return [x, z];
+    }
+    return null;
+  }
   for (const s of [1, -1])
     for (const dz of [0, 1.5, -1.5, 3, -3, 5]) {
       const x = b.L.x + s * (D.half + 1.2);
@@ -227,10 +285,11 @@ skipBtn.onclick = () => {
   veil.style.opacity = 1;
   setTimeout(() => {
     if (R) {
-      const z = R.z1 - R.dir * 45,
-        left = abs(z - R.b.z);
+      const z = R.z1 - R.dir * 45 * (R.to.name === '鳥羽津' ? 0.35 : 1),
+        left = far(R.b.L, z, R.b.z);
       if (left > 10) {
         R.b.z = z;
+        delete R.b.h;
         clock.setHour(min(23.5, clock.now().hour + left / SPEED / 3600));
         light.settle();
       }
@@ -269,19 +328,21 @@ export function tick(now, dt, eye) {
     end?.();
   }
   near = null;
-  let bd = 11;
+  let bd = 15;
   for (const b of boats) {
     const mine = R?.b === b,
-      d = hypot(b.L.x + b.lat - eye.x, b.z - eye.z);
-    b.o.visible = !eye.room && (mine || d < DRAW);
+      d = hypot(b.x + b.lat - eye.x, b.z - eye.z),
+      taken = !mine && b.z === b.S.z && boats.some((c) => c !== b && c.L === b.L && c.z !== c.S.z && abs(c.z - b.z) < 9); // 乗ってきた舟が着いている間、その船着場の舟は出さない
+    b.o.visible = !eye.room && !taken && (mine || d < DRAW);
     b.man.visible = b.o.visible && (mine || run);
     if (mine) continue;
-    if (b.z !== b.S.z && d > 120) (b.z = b.S.z), (b.lat = b.S.lat), (b.dir = -1); // 見えなくなったら、元の船着場へ
+    if (b.z !== b.S.z && d > 120) (b.z = b.S.z), (b.lat = b.S.lat), (b.dir = -1), (b.x = river(b.L, b.z).x), delete b.h; // 見えなくなったら、元の船着場へ
     if (!b.o.visible) continue;
     b.pole.rotation.x = -TILT + sin(now / 1700 + b.i) * 0.04;
     b.roll = sin(now / 1500 + b.i * 2) * 0.008;
     place(b);
-    if (eye.walk && d < bd && !R) (bd = d), (near = b);
+    if (eye.walk && d < bd && !R && (d < 11 || b.z > D.z[1])) // 南の川は岸が遠い
+      (bd = d), (near = b);
   }
   btn.hidden = !near || talk.isOpen();
   if (R) ride(dt, eye);
@@ -292,11 +353,13 @@ function ride(dt, eye) {
   r.t += dt;
   const v = r.phase === 'go' ? SPEED * (r.fast ? FAST : 1) : 0;
   r.v += (v - r.v) * min(1, dt * 1.2);
-  const left = max(0, (r.z1 - b.z) * r.dir),
+  const here = river(b.L, b.z),
+    left = (r.z1 - b.z) * r.dir > 0 ? far(b.L, r.z1, b.z) : 0,
     pace = min(r.v, 1 + left * 0.45); // 着く前にゆっくりになる
   if (r.phase === 'go') {
-    b.z += r.dir * min(left, pace * dt);
-    const gone = abs(b.z - r.z0),
+    b.turn = min(1, dt * (0.5 + pace * 0.06));
+    b.z += r.dir * min(left, pace * dt) * cos(here.h);
+    const gone = far(b.L, b.z, r.z0),
       m = gone <= left ? r.lat0 : r.to.lat,
       e = clamp(min(gone, left) / BLEND, 0, 1);
     b.lat = RUN * Math.sign(m || 1) + (m - RUN * Math.sign(m || 1)) * (1 - e * e * (3 - 2 * e));
@@ -335,7 +398,7 @@ function ride(dt, eye) {
     eye.z = r.from[2] + (s.z - r.from[2]) * e;
     eye.y = r.from[1] + (s.y - r.from[1]) * e + sin(PI * u) * 0.5;
     eye.up = 1.6 + (SIT - 1.6) * e;
-    const y = r.dir < 0 ? 0 : PI;
+    const y = (r.dir < 0 ? 0 : PI) + b.h;
     eye.yaw += Math.atan2(sin(y - eye.yaw), cos(y - eye.yaw)) * min(1, dt * 5);
     eye.pitch += (0 - eye.pitch) * min(1, dt * 4);
     if (u === 1) (r.phase = 'wait'), (r.t = 0), r.opt.first && tell(r.opt.first);
@@ -344,8 +407,10 @@ function ride(dt, eye) {
     eye.z = s.z;
     eye.y = s.y;
     eye.up = r.up;
+    if (r.h != null) eye.yaw += Math.atan2(sin(b.h - r.h), cos(b.h - r.h)); // 舟が曲がれば、目も一緒に回る
+    r.h = b.h;
     if (r.phase === 'wait' && r.t > (r.opt.first ? 2.4 : 1.2)) (r.phase = 'go'), (r.t = 0), r.quiet || tell(pick(SAY.go));
-    if (r.phase === 'go' && left < 0.3) return land(r.to.bank);
+    if (r.phase === 'go' && left < 0.3) return (delete b.h, land(r.to.bank));
   }
   if (line.textContent && performance.now() > sayTo) line.textContent = '';
   text.hidden = text.nextElementSibling.hidden = r.phase !== 'go';
@@ -353,7 +418,7 @@ function ride(dt, eye) {
   text.textContent = `${r.to.name}まで　あと${left < 950 ? Math.round(left / 10) * 10 + 'm' : (left / 1000).toFixed(1) + 'km'}`;
   fastBtn.setAttribute('aria-pressed', r.fast);
   skipBtn.hidden = left < 120;
-  offBtn.hidden = !!r.opt.kept || left < 25;
+  offBtn.hidden = !!r.opt.kept || left < 25 || b.z > KAMO;
 }
 export const hush = (v) => R && (R.quiet = v); // 若君が話している間、船頭は黙っている
 export const hurry = () => R && (R.fast = true);

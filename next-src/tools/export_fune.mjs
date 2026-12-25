@@ -1,5 +1,5 @@
 // 今の版の「荷舟」（堀川・西堀川の渡し）を書き出す。今の版のフォルダには何も書かない
-// 使い方: node tools/export_fune.mjs <今の版のフォルダ> <next-src/data>  → data/fune.json
+// 使い方: node tools/export_fune.mjs <今の版のフォルダ> <next-src/data>  → data/fune.json・tsu.bin・tsu.json（鳥羽津の港と南の村の船着場）・matoba.json（遠的）
 // 仕組み: 今の版を動かし、舟の形・船着場・岸に上がる所・橋の場所・水の高さを、今の版の関数に答えさせる
 import http from 'node:http';
 import fs from 'node:fs';
@@ -127,6 +127,55 @@ const r = await f.evaluate(() => {
   for (let i = 0; i < a.position.count; i++) hull.push(m(a.position.getX(i)), m(a.position.getY(i)), m(a.position.getZ(i)), r3(a.normal.getX(i)), r3(a.normal.getY(i)), r3(a.normal.getZ(i)), r3(a.color.getX(i)), r3(a.color.getY(i)), r3(a.color.getZ(i)));
   return { half: m(half), water: m(X('HEIAN_CITY_CANAL_WATER_OFFSET')), bed: m(X('HEIAN_CITY_CANAL_BED_OFFSET')), z: X('HEIAN_CITY_CANAL_Z').map(m), under: String(X('heianBoatUnderBridge')), lines, hull };
 });
+// ── 九条より南：堀川から鴨川へ出て、鳥羽津まで。20mごとの場所と水の高さ [x, z, 水の高さ]
+r.south = await f.evaluate(() => {
+  const X = (s) => __X(s), m = (v) => Math.round(v * 10) / 100, L = X('heianBoatBuild')().lines.find((q) => q.id === 'hori'), at = X('heianBoatAt'), Y = X('heianBoatWaterY'), path = [];
+  for (let q = 0; q <= L.R.len + 199; q += 200) { const p = at(L.R, Math.min(q, L.R.len)); if (p.z > 45250) path.push([m(p.x), m(p.z), m(Y(p.x, p.z))]); }
+  return { path, stops: L.stops.filter((s) => /鳥羽|村/.test(s.name)).map((s) => { const p = at(L.R, s.s), b = X('heianBoatBank')(p.x, p.z, p.dx, p.dz); return { name: s.name, x: m(p.x), z: m(p.z), lat: m(s.lat), bank: b && [m(b.x), m(b.z)] }; }) };
+});
+// 港と村の船着場の形。色ごとの三角形を1つにまとめる（1点＝場所3・向き3・色3 の float32）。水面だけは別にする
+const tsu = await f.evaluate(async () => {
+  const T = __X('THREE'), S = __X('scene'), out = [], water = [], wall = [], names = {}, V = new T.Vector3(), N = new T.Matrix3(), C = new T.Color(), I = new T.Matrix4(), W = new T.Matrix4();
+  S.updateMatrixWorld(true);
+  const put = (o) => {
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, mats = [].concat(o.material), k = o.isInstancedMesh ? o.count : 1;
+    names[o.name] = (names[o.name] || 0) + k;
+    for (let j = 0; j < k; j++) {
+      W.copy(o.matrixWorld);
+      if (o.isInstancedMesh) o.getMatrixAt(j, I), W.multiply(I);
+      N.getNormalMatrix(W);
+      const bb = [1e9, 1e9, -1e9, -1e9];
+      for (let i = 0; i < p.count; i++) {
+        V.fromBufferAttribute(p, i).applyMatrix4(W);
+        bb[0] = Math.min(bb[0], V.x); bb[1] = Math.min(bb[1], V.z); bb[2] = Math.max(bb[2], V.x); bb[3] = Math.max(bb[3], V.z);
+        const at = [V.x / 10, V.y / 10, V.z / 10];
+        V.fromBufferAttribute(n, i).applyMatrix3(N).normalize();
+        const gr = g.groups.find((q) => i >= q.start && i < q.start + q.count), M = mats[gr?.materialIndex || 0] || mats[0];
+        M.color ? C.copy(M.color) : C.setRGB(1, 1, 1);
+        if (c && M.vertexColors) C.multiply(new T.Color(c.getX(i), c.getY(i), c.getZ(i)));
+        if (o.isInstancedMesh && o.instanceColor) { const q = new T.Color(); o.getColorAt(j, q); C.multiply(q); }
+        out.push(...at, V.x, V.y, V.z, C.r, C.g, C.b);
+      }
+      const w = bb.map((v) => +(v / 10).toFixed(2));
+      if (/壁$|荷台$|水甕|薪|桟橋の板|橋・床板|岸の石積み|川舟|牛小屋の牛|荷車の牛/.test(o.name)) wall.push([o.name, ...w]);
+      if (/水面/.test(o.name)) water.push([...w, o.matrixWorld.elements[13] / 10]);
+    }
+  };
+  S.traverse((g) => {
+    if (g.name === '鳥羽津の港（推定）' || /^船着場（堀川・南/.test(g.name)) g.traverse((o) => { if (o.isMesh && !/水面/.test(o.name)) put(o); else if (o.isMesh) { const b = new T.Box3().setFromObject(o); water.push([b.min.x, b.min.z, b.max.x, b.max.z, b.min.y].map((v) => v / 10)); } });
+  });
+  const f32 = new Float32Array(out);
+  await fetch('/tsu.bin', { method: 'PUT', body: f32 });
+  // 遠的：板・的の絵・土の山
+  const mato = [], seen = {};
+  S.traverse((o) => { if (o.isMesh && /射場/.test(o.name)) { seen[o.name] = (seen[o.name] || 0) + 1; if (/遠的/.test(o.name)) { const b = new T.Box3().setFromObject(o); mato.push([o.name, ...[b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].map((v) => +(v / 10).toFixed(2)), o.material.color?.getHex()]); } } });
+  const face = []; S.traverse((o) => { if (o.isMesh && /的の絵/.test(o.name) && o.material.map?.image?.toDataURL && !face.length) face.push(o.material.map.image.toDataURL('image/png')); });
+  return { n: out.length / 9, names, wall, water, mato, seen, face: face[0] || null };
+});
+if (tsu.face) fs.writeFileSync(path.join(out, 'mato.png'), Buffer.from(tsu.face.split(',')[1], 'base64'));
+fs.writeFileSync(path.join(out, 'tsu.json'), JSON.stringify({ wall: tsu.wall, water: tsu.water }));
+fs.writeFileSync(path.join(out, 'matoba.json'), JSON.stringify(tsu.mato));
+console.log('港の点', tsu.n, tsu.names, tsu.seen, 'water', tsu.water, '絵', !!tsu.face);
 const { under, ...d } = r;
 fs.writeFileSync(path.join(out, 'fune.json'), JSON.stringify(d));
 console.log(under.slice(0, 500));
