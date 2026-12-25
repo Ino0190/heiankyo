@@ -457,8 +457,8 @@ const blip = (t, type, f, to, g, d) => {
 let SET = TUNES,
   G = null; // 鞠の童の曲を鳴らす雅楽の楽器
 // 鞠の童の踊りは雅楽（今の版の HEIAN_DANCE_TUNES_MARU。data/dou_mari.bin.gz に入っている）。踊りごとの曲に並べ直す
-let gaku = null;
-const gakuOf = (H) => (gaku ??= Object.keys(H.clips).filter((k) => k.startsWith('dance')).map((k) => ({ ...H.tunes[H.clips[k].tune], steps: H.tunes[H.clips[k].tune].len })));
+const gaku = new Map();
+const gakuOf = (H) => (gaku.has(H) || gaku.set(H, Object.keys(H.clips).filter((k) => k.startsWith('dance')).map((k) => ((T) => ({ ...T, steps: T.steps || T.len }))(H.tunes[H.clips[k].tune]))), gaku.get(H));
 function gagaku(T) {
   G ??= band(O);
   const b = T.beat,
@@ -477,15 +477,17 @@ export const odori = {
     C = audio.ctx;
     O ??= gain(0.9, audio.out);
     if (SET[i].sho) return gagaku(SET[i]);
-    const T = TUNES[i],
+    const T = SET[i],
       B = T.beat,
       t0 = C.currentTime + 0.02;
     for (let k = 0; k < T.steps; k++) {
       const t = t0 + k * B;
       if (T.drum.includes(k)) blip(t, 'sine', k % 4 ? 150 : 120, 70, k % 4 ? 0.09 : 0.15, 0.2);
-      else for (let r = 0; r < 3; r++) puff(t + r * 0.022, 3200, 0.6, 0.045, 0.035, 'highpass');
+      else if (T.click ? T.click.includes(k) : true) for (let r = 0; r < 3; r++) puff(t + r * 0.022, 3200, 0.6, 0.045, 0.035, 'highpass');
       if (T.gong.includes(k)) for (const f of [2093, 2637]) blip(t + 0.01, 'triangle', f, 0, 0.02, 0.35);
     }
+    for (const k of T.clap || []) for (const f of [900, 1500]) puff(t0 + k * B, f, 1.2, 0.09, 0.09, 'bandpass'); // 土蜘蛛は爪を打つ
+    if (T.low) for (const k of T.drum) blip(t0 + k * B, 'sine', 82, 46, 0.12, 0.3);
     T.mel.forEach(([k, f], n) => {
       const t = t0 + k * B,
         e = t0 + (T.mel[n + 1]?.[0] ?? T.steps) * B,
@@ -496,7 +498,7 @@ export const odori = {
       line(o.frequency, [[t, f * 1.06], [t + 0.05, f, 2]]);
       line(v.gain, [[t, 1e-4], [t + 0.03, 0.05, 1], [Math.max(t + 0.05, e - 0.06), 0.045, 1], [e, 1e-4, 2]]);
     });
-    tally('鉄の童の踊り');
+    tally(T.low ? '土蜘蛛の踊り' : '鉄の童の踊り');
   },
   stop() {
     if (!O) return;

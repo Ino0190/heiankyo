@@ -13,6 +13,7 @@ import * as sugata from './sugata.js';
 const R = { dv: 7.2, g: 6, fall: -4.5, vmax: 8, speed: 1.4, cost: 0.1, charge: 0.16, delay: 0.6, low: 0.22, after: 0.12, acc: 12, burn: 0.3, puff: 0.42, vy: 1.5 },
   TALL = 2.3, // 頭がぶつかる高さ
   STEP = 0.75;
+export { under as footing, STEP }; // 土蜘蛛（noboru.js）も使う
 // 飛ぶ姿を見た町の人の言葉（今の版の HEIAN_MARU_FLY_SAY）
 const SAY = {
   man: ['なんじゃ、飛んでおる！', 'や、宙に浮いておるぞ', 'あれは鳥か、人か', '落ちるでないぞ！', '見よ、屋根ほども上がったぞ', '空を行くとは、たまげたのう'],

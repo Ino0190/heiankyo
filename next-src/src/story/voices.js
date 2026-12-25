@@ -48,7 +48,7 @@ const cond = (c, at, hour, p) => {
   if (words.some((w) => OWN[w] && !OWN[w](p))) return false;
   return world(words.filter((w) => !OWN[w]).join('&'), at, hour, p);
 };
-const world = (c, at, hour, p) => !c || !(/(^|&)\s*robot(Tin|Maru)?\s*(&|$)/.test(c) && p.d >= VOICE.near) && quest.cond(c, { hour, who: p.key, place: at }) === true;
+const world = (c, at, hour, p) => !c || !(/(^|&)\s*robot(Tin|Maru|Spider)?\s*(&|$)/.test(c) && p.d >= VOICE.near) && quest.cond(c, { hour, who: p.key, place: at }) === true;
 
 // ── 場所の印 ──
 const ALIAS = { suzakuRoad: 'suzaku', daigokudenWalk: 'daigokuden', burakudenWalk: 'burakuin', dairiWalk: 'dairi', otenmonWalk: 'otenmon', onmyoryo: 'onmyo' },
@@ -255,7 +255,7 @@ export function lineFor(p, hour, only) {
   // その場所だけの台詞を6割、広い場所の台詞を残り
   const groups = [2, 1, 0].map((r) => pool.filter((q) => q[1] === r)).filter((g) => g.length),
     g = groups[Math.random() < 0.6 || groups.length < 2 ? 0 : 1 + floor(Math.random() * (groups.length - 1))];
-  const s = weighted(g, ([s]) => fresh(s.t) * (s.if ? 3 : 1) * (s.when ? 4 : 1) * (s.if === 'robot' && !met.has(p.key) ? 4 : s.if === 'robotMaru' ? 1.6 : 1));
+  const s = weighted(g, ([s]) => fresh(s.t) * (s.if ? 3 : 1) * (s.when ? 4 : 1) * (s.if === 'robot' && !met.has(p.key) ? 4 : /^robot(Maru|Spider)$/.test(s.if) ? 1.6 : 1));
   if (s?.[0].if === 'robot') met.add(p.key);
   return s && s[0].t;
 }

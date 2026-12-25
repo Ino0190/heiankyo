@@ -1,12 +1,12 @@
 // 童の体：鉄の童と鞠の童の形と動きを書き出す。今の版のフォルダには何も書かない
-// 使い方: node tools/export_dou.mjs <今の版のフォルダ> <next-src/data> <tin か maru-a>  → data/dou_tin.bin.gz・data/dou_mari.bin.gz
+// 使い方: node tools/export_dou.mjs <今の版のフォルダ> <next-src/data> <tin か maru-a か spider>  → data/dou_tin.bin.gz・data/dou_mari.bin.gz・data/dou_kumo.bin.gz
 // 仕組み: 今の版を動かし、歩く・踊る・お辞儀などの姿勢を1コマずつ取らせて、部品ごとの動き（3行4列）を読む
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
-const ROBOT = process.argv[4] || 'tin', // tin＝鉄の童、maru-a＝鞠の童
+const ROBOT = process.argv[4] || 'tin', // tin＝鉄の童、maru-a＝鞠の童、spider＝土蜘蛛
   [root, out] = process.argv.slice(2, 4).map((p) => path.resolve(p));
 fs.mkdirSync(out, { recursive: true });
 const T = { '.html': 'text/html;charset=utf-8', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.css': 'text/css' };
@@ -85,7 +85,7 @@ await ctx.addInitScript(() => {
   window.__noR = true;
 });
 console.log('今の版を起動しています（1〜3分）');
-await p.goto(base + '/heiankyo/index.html?robot=' + ROBOT);
+await p.goto(base + '/heiankyo/index.html?robot=' + (ROBOT === 'spider' ? 'tin' : ROBOT));
 for (let i = 0; await p.evaluate(() => document.getElementById('walkButton')?.disabled ?? true); i++) {
   await p.waitForTimeout(3000);
   if (i % 10 === 9) console.log('  待っています', await p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160)));
@@ -100,6 +100,18 @@ for (let i = 0; i < 30; i++) {
   });
   if (!left && i > 5) break;
 } // 後から置かれる小物や塀を待つ
+// 土蜘蛛は、初めから選んで開くと起動が終わらないことがあるので、鉄の童で開いてから替える
+if (ROBOT === 'spider')
+  console.log('土蜘蛛に替える', await f.evaluate(async () => {
+    const a = await __X('heianRobotLoadSpiderFile')();
+    for (let i = 0; i < 30; i++) {
+      const r = await __X('heianRobotSwap')('spider');
+      if (r.ok) return JSON.stringify([a, r]);
+      window.__why = r;
+      await new Promise((q) => setTimeout(q, 1000));
+    }
+    return JSON.stringify([a, window.__why]);
+  }));
 await f.evaluate(() => {
   window.__hold = true;
 });
@@ -109,7 +121,8 @@ const r = await f.evaluate(async () => {
     T = X('THREE'),
     rt = X('heianTinRobotRuntime'),
     J = X('joints'),
-    maru = /^maru/.test(rt.robotId);
+    maru = /^maru/.test(rt.robotId),
+    kumo = rt.robotId === 'spider';
   rt.setVisible(true);
   // 曲がる部品（胴・腕・脚）は、今の版では頂点ごとに曲げている。曲げ方は、部品に沿った t（0〜1）だけで決まるので、
   // t を6か所に分けた動きを取っておき、描く時に間をつなぐ（people/dou.js）
@@ -203,7 +216,71 @@ const r = await f.evaluate(async () => {
   shot({});
   clips.idle = { at: 0, n: 1, dur: 1 };
   // 歩き・スキップ：段ごとの角度を、1周32コマに開く
-  for (const [name, S0] of [['walk', rt.gaitStepsFine || rt.gaitSteps], ['run', rt.skipSteps]]) {
+  const still = (name, a) => {
+    clips[name] = { at: frames.length, n: 1, dur: 1 };
+    shot(a);
+  };
+  const kumoClips = () => {
+    // 土蜘蛛：歩き（壁と屋根で使う。歩幅は今の版の startGait の倍率）
+    const S = rt.gaitSteps,
+      up = { 脚上げ: 1.65, 脚振り: 1.7, 膝: 1.4, 本体振り: 1.35, 本体かしげ: 1.35 },
+      A = S.map((q) => Object.fromEntries(Object.entries(q.angles || {}).map(([n, v]) => [n, v * (Object.entries(up).find((u) => n.endsWith(u[0]))?.[1] || 1)]))),
+      n = 24;
+    clips.walk = { at: frames.length, n, dur: 0.82, loop: true };
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * A.length,
+        k = Math.floor(t);
+      shot(mix(A[k], A[(k + 1) % A.length], t - k));
+    }
+    // 六輪で走る姿（車輪は描く時に回す）
+    const D = X('HEIAN_SPIDER_DRIVE'),
+      d = {};
+    for (const [q, v] of Object.entries(rt.driveSteps[0].angles)) d[q] = q === 'ルート上下' ? 0 : /脚上げ$/.test(q) ? D.legUp : /膝$/.test(q) ? D.knee : /サス$/.test(q) ? D.sus : v;
+    still('drive', d);
+    still('hang', { ...X('heianSpiderLegAngles')(30, -22, 2), 顔上下: 6, 右腕開き: 18, 左腕開き: 18, 右肘: -40, 左肘: -40 }); // 糸で降りる
+    still('blink', { 目閉じ: 5 });
+    still('smile', { 目笑い: 5 });
+    // しぐさ：今の版の式に、時刻を渡して読む
+    const acts = (name, dur, f, extra = {}) => {
+      const m = Math.round(dur * 12) + 1;
+      clips[name] = { at: frames.length, n: m, dur, hold: 0, spin: 0, ...extra };
+      for (let i = 0; i < m; i++) shot(f((i / (m - 1)) * dur) || {});
+    };
+    for (const k of ['jump', 'pray', 'bow', 'wave', 'sit', 'fue', 'peace']) {
+      const def = X('heianRobotActDef')(rt, k);
+      if (!def) continue;
+      acts(k, def.dur, (t) => {
+        rt.action = { name: k, def, t0: 0, k: 1 };
+        rt.posePin = { t };
+        const a = X('heianSpiderActionAngles')(rt, { t, heading: 0 });
+        rt.action = rt.posePin = null;
+        return a;
+      }, { hold: def.hold || 0 });
+    }
+    acts('dance0', 8, (t) => {
+      const D0 = { ...X('heianSpiderDanceAngles')(t) };
+      for (const [q, v] of Object.entries({ 右前: 62, 左前: -62, 右後: -62, 左後: 62 })) D0[q + '車輪向き'] = v;
+      const sw = Math.sin((t * Math.PI) / 2);
+      for (const [q, v] of [['本体振り', 4], ['腹振り', -4], ['顔向き', 10]]) D0[q] = (D0[q] || 0) + v * sw;
+      return D0;
+    }, { tune: 0 });
+    // 立っている時の身ぶり
+    const vis = rt.moving;
+    ['step', 'look', 'expression', 'twist', 'squat'].forEach((kind, i) => {
+      const dur = kind === 'step' ? 2.6 : 2;
+      acts('rest' + i, dur, (t) => {
+        rt.moving = false;
+        rt.action = rt.stopDrive = null;
+        rt.idleGesture = { kind, t0: 100 - Math.min(t, dur * 0.999), dur };
+        rt.idleNext = 1e9;
+        return X('heianSpiderIdleAngles')(rt, 100);
+      });
+    });
+    rt.idleGesture = null;
+    rt.moving = vis;
+  };
+  if (kumo) kumoClips();
+  else for (const [name, S0] of [['walk', rt.gaitStepsFine || rt.gaitSteps], ['run', rt.skipSteps]]) {
     const S = maru ? X('heianMaruLightSteps')(name === 'run' ? 'skip' : 'walk', S0) : S0,
       dur = S.map((q) => q.dur || 0.1),
       sum = dur.reduce((a, b) => a + b, 0),
@@ -217,16 +294,14 @@ const r = await f.evaluate(async () => {
     }
     clips[name] = { at, n, dur: +sum.toFixed(3), loop: true };
   }
-  const still = (name, a) => {
-    clips[name] = { at: frames.length, n: 1, dur: 1 };
-    shot(a);
-  };
+  if (!kumo) {
   still('hover', maru ? X('HEIAN_MARU_HOVER_POSE') : X('HEIAN_HOVER_POSE'));
   still('fly', X('HEIAN_FLY_POSE'));
   still('blink', { 目閉じ: 5 });
   for (const k of ['jump', 'pray', 'bow', 'wave', 'sit', 'fue', 'kemari', 'peace', 'lift']) keyed(k, X('heianRobotActDef')(rt, k));
   const moves = X('heianDanceMoves')();
   moves.forEach((m, i) => keyed('dance' + i, X('heianDanceMoveDef')(m), { tune: m.tune ?? i, fan: X('heianDanceMoveDef')(m).fan || null }));
+  }
   pose({});
   // 形
   const geo = B.map((b, i) => {
@@ -243,7 +318,7 @@ const r = await f.evaluate(async () => {
       const e = b.mesh.material.emissive;
       const q = bend[i],
         at = Array.from({ length: P.length / 3 }, (_, k) => slot[i] + (q ? Math.min(1, Math.max(0, new T.Vector3(P[k * 3], P[k * 3 + 1], P[k * 3 + 2]).sub(q.a).dot(q.d) / q.d.lengthSq())) * (K - 1) : 0));
-      return { at, slot: slot[i], keys: q ? K : 1, name: b.name, n: P.length / 3, p: Array.from(P), q: Array.from(rest[i].n), c: Array.from(col), ix, glow: e ? e.getHex() : 0, rough: b.mesh.material.roughness, metal: b.mesh.material.metalness, tone: b.mesh.userData.tone?.kind || '' };
+      return { at, slot: slot[i], keys: q ? K : 1, name: b.name, n: P.length / 3, p: Array.from(P), q: Array.from(rest[i].n), c: Array.from(col), ix, glow: e ? e.getHex() : 0, rough: b.mesh.material.roughness, metal: b.mesh.material.metalness, tone: b.mesh.userData.tone?.kind || '', opt: b.mesh.userData.tone?.opt || null };
     }),
     box = new T.Box3();
   B.forEach((b) => b.mesh.visible && (b.mesh.updateMatrixWorld(true), box.expandByObject(b.mesh)));
@@ -258,7 +333,7 @@ const r = await f.evaluate(async () => {
       low[1] = Math.max(low[1], y);
     }
   });
-  return { id: rt.robotId, slots, clips, frames, geo, H, low, bentN, tunes: maru ? X('HEIAN_DANCE_TUNES_MARU') : null, swap: maru ? X('HEIAN_ROBOT_SWAP').maru : null, re: String(X('HEIAN_CALL_RE_JA')) };
+  return { id: rt.robotId, slots, clips, frames, geo, H, low, bentN, tunes: maru ? X('HEIAN_DANCE_TUNES_MARU') : kumo ? X('HEIAN_DANCE_TUNES_SPIDER') : null, swap: maru ? X('HEIAN_ROBOT_SWAP').maru : kumo ? X('HEIAN_ROBOT_SWAP').spider : null, wheels: kumo ? rt.wheelRigs.map((w) => ({ key: w.key, p: [w.spin.p].flat().length === 3 ? [...w.spin.p] : w.spin.p.toArray(), d: Array.isArray(w.spin.d) ? w.spin.d : w.spin.d.toArray() })) : null, re: String(X('HEIAN_CALL_RE_JA')) };
 });
 // 詰める：頭に説明（JSON）、続けて 番地・色・頂点・法線・コマ
 {
@@ -299,10 +374,10 @@ const r = await f.evaluate(async () => {
     v += g.n;
   });
   const fr = new Float32Array(r.frames.flat()),
-    head = Buffer.from(JSON.stringify({ id: r.id, unit: m, nv, ni, slots: r.slots, bones: r.geo.map((g) => ({ name: g.name, n: g.n, slot: g.slot, keys: g.keys, glow: g.glow, rough: g.rough, metal: g.metal, tone: g.tone })), clips: r.clips, frames: r.frames.length, low: r.low, height: r.H?.height, tunes: r.tunes, swap: r.swap })),
+    head = Buffer.from(JSON.stringify({ id: r.id, unit: m, nv, ni, slots: r.slots, bones: r.geo.map((g) => ({ name: g.name, n: g.n, slot: g.slot, keys: g.keys, glow: g.glow, rough: g.rough, metal: g.metal, tone: g.tone, ...(r.id === 'spider' && g.opt && { opt: g.opt }) })), clips: r.clips, frames: r.frames.length, low: r.low, height: r.H?.height, tunes: r.tunes, swap: r.swap, wheels: r.wheels })),
     pad = Buffer.alloc((4 - (head.length % 4)) % 4, 32),
     body = Buffer.concat([Buffer.from(new Uint32Array([head.length + pad.length]).buffer), head, pad, ...[idx, fr, pos, bone].map((a) => Buffer.from(a.buffer)), Buffer.from(nor.buffer), Buffer.from(col.buffer)]),
-    name = r.id === 'tin' ? 'dou_tin' : 'dou_mari';
+    name = r.id === 'tin' ? 'dou_tin' : r.id === 'spider' ? 'dou_kumo' : 'dou_mari';
   fs.writeFileSync(path.join(out, name + '.bin.gz'), zlib.gzipSync(body, { level: 9 }));
   console.log(name, '頂点', nv, '三角形', ni / 3, 'コマ', r.frames.length, '曲げた部品', r.bentN, '高さ', r.H, r.low, JSON.stringify(Object.fromEntries(Object.entries(r.clips).map(([k, c]) => [k, [c.n, c.dur]]))), r.re, r.geo.filter((g) => g.glow).map((g) => g.name + g.glow.toString(16)).join(' '));
 }

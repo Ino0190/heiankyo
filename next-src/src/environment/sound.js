@@ -289,6 +289,28 @@ const SFX = {
     hiss(t, { f: 520 + v * 700, q: 0.8, g: 0.035 * v + 0.012, d: 0.6, attack: 0.2 });
     tone(t, { type: 'triangle', f: 150 + v * 70, g: 0.012 * v + 0.006, d: 0.6, attack: 0.2 });
   }],
+  // 土蜘蛛：脚が壁に付く・跳ぶ・降りる・糸を引く・六輪で走る
+  'kumo.ashi': [6, 20, (t, v) => {
+    tone(t, { f: 1900, glide: 1200, g: 0.03 * v, d: 0.04, attack: 0.001 });
+    hiss(t, { f: 2600, q: 1.4, g: 0.05 * v, d: 0.03, attack: 0.001 });
+  }],
+  'kumo.haneru': [5, 30, (t) => {
+    tone(t, { f: 130, glide: 340, g: 0.08, d: 0.2, attack: 0.004 });
+    hiss(t, { q: 0.9, g: 0.07, d: 0.2, attack: 0.004, sweep: [900, 2600] });
+  }],
+  'kumo.ochiru': [5, 30, (t, v) => {
+    tone(t, { f: 120, glide: 60, g: 0.06 + 0.08 * v, d: 0.18, attack: 0.002 });
+    hiss(t, { f: 1300, q: 0.8, g: 0.06 * v, d: 0.09, attack: 0.002 });
+  }],
+  'kumo.ito': [5, 30, (t) => hiss(t, { q: 5, g: 0.05, d: 0.7, attack: 0.03, sweep: [3200, 1500] })],
+  'kumo.on': [5, 30, (t) => {
+    tone(t, { f: 90, glide: 210, g: 0.08, d: 0.5, attack: 0.02 });
+    hiss(t, { q: 0.8, g: 0.08, d: 0.5, attack: 0.03, sweep: [300, 1100] });
+  }],
+  'kumo.hashiru': [6, 40, (t, v) => {
+    hiss(t, { f: 240 + 380 * v, q: 0.9, g: 0.09 * v, d: 0.42, attack: 0.08 });
+    tone(t, { f: 70 + 60 * v, g: 0.035 * v, d: 0.4, attack: 0.08 });
+  }],
   // 鞠の童：息を噴く・息が切れた・降りる、風船の鞠を蹴る・はずむ
   'mari.fuku': [5, 30, (t) => {
     hiss(t, { q: 0.8, g: 0.1, d: 0.42, attack: 0.02, sweep: [420, 1700] });

@@ -60,6 +60,9 @@ import * as uku from './story/uku.js';
 import * as sugata from './player/sugata.js';
 import * as tobu from './player/tobu.js';
 import * as mari from './story/mari.js';
+import * as noboru from './player/noboru.js';
+import * as omakase from './player/omakase.js';
+import { kind } from './core/yobina.js';
 import * as yane from './world/yane.js';
 import * as utsusu from './story/utsusu.js';
 import * as yields from './people/yield.js';
@@ -176,8 +179,10 @@ tick.every('独楽', 0, (f) => koma.tick(f.dt, f.eye), told);
 tick.every('盤双六', 0, (f) => sugo.tick(f.dt, f.eye), told);
 tick.every('しぐさ', 0, (f) => shigusa.tick(f.dt, f.eye, f.cam), told);
 tick.every('飛ぶ', 0, (f) => tobu.tick(f.dt, f.eye), told);
+tick.every('登る', 0, (f) => ((U.uKumo.value = kind() === 'kumo' ? 1 : 0), noboru.tick(f.dt, f.eye)), told);
+tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
-tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air())); // しぐさ・飛ぶ所のあと
+tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru)); // しぐさ・飛ぶ所のあと
 tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
@@ -263,6 +268,8 @@ window.heian = {
   hentsugi,
   sugata,
   tobu,
+  noboru,
+  omakase,
   mari,
   yane,
   uranai,
@@ -314,6 +321,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
       await questlist.load(L, places, eye);
       sugata.load();
+      omakase.load(places, shigusa.act);
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));

@@ -2,6 +2,7 @@ import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, h
 import { $ } from '../core/core.js';
 import { VIEWS, GATE_S } from '../core/ledger.js';
 import { move } from '../world/solid.js';
+import { kind } from '../core/yobina.js';
 /* 見る場所・歩く・見回す・眺める */
 export const eye = { x: 0, z: 0, yaw: 0, pitch: 0 },
   view = { name: '', zoom: 0, zoomTo: 0 };
@@ -79,7 +80,7 @@ export function tick(dt) {
   const f = (keys.KeyW || keys.ArrowUp || 0) - (keys.KeyS || keys.ArrowDown || 0) - stick.y,
     s = (keys.KeyD || keys.ArrowRight || 0) - (keys.KeyA || keys.ArrowLeft || 0) + stick.x;
   if (!(eye.walk || eye.room) || eye.ride || !(f || s)) return; // ride＝舟の上（story/fune.js）
-  const v = dt * (keys.ShiftLeft || eye.hover ? 12 : 4.2); // hover＝浮いて走る（story/uku.js）
+  const v = dt * (kind() === 'kumo' ? (eye.hover ? 25.6 : keys.ShiftLeft ? 14.4 : 5.2) : keys.ShiftLeft || eye.hover ? 12 : 4.2); // hover＝浮いて走る（story/uku.js）。土蜘蛛は六輪で、都でいちばん速い（今の版の speed・run・sprint）
   const dx = (-sin(eye.yaw) * f + cos(eye.yaw) * s) * v,
     dz = (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v;
   if (eye.room) eye.room.move(dx * 0.7, dz * 0.7); // 部屋の中（story/yado.js）
