@@ -5,6 +5,8 @@ import { scene, scatter, UP, Q, V, V2, M4 } from '../presentation/scatter.js';
 import { MAT } from '../presentation/materials.js';
 import { robe, levels, standY } from './body.js';
 import { crowd } from './life.js';
+import { addParts } from './kuruma.js';
+import { wallAt } from '../world/solid.js';
 import * as clock from '../environment/clock.js';
 import * as bus from '../core/bus.js';
 /* 街路の人々：検非違使・租庸調の人夫・荷車・天秤棒の行商・犬・琵琶弾きと見物人・市の売り子と客・貴族の牛車とお供。
@@ -68,18 +70,32 @@ const TROUPES = [
 const TRIPS = { 荷車: 4, ほか: 2, 牛車: 3 }; // 道順をたどる一行の、同時の数（今の版と同じ。牛車は時刻でも増減する）
 // ── 牛車行列 ── 車・牛・お供。お供は先頭が牛飼童で、身分の高い車ほど多い
 const PEOPLE = [['牛飼童', -9, -62], ['従者青', -18, -4], ['従者灰', 18, -4], ['従者茶', 9, 28], ['従者白', -14, 34], ['従者白2', 16, -42]];
-const SKIN = { 網代: [0x6b4f33, 0x5a4a3a, 0x7a5c3c], 八葉: [0x345d50], 檳榔毛: [0x9a8e74] };
+const SKIN = { 網代: [0x6b4f33, 0x5a4a3a, 0x7a5c3c], 八葉: [0x4f8a2c], 檳榔毛: [0x9a8e74] };
 const SHARE = [[4.5, 5, 0.5], [5, 8, 1], [8, 11, 0.3], [11, 14, 0.8], [14, 17, 0.3], [17, 19, 0.6]], // 昼の牛車の多さ。朝の出仕と昼の退出に増える
   share = (h) => SHARE.find(([a, b]) => h >= a && h < b)?.[2] ?? 0.3,
   bandOf = (h) => (h >= 4.5 && h < 19 ? 'day' : h >= 12 && h < 21 ? 'evening' : h >= 21 || h < 3 ? 'deep' : 'dawn'),
   NIGHT = { evening: 3, deep: 1, dawn: 3 }; // 夜に動いている牛車の数
 // 名のある家の車の供で、名前の決まっている人（今の版の specialBindings）
+// 車副（車の左右に付く供）の数は、大臣4人・納言2人（『西宮記』）。牛飼童を足した数にする
+const ZOE = { tokihira: 5, michizane: 5, hikaru: 3, kunitsune: 3, mare: 3, sadakuni: 3, tt_yamabuki: 3 };
+// 女の乗る車。簾を下ろし、衣の裾をこぼす
+const LADY = { tt_higashisanjo: '松重', tt_kan_in: '紅の薄様' };
+// 道を譲る順。大臣 3、納言 2、そのほかの牛車 1、荷車 0
+const GRADE = { tokihira: 3, michizane: 3, hikaru: 2, kunitsune: 2, mare: 2, sadakuni: 2, tt_yamabuki: 2 },
+  gradeOf = (t) => (t.gyoretsu ? GRADE[t.gyoretsu.id] || (t.gyoretsu.i === 2 ? 2 : 1) : 0);
 const NAMED = { tt_yamabuki: ['toramaru', 'takemitsu'] };
 function gyoretsu(g) {
   const biro = g.cart === '檳榔毛' || g.i === 2,
     skin = g.skin,
-    folk = PEOPLE.slice(0, g.n).map(([p, x, z], i) => [p, x, z, { ph: i * 0.9, id: NAMED[g.id]?.[i] }]),
-    cart = (empty) => [(biro ? '檳榔車' : '網代車') + (empty ? '空' : ''), 0, 0, { skin: biro ? null : skin }],
+    lady = LADY[g.id],
+    n = ZOE[g.id] || g.n,
+    folk = PEOPLE.slice(0, n).map(([p, x, z], i) => [p, x, z, { ph: i * 0.9, id: NAMED[g.id]?.[i] }]),
+    // 人の居る車と、居ない車（門前で待つ間・邸の車宿り）。女の車は、居る間だけ裾をこぼす
+    cart = (empty) => [
+      [(biro ? '檳榔車' : '網代車') + (empty || lady ? '空' : ''), 0, 0, { skin: biro ? null : skin, ...(g.cart === '八葉' && { hachiyo: true }) }],
+      ...(lady ? [['女車の簾', 0, 0]] : []),
+      ...(lady && !empty ? [['出衣' + lady, 0, 0]] : []),
+    ],
     ox = [(biro ? '飾り牛' : '牛') + COATS[g.coat % 10], 0, -52];
   return {
     name: '牛車',
@@ -87,11 +103,12 @@ function gyoretsu(g) {
     gyoretsu: g,
     v: g.v / 10,
     hours: [0, 24],
-    torches: [folk[0], g.n >= 6 ? folk[5] : g.n >= 3 ? folk[1] : null].filter(Boolean).map((f) => [-f[1] * 0.1, -f[2] * 0.1]),
+    torches: [folk[0], n >= 6 ? folk[5] : n >= 3 ? folk[1] : null].filter(Boolean).map((f) => [-f[1] * 0.1, -f[2] * 0.1]),
     // go＝道を行く、parked＝門前で主人を待つ（牛は外す）、shed＝邸の車宿り
-    m: [cart(false), ox, ...folk],
-    parked: [cart(true), ...folk.map(([p, x, z, o]) => [p, x, z, { ...o, still: true }])],
-    shed: [cart(true)],
+    biro,
+    m: [...cart(false), ox, ...folk],
+    parked: [...cart(true), ...folk.map(([p, x, z, o]) => [p, x, z, { ...o, still: true }])],
+    shed: cart(true),
   };
 }
 const CROSS = [0x6b4f33, 0x5a4a3a, 0x345d50, 0x6b4f33, 0x5a4a3a, 0x345d50, 0x6b4f33, 0x5a4a3a, 0x5a4a3a, 0x6b4f33]; // 東西の大路を行く車の色
@@ -105,8 +122,9 @@ const mat = dress(base({ side: 2 }), {
 if(gk<9.5){if(aH2.z>.5){float fl=max(0.,cos(q))*(aH2.w>.5?-.55:.75),y=P.y-aG.z,z=P.z-aG.w;P.y=aG.z+y*cos(fl)-z*sin(fl);P.z=aG.w+y*sin(fl)+z*cos(fl);}
 float a=-sin(q)*am,y=P.y-aG.x,z=P.z-aG.y;P.y=aG.x+y*cos(a)-z*sin(a);P.z=aG.y+y*sin(a)+z*cos(a);}
 P.y+=gb<1.5?abs(sin(st+(gk<9.5?aG.z:aH2.x)))*.018:abs(sin(st*2.))*.012;}`,
-  // 97 網代（竹を編んだ屋形） 96 檳榔毛（白い葉を裂いて葺いた屋形）
-  paint: `if(vM>96.5){${AJIRO}}else if(vM>95.5){float u=vQ.x*42.,k=1.-smoothstep(.3,1.,fwidth(u));C*=vec3(.84,.79,.67)*mix(.9,1.-.3*h21(vec2(floor(u),3.))*step(.5,fract(u)),k);}
+  // 97 網代（竹を編んだ屋形） 98 八葉（網代に、大きい丸と8つの小さい丸の文を散らす） 96 檳榔毛（白い葉を裂いて葺いた屋形）
+  paint: `if(vM>96.5){${AJIRO}
+if(vM>97.5){vec2 p=vL.y>2.74?vec2(vL.z,vL.x):abs(vL.x)>.84?vL.zy-vec2(0.,1.92):vL.xy-vec2(0.,1.92);p/=.56;p.x+=.5*mod(floor(p.y+.5),2.);p=(fract(p+.5)-.5)*.56;float r=length(p),a=atan(p.y,p.x),w=fwidth(r)+.002,s=.7854,b=mod(a+s*.5,s)-s*.5;float d=min(r-.072,length(vec2(r*cos(b)-.155,r*sin(b)))-.034);C=mix(C,vec3(.80,.66,.20),(1.-smoothstep(-w,w,d))*.92);}}else if(vM>95.5){float u=vQ.x*42.,k=1.-smoothstep(.3,1.,fwidth(u));C*=vec3(.84,.79,.67)*mix(.9,1.-.3*h21(vec2(floor(u),3.))*step(.5,fract(u)),k);}
 C*=.8+.3*smoothstep(0.,1.4,vL.y);`,
 });
 const E3 = new THREE.Euler(),
@@ -133,7 +151,7 @@ function compose(members, lod) {
       V.set(A[a + 3], A[a + 4], A[a + 5]).applyMatrix3(N3).normalize().toArray(out.normal, k * 3);
       if (id === 97 && skin) skin.toArray(out.color, k * 3);
       else out.color.set(A.subarray(a + 6, a + 9), k * 3);
-      if (id === 96 || id === 97) (out.aM[k] = id), out.uv.set(A.subarray(a + 10, a + 12), k * 2);
+      if (id === 96 || id === 97) (out.aM[k] = o.hachiyo ? 98 : id), out.uv.set(A.subarray(a + 10, a + 12), k * 2);
       const dz = -z * 0.1;
       if (leg) {
         out.aG.set([leg[0], leg[1] + dz, kind === 1 ? ph : leg[2], leg[3] + dz], k * 4);
@@ -240,6 +258,19 @@ const turn = (t, yaw, dt) => {
   t.face += Math.atan2(sin(yaw - t.face), cos(yaw - t.face)) * min(1, dt * 2.5);
   t.yaw = t.face;
 };
+// 格の高い車が来たら、低い車は脇へ寄って止まり、行き過ぎるのを待つ（『宇治拾遺物語』の「車を押さへて」。今の版の台詞も「身分の高い順に道を譲り合う」）
+const givesWay = (t) =>
+  t.seen &&
+  t.cart &&
+  t.v &&
+  t.form === 'm' &&
+  TROUPES.find((o) => {
+    if (!o.gyoretsu || !o.seen || o.form !== 'm' || gradeOf(o) < 2 || gradeOf(o) <= gradeOf(t)) return false;
+    const dx = t.x - o.x,
+      dz = t.z - o.z,
+      f = dx * sin(o.yaw) + dz * cos(o.yaw); // 相手から見て、こちらが前に何m
+    return f > -9 && f < 30 && abs(dx * cos(o.yaw) - dz * sin(o.yaw)) < 9;
+  });
 // 同じ向きに行く一行がすぐ前にいたら、待つ（重なって歩かないように）
 const behind = (t) =>
   t.seen &&
@@ -322,7 +353,7 @@ function ride(t, h, dh, step, dt, eye) {
     band = bandOf(h);
   if (g.p) {
     // 名のある家の車：出る時刻と帰る時刻で決まる。話しかけられて止まったぶん（lag）は、あとで追いつく
-    t.lag = max(0, t.lag + (t.hold ? dh : -dh * 0.5));
+    t.lag = max(0, t.lag + (t.hold || t.way ? dh : -dh * 0.5));
     const e = (((h - t.lag - g.depart) % 24) + 24) % 24,
       stay = (((g.back - g.depart) % 24) + 24) % 24,
       home = g.era && !clock.eraOK('<' + g.era),
@@ -401,7 +432,7 @@ function torch(i, t, [mx, mz], now) {
     k = now / 1000 + i * 1.7,
     f = 1 + 0.14 * sin(k * 13.1) + 0.08 * sin(k * 29.7 + 1.3);
   o.visible = true;
-  o.position.set(t.x + mx * cos(t.yaw) + mz * sin(t.yaw), t.y, t.z - mx * sin(t.yaw) + mz * cos(t.yaw));
+  o.position.set(t.px + mx * cos(t.yaw) + mz * sin(t.yaw), t.y, t.pz - mx * sin(t.yaw) + mz * cos(t.yaw));
   o.rotation.y = t.yaw;
   o.children[1].scale.setScalar(1.1 * f);
   o.children[2].scale.set(0.34 * (2 - f) * 0.9, 0.46 * f, 1);
@@ -422,11 +453,12 @@ function folkOf(t) {
       ...(o.id && { id: o.id, folk: true }),
       who: biwa ? '庶民' : r[1],
       name: o.id ? NAMES[o.id] : biwa ? '町の人' : r[2],
-      pos: () => v.set(t.x + (-x * cos(t.yaw) - z * sin(t.yaw)) * 0.1, (t.y || 0) + (o.y || 0) * 0.1, t.z + (x * sin(t.yaw) - z * cos(t.yaw)) * 0.1),
+      pos: () => v.set(t.px + (-x * cos(t.yaw) - z * sin(t.yaw)) * 0.1, (t.y || 0) + (o.y || 0) * 0.1, t.pz + (x * sin(t.yaw) - z * cos(t.yaw)) * 0.1),
       hidden: () => !t.seen || t.form === 'shed',
       body: { x: -1e6, z: -1e6, troupe: t }, // 話している間は、一行ごと止まる
       get waiting() { return t.form === 'parked'; },
       master: !!t.gyoretsu,
+      biro: !!t.biro,
     });
   });
   return (t.folk = out);
@@ -438,7 +470,7 @@ bus.on('talk.end', () => TROUPES.forEach((t) => (t.hold = false)));
 export async function load() {
   const [j, b] = await Promise.all([fetch('data/street.json').then((r) => r.json()), gunzip('street.bin.gz')]);
   D = j;
-  A = new Float32Array(b.buffer);
+  A = addParts(D.parts, new Float32Array(b.buffer));
   for (const k in D.routes) for (const R of D.routes[k]) ((R.s = lengths(R.p)), (R.L = R.s[R.s.length - 1]));
   D.nijo.groups.forEach((q, i) =>
     TROUPES.push({
@@ -503,7 +535,8 @@ export function tick(now, dt, eye) {
   lastHour = h;
   for (const t of TROUPES) {
     let show = allowed(t, h);
-    const step = t.v && !t.hold && !behind(t) ? t.v * min(dt, 0.1) : 0;
+    t.way = givesWay(t);
+    const step = t.v && !t.hold && !t.way && !behind(t) ? t.v * min(dt, 0.1) : 0;
     if (t.trip) {
       if (!t.R) show = false;
       else {
@@ -546,6 +579,18 @@ export function tick(now, dt, eye) {
       [t.x, t.z, t.yaw] = s;
     }
     if (!t.gyoretsu?.p) t.go += step * 5.5;
+    // 脇へ寄る。相手の車から離れる側へ、横の間が3.8mになるまで。溝や塀があれば寄らない（off は進む向きの右が＋）
+    let want = 0;
+    if (t.way) {
+      const lat = (t.x - t.way.x) * cos(t.yaw) - (t.z - t.way.z) * sin(t.yaw), // ＋なら、こちらが左
+        out = lat > 0.8 ? -1 : 1,
+        w = out * clamp(3.8 - abs(lat), 0, 3.2),
+        k = w + out * 1.6;
+      if (!wallAt(t.x - cos(t.yaw) * k, t.z + sin(t.yaw) * k)) want = w;
+    }
+    t.off = (t.off || 0) + (want - (t.off || 0)) * min(1, dt * 0.9);
+    t.px = t.x - cos(t.yaw) * t.off;
+    t.pz = t.z + sin(t.yaw) * t.off;
     const d = hypot(t.x - eye.x, t.z - eye.z, eye.fly ? eye.up : 0),
       lod = show && d < FAR ? (walk && d < NEAR ? 0 : d < MID ? 1 : 2) : -1;
     t.seen = lod >= 0;
@@ -565,7 +610,7 @@ export function tick(now, dt, eye) {
     m.userData.at = now;
     m.userData.step.array[0] = t.go;
     m.userData.step.needsUpdate = true;
-    M4.compose(V.set(t.x, t.y, t.z), Q.setFromEuler(E3.set(t.tilt, t.yaw, 0, 'YXZ')), V2.setScalar(1));
+    M4.compose(V.set(t.px, t.y, t.pz), Q.setFromEuler(E3.set(t.tilt, t.yaw, 0, 'YXZ')), V2.setScalar(1));
     m.setMatrixAt(0, M4);
     m.instanceMatrix.needsUpdate = true;
     m.boundingSphere ||= new THREE.Sphere();
@@ -578,7 +623,7 @@ export function tick(now, dt, eye) {
   if (!b.seen) floatNotes(b, now, false);
 }
 // 車輪の音（sound.js）と琵琶の曲（music.js）が使う、いまの位置
-export const wheels = () => TROUPES.filter((t) => t.cart && t.seen && t.d < 60 && t.form === 'm' && !t.hold);
+export const wheels = () => TROUPES.filter((t) => t.cart && t.seen && t.d < 60 && t.form === 'm' && !t.hold && !t.way);
 export const biwa = () => TROUPES.find((t) => t.biwa && t.seen);
 export const all = () => TROUPES; // 検査用
 export const info = () => ({ seen: TROUPES.filter((t) => t.seen).map((t) => [t.gyoretsu ? '牛車' + t.gyoretsu.i + ' ' + t.gyoretsu.name + ' ' + t.form : t.name, Math.round(t.x), Math.round(t.z), Math.round(t.d), +(t.y ?? 0).toFixed(2)]), open: markets.map((m) => m.open) });

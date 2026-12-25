@@ -213,7 +213,9 @@ function charLine(p) {
   return free.length ? weighted(free, fresh) : null; // 言うことを言い終えた人は、しばらく黙る
 }
 // 売り子は、自分の店の品の台詞だけ
-const sells = (p, s) => p.who !== '売り子' || !s.ware || [].concat(s.ware).some((w) => [].concat(p.ware || []).includes(w));
+// 「檳榔毛のお車」の台詞は、その車の供だけ
+const sells = (p, s) => (!/檳榔毛のお車/.test(s.t || '') || !/牛飼童|従者/.test(p.who) || p.biro) && goodsOK(p, s);
+const goodsOK = (p, s) => p.who !== '売り子' || !s.ware || [].concat(s.ware).some((w) => [].concat(p.ware || []).includes(w));
 export function lineFor(p, hour, only) {
   const b = bucket(hour);
   let pool = [];
