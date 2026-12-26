@@ -42,6 +42,7 @@ bus.on('heard', ({ t, who }) => {
   if (page === 'rumors') after();
 });
 export const seen = () => found; // 見つけた場所（chizu.js）
+export const latest = (f) => N.find(f); // いちばん新しい、合う聞き書き（machi.js）
 export const onChange = (f) => (after = f);
 const near = (x, z, r) => {
   let best = null,

@@ -40,7 +40,7 @@ export async function load() {
       lady = !!(f & 1),
       call = who || d.roles[role].who || (kid ? '童' : lady ? '女' : '庶民'),
       type = kid ? '童' : lady || /女/.test(call) ? '女' : /官|舎人|兵|衛士|史生|博士|生$|師$|教官/.test(call) ? '官' : '庶',
-      o = { i, role, J, x, z, y, face, kid, type, who: kid ? '童' : lady && !/女/.test(call) ? '女' : call, servant: !!(f & 8), h: hours || d.roles[role].h, shift: shift * 0.8, mv, seed: hash(x, z, 3), c: c >= 0 ? col(c) : null, v: new THREE.Vector3() };
+      o = { i, role, J, x, z, y, face, kid, type, who: kid ? '童' : lady && !/女/.test(call) ? '女' : call, servant: !!(f & 8), elder: !!(f & 4), h: hours || d.roles[role].h, shift: shift * 0.8, mv, seed: hash(x, z, 3), c: c >= 0 ? col(c) : null, v: new THREE.Vector3() };
     o.p = {
       key: 'i' + i, who: o.who, name: { 庶民: '町の人', 施しを受ける人: '施しを受ける人' }[o.who] || o.who, life: say || role, servant: o.servant, tags: new Set(['any']), up: (kid ? 1.4 : 2) - J[1], pos: () => o.v, hidden: () => !o.on,
     };
@@ -230,5 +230,7 @@ function hold(o, x, y, z, face, T) {
   m.setMatrixAt(m.count++, M.compose(P, Q.setFromEuler(E), S.setScalar(1)));
 }
 export const folk = (r) => shown.filter((o) => o.on && hypot(o.v.x - U.uEye.value.x, o.v.z - U.uEye.value.z) < r).map((o) => o.p);
+export const all = () => list; // 家をまとめるのに使う（story/machi.js）
+export const byKey = (k) => (/^i\d+$/.test(k) ? list[+k.slice(1)] : null);
 export const info = () => ({ all: list.length, shown: shown.length, jobs: shown.reduce((m, o) => ((m[o.role] = (m[o.role] || 0) + 1), m), {}) });
 export const find = (role) => list.filter((o) => o.role === role).map((o) => [o.x, o.z, o.face, o.h]);

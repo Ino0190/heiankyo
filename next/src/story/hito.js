@@ -48,6 +48,8 @@ function meet(id, talked) {
   r.last = d;
   save();
 }
+export const roleOf = (id) => who(id)?.who || '庶民';
+export const leftOf = (p) => left(p);
 export const add = (id, p) => ((rec(id).p += p), save()); // 使いを果たすと、なじみになる（tsukai.js）
 // なじみの人の、一日に一度のひとこと
 function najimi(id) {
@@ -114,7 +116,20 @@ function lore(p) {
     .sort((a, b) => a[0] - b[0])[0];
   return far ? `${far[1].name}の話だがな。${fresh(far[2], cite)}` : 'さて、この土地の言い伝えは、よう知らんのう';
 }
-const rumor = (p) => talk.remarkOf({ ...p, who: p?.id && !p.who ? who(p.id)?.who || '庶民' : p?.who, tags: p?.tags || voices.tagsAt(at(p).x, at(p).z), life: null }) || talk.remarkOf({ key: 'uwasa', who: '庶民', tags: voices.tagsAt(at(p).x, at(p).z) }) || '噂か…近ごろは静かなもんだ';
+let said = []; // 近ごろ言った6つは、続けて言わない
+const say = (t) => ((said = [t, ...said].slice(0, 6)), t);
+function rumor(p) {
+  const q = at(p),
+    tags = voices.tagsAt(q.x, q.z),
+    w = p?.who || who(p?.id)?.who || '庶民',
+    wide = /^(庶民|官人|女|僧|衛士|童|学生|女房|従者)$/.test(w) || p?.id ? w : /女/.test(w) ? '女' : '庶民', // 仕事の役（洗い女など）は、台詞がその仕事の話だけなので、噂は町の人として話す
+    me = { ...p, who: wide, tags, life: null };
+  for (let i = 0; i < 8; i++) {
+    const t = talk.remarkOf(i < 4 ? me : { key: 'uwasa', who: '庶民', tags });
+    if (t && !said.includes(t)) return say(t);
+  }
+  return '噂か…近ごろは静かなもんだ';
+}
 // 星：いま高さ9度より上にある星の話だけをする。[赤経（時）, 赤緯（度）] は900年頃のおよその値
 const STAR = { 北斗: 0, 北極星: 0, 帝: 0, 房宿: [15.1, -25], 心宿: [15.5, -25], 尾宿: [15.9, -33], 箕宿: [17.2, -30], 斗宿: [17.8, -27], 織女: [18, 38], 河鼓: [18.9, 7], 天津: [19.9, 43], 室宿: [22.1, 9], 壁宿: [23.2, 9], 牛宿: [19.4, -17], 参宿: [4.7, -3], 弧矢: [6.3, -28], 南河: [6.7, 7], 北河: [6.6, 33], 井宿: [5.5, 23], 鬼宿: [7.6, 21], 軒轅: [9.2, 17], 軫宿: [11.3, -12], 角宿一: [12.5, -5], 大角: [13.4, 25], 貫索: [14.8, 31], 虚宿: [20.6, -10], 危宿: [21.2, -5], 北落師門: [22, -35], 昴: [2.7, 20], 畢宿五: [3.7, 14], 五車二: [4, 45], 天狼: [5.9, -16], 觜宿一: [4.6, 9], 星宿一: [8.6, -4], 翼宿一: [9.9, -12], 五帝座一: [10.9, 20] };
 function hoshi() {
@@ -131,7 +146,7 @@ function hoshi() {
 const WOMAN = /^(北の方|姫君|女房|乳母|女|売り子|塩売り|介添えの女|母)$/;
 const office = (c) => /^(.+?)の[^（の]+（[^）]*説明役/.exec(c?.model || '')?.[1] || null;
 const FN = {
-  greet: (p) => rumor(p) || rnd(['何か用か', 'おや、鉄の童か', 'どうなされた']),
+  greet: (p) => say(talk.remarkOf(p) || rnd(['何か用か', 'おや、鉄の童か', 'どうなされた'])),
   area,
   lore,
   rumor,

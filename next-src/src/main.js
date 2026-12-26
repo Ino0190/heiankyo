@@ -63,6 +63,7 @@ import * as mari from './story/mari.js';
 import * as noboru from './player/noboru.js';
 import * as yomawari from './people/yomawari.js';
 import * as hito from './story/hito.js';
+import * as machi from './story/machi.js';
 import * as hajimari from './ui/hajimari.js';
 import * as chizu from './story/chizu.js';
 import * as kyou from './story/kyou.js';
@@ -282,6 +283,7 @@ window.heian = {
   noboru,
   chizu,
   hito,
+  machi,
   hajimari,
   kyou,
   yomawari,
@@ -339,6 +341,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
       await questlist.load(L, places, eye);
       hito.load(L, places, eye);
+      machi.load(L, places);
       sugata.load();
       omakase.load(places, shigusa.act);
       await chizu.load(places);
