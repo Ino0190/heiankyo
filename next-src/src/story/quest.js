@@ -142,7 +142,7 @@ const MADE = {
 export const made = (k, f) => (MADE[k] = f);
 const words = {};
 export const word = (k, f) => (words[k] = f);
-export const said = (t) => MADE[t]?.() ?? t;
+export const said = (t, p) => MADE[t]?.(p) ?? t; // p＝話している相手
 const atText = (t) => [].concat(t ?? []).some((s) => typeof s === 'string' && s.startsWith('@') && !MADE[s]);
 const LATER = ['life', 'spot']; // まだ扱わない項目（決まった仕草の人・場所そのものとの会話）
 

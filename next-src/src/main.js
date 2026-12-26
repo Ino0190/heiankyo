@@ -62,6 +62,8 @@ import * as tobu from './player/tobu.js';
 import * as mari from './story/mari.js';
 import * as noboru from './player/noboru.js';
 import * as yomawari from './people/yomawari.js';
+import * as hito from './story/hito.js';
+import * as hajimari from './ui/hajimari.js';
 import * as chizu from './story/chizu.js';
 import * as kyou from './story/kyou.js';
 import * as omakase from './player/omakase.js';
@@ -94,7 +96,8 @@ let pr = min(devicePixelRatio, phone ? 1.6 : 2),
   fps = 60,
   boot = 0,
   deck = 0;
-const stat = { calls: 0, tris: 0 };
+const stat = { calls: 0, tris: 0 },
+  look = new THREE.Vector3();
 function resize() {
   R.setPixelRatio(pr);
   R.setSize(innerWidth, innerHeight, false);
@@ -125,6 +128,8 @@ export function frame(now, still) {
   const feet = (eye.y ?? ground + deck) + (eye.lift || 0); // 足の高さ
   U.uEye.value.copy(cam.position);
   if (sugata.camera(cam, eye, feet, dt, z)) cam.updateMatrixWorld();
+  hajimari.tick(dt, eye);
+  hajimari.camera(cam, look);
   light.aim(eye, half, far ? 760 : half * 0.82, ground);
   const room = yado.scene();
   tick.run({ now, dt, eye, cam, zoom: z, far, feet }, room ? INDOOR : null);
@@ -225,6 +230,7 @@ controls.go('楼上');
 frame(performance.now(), true);
 boot = (performance.now() - T0) / 1000;
 $('wait').remove();
+hajimari.start(() => controls.go('大路'));
 window.heian = {
   frame,
   eye,
@@ -275,6 +281,8 @@ window.heian = {
   tobu,
   noboru,
   chizu,
+  hito,
+  hajimari,
   kyou,
   yomawari,
   yields,
@@ -302,6 +310,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.clock(() => clock.now().hour);
       setpiece.load(L);
       quest.setNames(L.quests);
+      hajimari.ready(L);
       uranai.load(L);
       voices.load(L, places, life.crowd);
       town.load(L);
@@ -329,6 +338,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.source(voices.passers);
       talk.helpers({ roles: voices.rolesOf, remark: voices.remark });
       await questlist.load(L, places, eye);
+      hito.load(L, places, eye);
       sugata.load();
       omakase.load(places, shigusa.act);
       await chizu.load(places);
