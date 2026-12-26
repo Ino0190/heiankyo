@@ -100,6 +100,7 @@ export function next(id) {
     .sort((a, b) => far(a) - far(b));
   return s[0] || null;
 }
+export const whereIs = (id) => spot({ char: id }); // 名のある人の、いまの居所
 export const title = (id) => quest.nameOf(id);
 export function lists() {
   const ids = Object.keys(L.quests).filter((k) => !k.includes(':')),

@@ -7,6 +7,7 @@ import * as cast from '../people/cast.js';
 import * as street from '../people/street.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
+import * as hito from './hito.js';
 import * as bus from '../core/bus.js';
 import * as talk from './talk.js';
 /* 町の声と、近くの人の反応。だれが・どこで・いつ・何を言うかを選ぶだけで、描くのは talk.js の bubble()。
@@ -215,15 +216,11 @@ function weighted(list, w) {
   return list[Math.max(0, acc.findIndex((x) => x >= r))];
 }
 // 名前のある人：その人の「していること」の台詞。こちらに気づく近さなら、名乗りを順に
-const intro = {};
 function charLine(p) {
   const c = L.people.find((q) => q.id === p.id);
   if (!c) return null;
-  const k = intro[p.id] || 0;
-  if (p.d < VOICE.near / 2 && c.intro?.[k]) {
-    intro[p.id] = k + 1;
-    return c.intro[k];
-  }
+  const t = p.d < VOICE.near / 2 && hito.near(p.id);
+  if (t) return t;
   const ls = c.lines?.[p.doing];
   const free = (ls || []).filter((t) => !recent.includes(t));
   return free.length ? weighted(free, fresh) : null; // 言うことを言い終えた人は、しばらく黙る

@@ -19,6 +19,10 @@ export const indoor = (f) => (inside = f);
 let other = {}; // { roles(役)→役の一覧, remark(相手)→ひとこと }
 export const helpers = (o) => (other = o);
 // 会話の始めに足す選択肢（宿を借りる、など）。f(相手) → { label, node } か、何も返さない。node の選択肢の行き先は、関数・'$start'（始めに戻る）・'$end'
+// 名前のある人の、ふだんの会話（story/hito.js）。[会話を作る, もう話しすぎか, 話した数を足す, 別れの言葉]
+let usual = null;
+export const fallback = (...f) => (usual = f);
+export const remarkOf = (p) => other.remark?.(p);
 const offers = [];
 export const offer = (f) => offers.push(f);
 const seen = new Map(); // id → near の1人（このコマの位置）
@@ -40,7 +44,7 @@ let rest = false; // ほかの画面（釣りなど）が開いている間は�
 export const pause = (v) => (rest = v);
 
 const ui = document.createElement('div');
-ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><h2></h2><p></p><div class="cs"></div></section><div id="bubbles"></div>`;
+ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><h2></h2><p></p><small></small><div class="cs"></div></section><div id="bubbles"></div>`;
 document.body.append(ui);
 const btn = $('talkBtn'),
   box = $('talkBox'),
@@ -63,6 +67,7 @@ function start(p) {
       d = { id: 'say:' + p.key, title: p.name, start: 's', nodes: { s: { t: t || 'またな', end: true } } };
     }
   }
+  if (!d && p.id && !p.setpiece && !p.mute) d = usual?.[0](p) || null;
   if (!d) {
     // 会話の無い人は、今の版と同じく、その人の lines[していること] から1つ話す
     const ls = L.people.find((q) => q.id === p.id)?.lines?.[p.doing];
@@ -83,17 +88,19 @@ export function begin(p, d) {
   open = { p, d };
   box.hidden = false;
   btn.hidden = true;
-  box.querySelector('h2').textContent = d.title || p.name;
+  box.querySelector('h2').textContent = (d.title || p.name) + (d.house ? `（${d.house}）` : '');
   show(d.start || 's');
 }
 function show(id) {
-  const { d, p } = open,
-    n = typeof id === 'object' ? id : d.nodes[id];
+  const { d, p } = open;
+  let n = typeof id === 'object' ? id : d.nodes[id];
+  if (n?.count && usual?.[2](p)) n = { t: usual[3](), c: [['ではまた', '$end']] };
   if (!n) {
     quest.note('無い節', d.id + '.' + id);
     return close();
   }
-  box.querySelector('p').textContent = call(quest.said(pick(n.t)));
+  box.querySelector('p').textContent = call(quest.said(pick(n.t), p));
+  box.querySelector('small').textContent = n.sub ? call(n.sub) : '';
   if (!d.only && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: box.querySelector('p').textContent });
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
@@ -104,10 +111,11 @@ function show(id) {
   const choice = (label, go) => {
     const b = document.createElement('button');
     b.textContent = call(label);
-    b.onclick = () => (go === '$end' ? close() : typeof go === 'function' ? (close(), go()) : show(go === '$start' ? d.start || 's' : go));
+    b.onclick = () => (go === '$end' ? close() : go?.make ? show(go.make()) : typeof go === 'function' ? (close(), go()) : show(go === '$start' ? d.start || 's' : go));
     cs.append(b);
   };
-  for (const c of [...(n.c || []).slice(0, -1), ...(n.more?.() || []), ...(n.c || []).slice(-1)]) {
+  const plus = id === (d.start || 's') && !d.only ? offers.map((f) => f(p)).filter(Boolean).map((o) => [o.label, o.node]) : []; // only＝よその選択肢を足さない会話（店・独楽など）
+  for (const c of [...(n.c || []).slice(0, -1), ...(n.more?.() || []), ...plus, ...(n.c || []).slice(-1)]) {
     if (c[2]?.if != null) {
       const ok = quest.cond(c[2].if, { hour: hourNow(), who: p.id });
       if (ok !== true) continue;
@@ -118,13 +126,9 @@ function show(id) {
     }
     choice(c[0], c[1]);
   }
-  if (id === (d.start || 's') && !d.only) // only＝よその選択肢を足さない会話（店・独楽など）
-    for (const f of offers) {
-      const o = f(p);
-      if (o) choice(o.label, o.node);
-    }
   if (n.end || !cs.childElementCount) choice('閉じる', '$end');
-  cs.firstElementChild?.focus();
+  cs.firstElementChild?.focus({ preventScroll: true });
+  box.scrollTop = 0;
 }
 function close() {
   open = null;

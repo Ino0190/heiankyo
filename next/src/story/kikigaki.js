@@ -4,6 +4,7 @@ import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
 import * as jisseki from './jisseki.js';
+import * as hito from './hito.js';
 import * as utsusu from './utsusu.js';
 /* 聞き書き帳：聞いた言葉、鉄の童がしたこと、会った人、見つけた場所、調べ書き。画面は「頼みごと」の札（questlist.js）の2つめの面に出す
    書くことは、知らせ note で届く（talk.js・各遊び）。調べ書き・記録の先・都の空気・右大臣をめぐる一年は、今の版の HEIAN_LINES.notebook の条件と文のまま
@@ -210,6 +211,19 @@ const PAGES = {
     box.append(el('p', `${found.size}／${all.length}か所`, 'lead'));
     for (const id of [...found].reverse()) if (places[id]) box.append(memo(places[id].name, places[id].about));
   },
+  // 人に聞いた話題と、その深さ
+  wadai(box) {
+    const A = hito.heard();
+    box.append(el('p', `${A.length}／${hito.count()}`, 'lead'));
+    for (const dom of [...new Set(A.map((a) => a.dom))]) {
+      box.append(el('h2', dom));
+      for (const a of A.filter((q) => q.dom === dom).sort((p, q) => q.d - p.d)) {
+        const m = memo(a.dots, a.label);
+        for (const t of a.lines) m.append(el('p', t));
+        box.append(m);
+      }
+    }
+  },
   // 誰が誰をどう見ているか。聞くほど線が増える（chikaraFig）
   chikara(box) {
     const C = L.chikaraFig,
@@ -244,7 +258,7 @@ function pack(box, P) {
 }
 export function draw(box) {
   const own = L.notebook.filter((p) => !p.if || quest.cond(p.if) === true),
-    tabs = [['notes', '聞き書き'], ['people', '人物'], ['places', '場所'], ['rumors', '噂'], ['diary', '日録'], ['deeds', '実績'], ...own.map((p) => [p.id, p.ja])],
+    tabs = [['notes', '聞き書き'], ['people', '人物'], ['places', '場所'], ['wadai', '話題'], ['rumors', '噂'], ['diary', '日録'], ['deeds', '実績'], ...own.map((p) => [p.id, p.ja])],
     row = el('div', null, 'kk');
   if (!tabs.some((t) => t[0] === page)) page = 'notes';
   for (const [id, ja] of tabs) {

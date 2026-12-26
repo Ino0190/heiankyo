@@ -2,6 +2,7 @@ import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import { $ } from '../core/core.js';
 import * as quest from './quest.js';
+import * as hito from './hito.js';
 import * as talk from './talk.js';
 /* 小さな使い：名前のある人から物を預かり、別の人へ届ける。毎日3人が頼みごとを持っている。一度に預かれるのは1つ。
    中身（だれから・だれへ・何を・言葉）は、今の版の HEIAN_LINES.chores のまま。その日の3件の選び方も、今の版と同じ計算
@@ -90,6 +91,8 @@ function offer(p) {
 function give(p, c) {
   S.carry = null;
   S.done.push(key(c));
+  hito.add(c.from, 1);
+  hito.add(c.to, 1);
   S.n++;
   save();
   badge();

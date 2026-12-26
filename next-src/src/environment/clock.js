@@ -98,6 +98,8 @@ export function label(d = day) {
     y = C.years.find((v) => v[0] === x.y);
   return { year: x.shotai4 ? '昌泰四年' : y[1], eto: y[2], date: (x.leap ? '閏' : '') + (x.month === 1 ? '正' : NUM(x.month)) + '月' + NUM(x.dom) + '日' };
 }
+// 刻の名（子の刻…）
+export const koku = (h) => '子丑寅卯辰巳午未申酉戌亥'[floor(((h + 1) % 24) / 2)] + 'の刻';
 export const WEATHER_NAME = { clear: '晴れ', cloudy: '曇り', rain: '雨', snow: '雪' };
 // 話の段（昌泰の世・当日・延喜の世…）。いまの段の番号
 export const phase = (d = day) => {
