@@ -114,6 +114,14 @@ function step(t, kind, big) {
 }
 // ── 名前で鳴らす音。[聞こえ始めの近さ, 聞こえなくなる遠さ, 鳴らし方(時刻, 大きさ)] ──
 const SFX = {
+  // 物にぶつかる（今の版の heianSfxCrash）
+  butsukaru: [10, 60, (t) => {
+    tone(t, { f: 120, glide: 36, g: 0.24, d: 0.34, attack: 0.004 });
+    hiss(t, { type: 'lowpass', f: 1100, q: 0.8, g: 0.22, d: 0.24, sweep: [1100, 140] });
+    tin(t + 0.015, 0.035);
+    tin(t + 0.07, 0.018);
+    for (let i = 0; i < 5; i++) tone(t + 0.5 + i * 0.3, { f: 1250 - i * 40, glide: 1700 - i * 40, g: 0.028 * (1 - i * 0.12), d: 0.17, attack: 0.012 });
+  }],
   'kemari.kick': [10, 60, (t, v) => {
     const f = 230 + rnd() * 50;
     tone(t, { type: 'triangle', f, glide: f * 0.65, g: 0.08 * v, d: 0.12 });

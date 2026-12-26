@@ -8,6 +8,7 @@ import * as yane from '../world/yane.js';
 import * as talk from '../story/talk.js';
 import * as voices from '../story/voices.js';
 import * as sugata from './sugata.js';
+import * as rou from './rou.js';
 import { footing, slope, STEP } from './tobu.js';
 /* 土蜘蛛の脚：壁に向かって進み続けると、壁を登る。軒の下では軒裏を伝って縁へ出て、屋根へ上がる。屋根の上は歩ける
    屋根の縁から出ると、糸にぶら下がって降りる。「跳ぶ」で、低い塀や縁側は飛び越える
@@ -28,7 +29,7 @@ let C = null, // 地面にいない間 { m: 'wall' | 'eave' | 'roof' | 'drop' | 
   best = 0,
   told = 0;
 export const state = () => C;
-const can = () => eyeNow && sugata.kumo() && eyeNow.walk && !eyeNow.room && !eyeNow.ride && !talk.isOpen() && !document.body.matches('.playing,.riding,.indoors');
+const can = () => eyeNow && !rou.on() && sugata.kumo() && eyeNow.walk && !eyeNow.room && !eyeNow.ride && !talk.isOpen() && !document.body.matches('.playing,.riding,.indoors');
 
 const ui = document.createElement('div');
 ui.innerHTML = `<style>#haneru{position:fixed;right:calc(32px + env(safe-area-inset-right));bottom:calc(262px + env(safe-area-inset-bottom));width:84px;height:84px;padding:0;border-radius:50%;font-size:19px;touch-action:none;z-index:3;background:rgba(168,62,30,.95)}#haneru[hidden]{display:none}</style><button id="haneru" hidden>跳ぶ</button>`;
@@ -242,7 +243,7 @@ export function tick(dt, eye) {
   T += dt;
   const ok = can();
   btn.hidden = !ok;
-  if (!sugata.kumo() || !eye.walk || eye.room || eye.ride) {
+  if (!sugata.kumo() || !eye.walk || eye.room || eye.ride || rou.on()) {
     if (eye.step === step) delete eye.step, delete eye.low, off(eye);
     C = null;
     if (thread) thread.visible = false;

@@ -27,21 +27,25 @@ const box = ui.querySelector('#utsuBox'),
 closeBtn.onclick = () => ((box.hidden = true), (big = null));
 saveBtn.onclick = async () => {
   if (!big) return;
-  const f = new File([big.blob], big.name, { type: 'image/jpeg' });
+  if (await keep(new File([big.blob], big.name, { type: 'image/jpeg' }))) closeBtn.onclick();
+};
+// 端末に残す。残せたら true（動画 ui/rokuga.js も使う）
+export async function keep(f) {
   try {
     if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) await navigator.share({ files: [f] }); // スマホは、写真に入れる・送るを選べる
     else {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(big.blob);
-      a.download = big.name;
+      a.href = URL.createObjectURL(f);
+      a.download = f.name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 9000);
     }
-    closeBtn.onclick();
+    return true;
   } catch (e) {
-    if (e.name !== 'AbortError') console.warn('絵を保存できません', e);
+    if (e.name !== 'AbortError') console.warn('保存できません', e);
+    return false;
   }
-};
+}
 // 画面の真ん中あたりに見えている名所。無ければ、いまいる所のそば
 function subject(eye) {
   let best = null;

@@ -1,3 +1,4 @@
+import * as kagari from '../world/kagari.js';
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, clamp, hash, gunzip } from '../core/core.js';
 import { dress, U } from '../environment/air.js';
 import { base, AJIRO, HI, HI_HEAD } from '../presentation/materials.js';
@@ -632,10 +633,11 @@ export function tick(now, dt, eye) {
   }
   for (let i = lit; i < flames.length; i++) flames[i].visible = false;
   // 近い6本が、まわりの人の体を照らす
-  const hot = flames.slice(0, lit).sort((a, b) => a.position.distanceToSquared(U.uEye.value) - b.position.distanceToSquared(U.uEye.value));
+  const hot = [...flames.slice(0, lit), ...kagari.fires().map((position) => ({ position, fire: true }))].sort((a, b) => a.position.distanceToSquared(U.uEye.value) - b.position.distanceToSquared(U.uEye.value));
   U.uHi.value.forEach((v, i) => {
     const o = hot[i];
     if (!o) return v.set(0, -1e6, 0, 0);
+    if (o.fire) return v.set(o.position.x, o.position.y, o.position.z, 5.5); // 門の前の篝火
     const c = cos(o.rotation.y),
       q = sin(o.rotation.y);
     v.set(o.position.x + 0.41 * c + 0.6 * q, o.position.y + 1.8, o.position.z - 0.41 * q + 0.6 * c, 3.2 * o.children[3].scale.x);

@@ -15,6 +15,9 @@
    note        { who, id, t }  聞いた言葉・したことを、聞き書き帳に書く（who が無ければ鉄の童がしたこと。story/talk.js ほか → story/kikigaki.js）
    heard       { t, who }     町の声が聞こえた（story/voices.js → 噂を集める story/kikigaki.js）
    deed        { k, v }       したことを数える（v があれば種類。各遊び → story/jisseki.js）
+   iku         { name, spawn, look } 幕の間に、その場所へ移る（story/monban.js → story/chizu.js）
+   tomaru      {}              門衛に止められた（story/monban.js → 歩いて行く途中なら、そこで終わる）
+   butsukaru   { x, z }        走っていて、物に正面からぶつかった（player/controls.js → player/butsukaru.js）
    notice      { t }           画面の上に短く出す（story/carry.js → story/questlist.js） */
 const ears = new Map();
 export function on(type, fn) {

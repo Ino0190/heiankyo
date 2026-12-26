@@ -13,6 +13,7 @@ import * as uranai from './uranai.js';
 import * as tsukai from './tsukai.js';
 import * as kikigaki from './kikigaki.js';
 import * as kyou from './kyou.js';
+import * as nenpyo from './nenpyo.js';
 /* 頼みごとの一覧：受けている頼みごとと、次に会う人。まだ受けていない頼みごとの、近くの入口も出す。
    次に会う人は書き置きを持たず、会話の条件（quest.leads）から毎回さがす。進んだことの知らせ（受けた・手がかり・済ませた・品）もここ */
 const ui = document.createElement('div');
@@ -51,7 +52,7 @@ function toast(t) {
   setTimeout(() => el.remove(), 4200);
 }
 let side = 'quest';
-const again = () => box.hidden || side === 'note' || draw();
+const again = () => box.hidden || side === 'note' || side === 'nen' || draw();
 kikigaki.onChange(() => box.hidden || side !== 'note' || box.querySelector('input:focus') || draw());
 bus.on('notice', ({ t }) => toast(t));
 bus.on('quest.item', ({ name, n, quiet }) => (quiet || toast(n > 0 ? `${name}をもらった` : `${name}を渡した`), again()));
@@ -133,15 +134,16 @@ function draw() {
   // 2つの面：頼みごと・聞き書き帳
   const tabs = el('div');
   tabs.className = 'kk';
-  for (const [k, ja] of [['quest', '頼みごと'], ['kyou', '今日の都'], ['note', '聞き書き帳']]) {
+  for (const [k, ja] of [['quest', '頼みごと'], ['kyou', '今日の都'], ['note', '聞き書き帳'], ['nen', '年表']]) {
     const b = el('button', ja);
     b.setAttribute('aria-pressed', String(side === k));
     b.onclick = () => ((side = k), draw(), (box.scrollTop = 0));
     tabs.append(b);
   }
   box.replaceChildren(tabs);
-  box.classList.toggle('tall', side === 'note');
+  box.classList.toggle('tall', side === 'note' || side === 'nen');
   if (side === 'note') return kikigaki.draw(box);
+  if (side === 'nen') return nenpyo.draw(box, L, places, () => ((box.hidden = true), btn.setAttribute('aria-expanded', 'false')));
   if (side === 'kyou') {
     const u = document.createElement('ul');
     for (const o of kyou.list(eye)) {
@@ -180,4 +182,4 @@ function draw() {
   box.append(el('h2', `済ませた頼みごと ${done.length}`));
   if (done.length) box.append(el('p', done.map(quest.nameOf).join('、')));
 }
-setInterval(() => box.hidden || draw(), 3000);
+setInterval(() => box.hidden || side === 'nen' || draw(), 3000); // 年表は、開いた説明が閉じないように描き直さない

@@ -63,6 +63,14 @@ import * as sugata from './player/sugata.js';
 import * as tobu from './player/tobu.js';
 import * as mari from './story/mari.js';
 import * as noboru from './player/noboru.js';
+import * as rou from './player/rou.js';
+import * as butsukaru from './player/butsukaru.js';
+import * as monban from './story/monban.js';
+import * as nenpyo from './story/nenpyo.js';
+import * as hata from './world/hata.js';
+import * as kagari from './world/kagari.js';
+import * as hana from './world/hana.js';
+import * as rokuga from './ui/rokuga.js';
 import * as yomawari from './people/yomawari.js';
 import * as hito from './story/hito.js';
 import * as machi from './story/machi.js';
@@ -154,6 +162,7 @@ export function frame(now, still) {
   U.uT.value = (now / 1000) % 3600;
   if (meguri.on()) meguri.step(dt);
   else if (!still) controls.tick(dt);
+  monban.check(dt, eye); // 内裏の門で止められたら、目を置く前に戻す
   const ground = terrain.Y(eye.x, eye.z),
     z = view.zoom,
     far = eye.fly,
@@ -215,6 +224,7 @@ tick.every('暮らしの小物', 250, (f) => props.tick(f.cam.position));
 tick.every('丸瓦の列', 0, (f) => rows.tick(f.cam.position));
 tick.every('鬼瓦', 0, (f) => oni.tick(f.cam.position));
 tick.every('洗濯物', 0, (f) => laundry.tick(f.cam, f.now)); // 目が6m動いたときだけ詰め直す（laundry.js）
+tick.every('使命の始まり', 500, (f) => monban.tick(f.eye), told);
 tick.every('引き止めている人', 0, (f) => body.tick(f.dt));
 tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now().hour, (c) => clock.on(c))); // 予定の条件（東市の日・雨…）は clock.js が答える
 tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
@@ -248,12 +258,14 @@ tick.every('射場', 0, (f) => yumi.tick(f.dt, f.eye, f.cam), told);
 tick.every('独楽', 0, (f) => koma.tick(f.dt, f.eye), told);
 tick.every('盤双六', 0, (f) => sugo.tick(f.dt, f.eye), told);
 tick.every('しぐさ', 0, (f) => shigusa.tick(f.dt, f.eye, f.cam), told);
+tick.every('門の楼', 0, (f) => rou.tick(f.dt, f.eye), told);
 tick.every('飛ぶ', 0, (f) => tobu.tick(f.dt, f.eye), told);
 tick.every('登る', 0, (f) => ((U.uKumo.value = kind() === 'kumo' ? 1 : 0), noboru.tick(f.dt, f.eye)), told);
 tick.every('指した所へ', 0, (f) => yubi.tick(f.dt), told);
 tick.every('手ほどき', 0, (f) => tehodoki.tick(f.dt, f.eye, f.cam), told);
 tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
+tick.every('ぶつかる', 0, (f) => butsukaru.tick(f.dt, f.eye, f.feet), told);
 tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru, tobu.tilt)); // しぐさ・飛ぶ所のあと
 tick.every('市の高札', 500, (f) => fuda.tick(f.eye), told);
 tick.every('町の出来事', 0, (f) => dekigoto.tick(f.dt, f.eye), told);
@@ -262,6 +274,8 @@ tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
 tick.every('歩いた道', 250, (f) => chizu.tick(f.now, f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
+tick.every('篝火', 0, (f) => kagari.tick(f.now, f.eye, f.cam));
+tick.every('足もとの草と花', 250, (f) => hana.tick(f.eye));
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
 tick.every('生き物', 0, (f) => ikimono.tick(f.now, f.eye));
 tick.every('道を譲る', 0, (f) => yields.tick(f.eye, f.dt));
@@ -293,6 +307,8 @@ await street.load(); // 町の声が人の一覧を読む前に、市の人を�
 ikimono.load().catch((e) => console.error('生き物を読めません', e));
 mon.load().catch((e) => console.error('門の扉を読めません', e));
 ushi.load().catch((e) => console.error('牛を読めません', e));
+kagari.load();
+hata.load().catch((e) => console.error('旗を読めません', e));
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
 light.settle();
@@ -355,6 +371,13 @@ window.heian = {
   sugata,
   tobu,
   noboru,
+  rou,
+  butsukaru,
+  monban,
+  nenpyo,
+  rokuga,
+  kagari,
+  hana,
   chizu,
   hito,
   machi,
@@ -405,6 +428,8 @@ if (new URLSearchParams(location.search).get('story') !== '0')
     .then(async ({ L, P }) => {
       const places = await (await fetch('data/places.json')).json();
       eigo.places(places);
+      await Promise.all([monban.load(), nenpyo.load(), rou.load()]);
+      monban.place(places.suzakumon);
       talk.ready(L);
       talk.clock(() => clock.now().hour);
       setpiece.load(L);

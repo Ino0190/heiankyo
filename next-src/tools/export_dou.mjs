@@ -298,7 +298,7 @@ const r = await f.evaluate(async () => {
   still('hover', maru ? X('HEIAN_MARU_HOVER_POSE') : X('HEIAN_HOVER_POSE'));
   still('fly', X('HEIAN_FLY_POSE'));
   still('blink', { 目閉じ: 5 });
-  for (const k of ['jump', 'pray', 'bow', 'wave', 'sit', 'fue', 'kemari', 'peace', 'lift']) keyed(k, X('heianRobotActDef')(rt, k));
+  for (const k of ['jump', 'pray', 'bow', 'wave', 'sit', 'fue', 'kemari', 'peace', 'lift', 'crash']) keyed(k, X('heianRobotActDef')(rt, k));
   const moves = X('heianDanceMoves')();
   moves.forEach((m, i) => keyed('dance' + i, X('heianDanceMoveDef')(m), { tune: m.tune ?? i, fan: X('heianDanceMoveDef')(m).fan || null }));
   }

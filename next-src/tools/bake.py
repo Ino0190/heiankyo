@@ -52,7 +52,7 @@ mitres = [] # 斜めに継いだ回廊の角の隅棟（下端の線, 色）
 trims, lanes, bars, loose, found = [], [], [], [], []   # 軒先と妻の瓦、丸瓦の列、棟、棟の芯の箱、鬼瓦と鴟尾
 CLAY = {0x535857: 0x565e65, 0x3f674f: 0x3b6552} # 棟・鬼瓦・鴟尾の色。屋根の瓦と同じ土で焼いた色にそろえる
 clay = lambda c: [(CLAY.get(int(c), int(c)) >> s) & 255 for s in (16, 8, 0)]
-SKIP = re.compile('小道具|小規模用途|牛舎の牛|洗濯物|条坊跡|町（40丈|浅瀬|グロー|灯|煙|草の敷き|条坊街路$|周辺街道|河川|桂川|鴨川|巨椋')
+SKIP = re.compile('竜尾壇の旗|小道具|小規模用途|牛舎の牛|洗濯物|条坊跡|町（40丈|浅瀬|グロー|灯|煙|草の敷き|条坊街路$|周辺街道|河川|桂川|鴨川|巨椋')
 GOLD = np.array([0x8f, 0x7b, 0x55])
 TIMBER = {0xa64032, 0x8f7b55} # 朱塗りの柱・梁・組物と、塔の相輪。細くても、省くと離れた時に塔や門の色が変わる（井内さん 2026-12-26）
 BOXBOTTOM = True
@@ -176,6 +176,10 @@ for kind in ('shisetsu', 'kizoku'):
 print('斜めに継ぐ角', {k: len(v) for k, v in CORN.items()})
 for k in ('shisetsu', 'jutaku', 'kizoku', 'bojo'): run(k); print(k, dict(stats), flush=True)
 
+# 竜尾壇の旗は、風になびかせるので別に描く（src/world/hata.js）
+H = json.load(open(f'{EXP}/shisetsu.json')); B = np.memmap(f'{EXP}/shisetsu.bin', np.uint8, 'r'); m = next(m for m in H if '竜尾壇の旗' in (m.get('name') or '')); g = next(q for q in H if q['k'] == 'g' and q['id'] == m['g'])
+p, c = [np.frombuffer(B[g[k][0]:g[k][0] + g[k][1] * 4].tobytes(), '<f4').reshape(-1, 91, 3) for k in 'pc']; lo, hi = p.min(1) / 10, p.max(1) / 10
+json.dump([[round(float(v), 4) for v in (*lo[i, :2], *hi[i, :2], lo[i, 2], *c[i, 0])] for i in range(len(p))], open(f'{OUT}/hata.json', 'w')); print('旗', len(p))
 print('地面から浮いていた柱', feet[0], '　床に立っていないので伸ばした', feet[1])
 # ---- 棟・鴟尾・鬼瓦。全部の施設の部品が出そろってから、端の納まりを決める
 def add(lod, q, c, sf, flat=False, dark=None):

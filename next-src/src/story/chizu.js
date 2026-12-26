@@ -102,6 +102,7 @@ export function close() {
   document.activeElement?.blur?.();
 }
 bus.on('chizu', (o) => open(o));
+bus.on('iku', (to) => jump(to)); // すぐ移る（monban.js）
 // 印を集める
 function gather() {
   const seen = kikigaki.seen();

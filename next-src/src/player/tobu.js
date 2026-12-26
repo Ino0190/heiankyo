@@ -6,6 +6,7 @@ import * as yane from '../world/yane.js';
 import * as talk from '../story/talk.js';
 import * as voices from '../story/voices.js';
 import * as sugata from './sugata.js';
+import * as rou from './rou.js';
 /* 飛ぶ：鞠の童は、息を噴いて飛べる。一押しで約4m上がり、押し続けると、ゆっくり上がりながら息を使う。
    息は十回ぶん。地面か屋根の上で休むと戻る。数は今の版の HEIAN_ROBOT_TUNE.maru.rocket のまま（長さは m に直した）
    屋根の上は歩ける。軒から出ると、ふわりと落ちる（いちばん速くて 4.5m/秒）
@@ -52,7 +53,7 @@ btn.onpointerdown = (e) => {
 };
 btn.onpointerup = btn.onpointercancel = () => (held = false);
 btn.oncontextmenu = (e) => e.preventDefault();
-const can = () => eyeNow && sugata.mari() && eyeNow.walk && !eyeNow.room && !eyeNow.ride && !talk.isOpen() && !document.body.matches('.playing,.riding,.indoors');
+const can = () => eyeNow && !rou.on() && !eyeNow.dizzy && sugata.mari() && eyeNow.walk && !eyeNow.room && !eyeNow.ride && !talk.isOpen() && !document.body.matches('.playing,.riding,.indoors');
 addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || e.repeat || e.target.tagName === 'INPUT' || !can()) return;
   e.preventDefault();
