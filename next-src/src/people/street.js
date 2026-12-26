@@ -1,6 +1,6 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, clamp, hash, gunzip } from '../core/core.js';
 import { dress, U } from '../environment/air.js';
-import { base, AJIRO } from '../presentation/materials.js';
+import { base, AJIRO, HI, HI_HEAD } from '../presentation/materials.js';
 import { scene, scatter, UP, Q, V, V2, M4 } from '../presentation/scatter.js';
 import { MAT } from '../presentation/materials.js';
 import { robe, levels, standY } from './body.js';
@@ -8,6 +8,7 @@ import { crowd } from './life.js';
 import { addParts } from './kuruma.js';
 import { wallAt } from '../world/solid.js';
 import * as clock from '../environment/clock.js';
+import * as yomawari from './yomawari.js';
 import * as bus from '../core/bus.js';
 /* 街路の人々：検非違使・租庸調の人夫・荷車・天秤棒の行商・犬・琵琶弾きと見物人・市の売り子と客・貴族の牛車とお供。
    今の版の createHeianStreetLifeRuntime と createHeianMobRuntime（牛車行列）と同じ顔ぶれ
@@ -125,7 +126,8 @@ P.y+=gb<1.5?abs(sin(st+(gk<9.5?aG.z:aH2.x)))*.018:abs(sin(st*2.))*.012;}`,
   // 97 網代（竹を編んだ屋形） 98 八葉（網代に、大きい丸と8つの小さい丸の文を散らす） 96 檳榔毛（白い葉を裂いて葺いた屋形）
   paint: `if(vM>96.5){${AJIRO}
 if(vM>97.5){vec2 p=vL.y>2.74?vec2(vL.z,vL.x):abs(vL.x)>.84?vL.zy-vec2(0.,1.92):vL.xy-vec2(0.,1.92);p/=.56;p.x+=.5*mod(floor(p.y+.5),2.);p=(fract(p+.5)-.5)*.56;float r=length(p),a=atan(p.y,p.x),w=fwidth(r)+.002,s=.7854,b=mod(a+s*.5,s)-s*.5;float d=min(r-.072,length(vec2(r*cos(b)-.155,r*sin(b)))-.034);C=mix(C,vec3(.80,.66,.20),(1.-smoothstep(-w,w,d))*.92);}}else if(vM>95.5){float u=vQ.x*42.,k=1.-smoothstep(.3,1.,fwidth(u));C*=vec3(.84,.79,.67)*mix(.9,1.-.3*h21(vec2(floor(u),3.))*step(.5,fract(u)),k);}
-C*=.8+.3*smoothstep(0.,1.4,vL.y);`,
+C*=.8+.3*smoothstep(0.,1.4,vL.y);${HI}`,
+  fhead: HI_HEAD,
 });
 const E3 = new THREE.Euler(),
   N3 = new THREE.Matrix3(),
@@ -449,7 +451,7 @@ function folkOf(t) {
   if (t.folk) return t.folk;
   const out = [];
   t.m.forEach(([part, x, z, o = {}], i) => {
-    const r = ROLE.find(([re]) => re.test(part));
+    const r = t.who ? [0, t.who[i], t.who[i]] : ROLE.find(([re]) => re.test(part));
     if (!r) return;
     const biwa = t.biwa,
       v = new THREE.Vector3();
@@ -501,6 +503,7 @@ export async function load() {
     if (g.cross) g.rank = (g.follow ? 0.05 : 0.2) + ((g.i * 0.618) % 1) * 0.75;
     TROUPES.push(t);
   }
+  TROUPES.push(...yomawari.TROUPES); // 日が暮れると出る
   TROUPES.forEach((t, i) => Object.assign(t, { mesh: {}, form: 'm', key: 't' + i, lag: 0, x: t.x || 0, z: t.z || 0, y: null, yaw: 0, go: i * 2.9, seen: false }, t.line && { x: t.line[0], z: t.line[1] + (t.line[2] - t.line[1]) * hash(i, 3) }));
   fillMarkets();
   openMarkets();
@@ -542,7 +545,10 @@ export function tick(now, dt, eye) {
     let show = allowed(t, h);
     t.way = givesWay(t);
     const step = t.v && !t.hold && !t.way && !behind(t) ? t.v * min(dt, 0.1) * (t.pace ?? 1) : 0; // pace：土蜘蛛を恐れて止まる（yield.js）
-    if (t.trip) {
+    if (t.move) {
+      folkOf(t);
+      show = t.move(t, dt, eye, U.uNight.value > 0.6, turn);
+    } else if (t.trip) {
       if (!t.R) show = false;
       else {
         t.s += step;
@@ -583,7 +589,7 @@ export function tick(now, dt, eye) {
       const s = D.biwa[day % D.biwa.length][day % 2 ? 0 : 1];
       [t.x, t.z, t.yaw] = s;
     }
-    if (!t.gyoretsu?.p) t.go += step * 5.5;
+    if (!t.gyoretsu?.p && !t.move) t.go += step * 5.5;
     // 脇へ寄る。相手の車から離れる側へ、横の間が3.8mになるまで。溝や塀があれば寄らない（off は進む向きの右が＋）
     let want = 0;
     if (t.way) {
@@ -624,6 +630,15 @@ export function tick(now, dt, eye) {
     if (t.torches && dark && t.form !== 'shed' && d < 420) for (const q of t.torches) torch(lit++, t, q, now);
   }
   for (let i = lit; i < flames.length; i++) flames[i].visible = false;
+  // 近い6本が、まわりの人の体を照らす
+  const hot = flames.slice(0, lit).sort((a, b) => a.position.distanceToSquared(U.uEye.value) - b.position.distanceToSquared(U.uEye.value));
+  U.uHi.value.forEach((v, i) => {
+    const o = hot[i];
+    if (!o) return v.set(0, -1e6, 0, 0);
+    const c = cos(o.rotation.y),
+      q = sin(o.rotation.y);
+    v.set(o.position.x + 0.41 * c + 0.6 * q, o.position.y + 1.8, o.position.z - 0.41 * q + 0.6 * c, 3.2 * o.children[3].scale.x);
+  });
   const b = TROUPES.find((t) => t.biwa);
   if (!b.seen) floatNotes(b, now, false);
 }

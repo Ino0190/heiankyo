@@ -61,6 +61,9 @@ import * as sugata from './player/sugata.js';
 import * as tobu from './player/tobu.js';
 import * as mari from './story/mari.js';
 import * as noboru from './player/noboru.js';
+import * as yomawari from './people/yomawari.js';
+import * as chizu from './story/chizu.js';
+import * as kyou from './story/kyou.js';
 import * as omakase from './player/omakase.js';
 import { kind } from './core/yobina.js';
 import * as yane from './world/yane.js';
@@ -102,6 +105,7 @@ resize();
 export function frame(now, still) {
   const dt = min(0.1, (now - prev) / 1000);
   prev = now;
+  if (chizu.isOpen()) return; // 地図を見ている間は、都の時を止めて、描かない
   U.uT.value = (now / 1000) % 3600;
   if (!still) controls.tick(dt);
   const ground = terrain.Y(eye.x, eye.z),
@@ -184,6 +188,7 @@ tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
 tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru)); // しぐさ・飛ぶ所のあと
 tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
+tick.every('歩いた道', 250, (f) => chizu.tick(f.now, f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
@@ -269,6 +274,9 @@ window.heian = {
   sugata,
   tobu,
   noboru,
+  chizu,
+  kyou,
+  yomawari,
   yields,
   omakase,
   mari,
@@ -323,6 +331,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       await questlist.load(L, places, eye);
       sugata.load();
       omakase.load(places, shigusa.act);
+      await chizu.load(places);
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));

@@ -57,6 +57,9 @@ export const base = (o) => new THREE.MeshLambertMaterial({ vertexColors: true, .
 const FAR_PAINT = `if(vM>8.5){vec3 v=normalize(cameraPosition-vW);float n=vn(vL.xz*7.+vL.y*5.)*.6+vn(vL.xy*13.)*.4,f=abs(dot(wn,v)),d=length(vW-cameraPosition);if(n>f*2.6+.2+smoothstep(80.,400.,d)*.5)discard;C*=.62+.75*n;C*=mix(.6,1.1,smoothstep(3.,7.5,vL.y));wn=normalize(wn+(n-.5)*.9);glow=C*uSunC*.10;}`;
 // 網代（今の版の heianCartTexture と同じ2本飛びの綾）
 export const AJIRO = 'vec2 t=vQ*8.,e=fract(t),c=floor(t);float k=1.-smoothstep(.3,1.,max(fwidth(t.x),fwidth(t.y)));float g=mod(c.x+c.y,4.)<2.?e.x:e.y;float b=g<.5?mix(.54,1.,g*2.):mix(1.,.59,g*2.-1.);float l=min(min(e.x,1.-e.x),min(e.y,1.-e.y));b*=mix(1.,.6,step(l,.0625));C*=mix(.78,b,k);';
+// 松明の光が体に当たる（人と、街路の一行）。昼は6本とも遠くに置いてあるので、何も足さない
+export const HI_HEAD = 'uniform vec4 uHi[6];',
+  HI = 'if(uNight>.05)for(int i=0;i<6;i++){vec3 e=uHi[i].xyz-vW;float d=length(e);if(d<9.)glow+=C*vec3(1.,.5,.19)*uHi[i].w*(1.-smoothstep(3.,9.,d))/(1.+d*d*.45)*(.35+.65*max(0.,dot(wn,e/d)));}';
 export const MAT = {
   建物: dress(base({ side: 2 }), { paint: SURFACE, tile: true }),
   小物: dress(base()),
@@ -130,7 +133,8 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     if(iC.a<1.1&&iW.x>.01){vec2 o=(instanceMatrix*vec4(c.x,0.,c.y,1.)).xz;      vec2 h=(instanceMatrix*vec4(sin(hd),0.,cos(hd),0.)).xz;h/=length(h);for(int i=0;i<4;i++){vec4 q=uCar[i];vec2 e=o-q.xy;if(dot(e,e)>200.)continue;vec2 n=vec2(q.w,-q.z);float al=dot(e,q.zw),la=dot(e,n),w=(1.-smoothstep(6.,11.,al))*smoothstep(-8.,-4.,al)*smoothstep(.7,.92,abs(dot(h,q.zw)));
         vec2 mv=n*(la<0.?-1.:1.)*max(0.,2.7-abs(la))*w;vec3 a0=instanceMatrix[0].xyz,a2=instanceMatrix[2].xyz;P.xz+=vec2(dot(mv,a0.xz),dot(mv,a2.xz))/dot(a0,a0);}} // 同じ道を行く牛車には、道の脇へ寄って譲る（body.js の yieldTo() と同じ式）`,
     paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>30.5&&vM<31.5){if(h21(floor(gl_FragCoord.xy))>.38)discard;}if(vM>31.5&&vM<32.5){${AJIRO}} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
-    C*=.8+.3*smoothstep(0.,1.4,vL.y);`,
+    C*=.8+.3*smoothstep(0.,1.4,vL.y);${HI}`,
+    fhead: HI_HEAD,
   }),
 };
 {

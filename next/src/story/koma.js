@@ -293,5 +293,7 @@ export function tick(dt, eye) {
   if (G.phase === 'charge') dot.style.left = charge() * 100 + '%';
   hit.disabled = G.phase === 'spin';
 }
+export { SITES, SHELTER };
+export const HOURS = X.hours;
 export const info = () => ({ site, G: G && { mode: G.mode, phase: G.phase, t: G.t, q: G.q, win: G.win, me: { ...G.me, s: mine.s }, op: { ...G.op, s: G.k.top.s } }, S, charge: G?.phase === 'charge' ? charge() : null });
 export { down, release, start, kids as _kids };

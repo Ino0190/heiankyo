@@ -11,7 +11,7 @@ import * as yado from './yado.js';
 /* 若君の凧（紙鳶）：邸の庭で若君が揚げ、門の外で町の人が見上げている。手伝うと、下働きの長屋の部屋を借りられる。
    場所・時刻・形・糸の長さ・揺れ方・台詞・なぞなぞは、今の版の heianKites・HEIAN_WAKA_Q のまま（data/kite.json は tools/export_yado.mjs が書き出す）。
    今の版では、手伝うと凧が20秒だけ高く上がる。ここでは自分で糸を持ち、引く・出すを繰り返して高く揚げる */
-const HOURS = [9, 16],
+export const HOURS = [9, 16],
   WIND = [0.6, 0.8], // 風の向き（x・z）
   LEN = 42, // ふだんの糸の長さ
   ELEV = 0.95, // ふだんの糸の角度

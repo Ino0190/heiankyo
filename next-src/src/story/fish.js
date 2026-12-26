@@ -12,7 +12,7 @@ const season = () => (((clock.now().day - 1) % 360) + 360) % 360;
 const HAYA = ['ハヤ', 0.25],
   FUNA = ['鮒', 0.5],
   AYU = ['鮎', 0.4];
-const SPOTS = [
+export const SPOTS = [
   { name: '鴨川の河原', x: 2267.4, z: 2901.8, lx: 2276.1, lz: 2901.8, cast: 8, dy: 0.05, fish: () => (season() >= 120 && season() < 300 ? [HAYA, FUNA, AYU, AYU] : [HAYA, FUNA]) },
   { name: '右京の湿地', x: -1385.3, z: 2986.9, lx: -1376.4, lz: 2985.3, cast: 4, dy: 0.34, fish: () => [FUNA, ['鯉', 0.9], ['鯰', 0.8], ['ドジョウ', 0.15]] },
   { name: '堀川のほとり', x: 854, z: 2000, lx: 862, lz: 2000, cast: 6, dy: -1.68, fish: () => [FUNA, HAYA] },

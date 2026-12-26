@@ -40,6 +40,7 @@ bus.on('heard', ({ t, who }) => {
   localStorage.setItem(RUMOR, JSON.stringify(rumors));
   if (page === 'rumors') after();
 });
+export const seen = () => found; // 見つけた場所（chizu.js）
 export const onChange = (f) => (after = f);
 const near = (x, z, r) => {
   let best = null,

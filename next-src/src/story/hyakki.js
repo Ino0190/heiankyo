@@ -87,6 +87,7 @@ function end() {
   root.visible = false;
   U.uYako.value.w = 0;
 }
+export { isDay };
 export const on = () => !!H;
 export function tick(dt, eye, cam) {
   const c = clock.now();

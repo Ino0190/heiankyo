@@ -369,7 +369,7 @@ export function tick(dt, eye, cam) {
   if (!q.hidden) q.textContent = mari.active() ? '鞠をしまう' : '鞠を出す';
   list.querySelector('[data-k=tsuite]').hidden = !tsuite.can();
   list.querySelector('[data-k=uku]').textContent = sugata.kumo() ? '突っ走る' : '浮いて走る';
-  const mode = omakase.on() ? 'おまかせをやめる' : tsuite.on() ? 'ついていくのをやめる' : uku.active() ? (sugata.kumo() ? 'ゆっくり行く' : '地面に降りる') : 'しぐさ';
+  const mode = omakase.on() ? (omakase.one() ? '歩くのをやめる' : 'おまかせをやめる') : tsuite.on() ? 'ついていくのをやめる' : uku.active() ? (sugata.kumo() ? 'ゆっくり行く' : '地面に降りる') : 'しぐさ';
   if (mode !== following && !A) (following = mode), (btn.textContent = mode);
   if (U.uAct.value.w && T - crowdAt > 6) U.uAct.value.w = 0;
   if (bless > 0 && (bless -= dt) < 0.6) card.style.opacity = 0;
