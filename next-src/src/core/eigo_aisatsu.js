@@ -1115,4 +1115,26 @@ export default `あ、浮いて走る…お主か。また会うたな	Oh, the f
 遠くの者を思う日。便りを待つがよい。	A day to think of those far away. Wait for word from them.
 万事ほどほどがよい日だ。	A day for moderation in all things.
 …宿曜の経を、お主の世へ向けて繰ってみよう。お主の世の今日は、七曜で水曜、干支で言えば{}の日だ。{}	...Let me turn the sutra of stars toward your world. In your world today is Wednesday by the seven stars, and {} by the sixty-day cycle. {}
+全景位置から羅城門を中心に捉えて移動する。	From above the whole city, we fly toward Rajomon.
+羅城門から大内裏までを朱雀大路で結び、条坊の街路で左京・右京を区画した計画都市。	A planned city: Suzaku Avenue joins Rajomon to the palace, and a grid of streets divides the eastern and western halves.
+羅城門へ	To Rajomon
+東寺へ	To Toji
+東鴻臚館へ	To the East Guest House
+東市へ	To the East Market
+西市へ	To the West Market
+右京の湿地帯へ	To the marshes of the western city
+庶民街区へ	To the townspeople’s quarter
+公卿の屋敷へ	To a noble’s mansion
+朱雀院へ	To Suzaku-in
+朱雀大路へ	To Suzaku Avenue
+神泉苑へ	To Shinsen-en
+穀倉院へ	To the Granary
+朱雀門へ	To Suzaku Gate
+応天門へ	To Otenmon
+大極殿へ	To the Great Hall of State
+豊楽院へ	To Buraku-in
+内裏（紫宸殿）へ	To the Inner Palace (Shishinden)
+後宮へ	To the rear palace
+船岡山山頂へ	To the top of Mt. Funaoka
+平安京全景へ	To a view of the whole city
 `;

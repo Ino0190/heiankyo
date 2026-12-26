@@ -12,6 +12,9 @@ export const U = {
   uGy: 0,
   uFire: 0,
   uNight: 0,
+  uKage: null, // 遠い建物の影の地図（kage.js）
+  uKageM: new THREE.Matrix4(), // 都の位置 → その地図の上の位置
+  uKageT: 0, // 1升の長さ(m)。0＝まだ無い
   uFar: 0,
   uSlope: 0,
   uSmoke: 0,
@@ -40,15 +43,34 @@ float h21(vec2 p){p=mod(p,289.);vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+3
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.;a*=.5;}return s;}
 vec3 air(vec3 c,vec3 p){vec3 e=cameraPosition,v=p-e;float d=length(v);vec3 v0=v/d;v.y-=uSlope*(clamp(p.z,690.,4600.)-clamp(e.z,690.,4600.));v/=d;const float b=.055;float q=v.y*b*d;
-  float k=abs(q)<1e-3?d:(1.-exp(-q))/(v.y*b);
-  float od=uDens*d+uMist*exp(-b*max(0.,cameraPosition.y-uGy))*k;
+  float bh=b*max(0.,cameraPosition.y-uGy),k=abs(q)<1e-3?exp(-bh)*d:(exp(-bh)-exp(min(20.,-bh-q)))/(v.y*b); // 先に掛けておく（分けて計算すると、高い空から見下ろした時にあふれて、画面が黒くなる）
+  float od=uDens*d+uMist*k;
   return mix(c,uHaze+uSunC*pow(max(dot(v0,uSun),0.),6.)*.16,1.-exp(-1.15*(1.-exp(-od/1.15))));}`;
+// 遠い影。足もとの影の地図の端へ近づくほど、広いほうの地図の答えに替える
+const KAGE = `
+uniform highp sampler2D uKage;uniform mat4 uKageM;uniform float uKageT;
+float kage(vec3 n){
+  vec3 w=cameraPosition+(-vViewPosition)*mat3(viewMatrix);w+=n*mat3(viewMatrix)*(uKageT*1.3+.35)+uSun*(uKageT*1.1+.35);
+  vec3 q=(uKageM*vec4(w,1.)).xyz;vec2 e=abs(q.xy-.5);float out_=smoothstep(.42,.495,max(e.x,e.y));if(out_>=1.)return 1.;
+  vec2 p=q.xy*2048.-.5,f=fract(p);ivec2 i=ivec2(floor(p));
+  #define KG(x,y) step(q.z,texelFetch(uKage,clamp(i+ivec2(x,y),ivec2(0),ivec2(2047)),0).r)
+  float s=mix(mix(KG(0,0),KG(1,0),f.x),mix(KG(0,1),KG(1,1),f.x),f.y);return mix(s,1.,out_);}
+float bothKage(float near,vec4 c,vec3 n){if(uKageT<=0.)return near;vec2 e=abs(c.xy/c.w-.5);float k=smoothstep(.38,.485,max(e.x,e.y));return k<=0.?near:mix(near,kage(n),k);}
+`,
+  LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/(\(\s*directLight\.visible && receiveShadow \) \? )(getShadow\( directionalShadowMap[^;]*?vDirectionalShadowCoord\[ i \] \))( : 1\.0;)/, '$1bothKage($2,vDirectionalShadowCoord[i],geometryNormal)$3');
+// 日がすれすれに当たる壁は、影の地図の升目が斜めの縞になって出る。立っている面だけ、面から離して見る（地面を離すと、足もとの影がずれる）
+const LEAN = THREE.ShaderChunk.shadowmap_vertex.replace('directionalLightShadows[ i ].shadowNormalBias', 'directionalLightShadows[ i ].shadowNormalBias * (1. + 2.2 * (1. - abs(shadowWorldNormal.y)))');
+if (!LEAN.includes('2.2')) throw new Error('three.js の影の書き方が変わっています。air.js の LEAN を合わせてください');
+if (!LIGHTS.includes('bothKage')) throw new Error('three.js の影の書き方が変わっています。air.js の LIGHTS を合わせてください');
 // 素材1つに、空気・動きを着せる。新しい物を足すときも、これを通すだけ
 // uni＝この素材だけが持つ uniform（季節の木の PLANT[種類] など）
 export function dress(m, { head = '', fhead = '', move = '', paint = '', tile = false, uni = null } = {}) {
   m.onBeforeCompile = (s) => {
+    const lit = s.fragmentShader.includes('#include <lights_fragment_begin>');
+    if (lit) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS).replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>' + KAGE);
     Object.assign(s.uniforms, U, uni);
     s.vertexShader = s.vertexShader
+      .replace('#include <shadowmap_vertex>', LEAN)
       .replace(
         '#include <common>',
         `#include <common>
