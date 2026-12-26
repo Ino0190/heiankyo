@@ -255,12 +255,13 @@ function gate(p, d) {
   if (T.spider?.brave?.includes(w)) {
     const f = (T.spider.first || []).filter((q) => fits(q, w));
     calm.add(k);
+    itonami.soothe(p.key);
     return f.length ? { t: rnd(f).t.ja, c: [go, BYE], quiet: true } : null;
   }
   const l = (T.ask?.spider || []).filter((q) => q.gate && q.a?.length && fits(q, w));
   if (!l.length) return null;
   const q = rnd(l);
-  return { t: q.q.ja, quiet: true, c: q.a.map((a) => [a.c.ja, { make: () => (a.ok ? (calm.add(k), { t: a.r.ja, c: [go, BYE] }) : { t: a.r.ja, end: true }) }]) };
+  return { t: q.q.ja, quiet: true, c: q.a.map((a) => [a.c.ja, { make: () => (a.ok ? (calm.add(k), itonami.soothe(p.key), { t: a.r.ja, c: [go, BYE] }) : (itonami.scare(p.key), { t: a.r.ja, end: true })) }]) };
 }
 
 // ── ふだんの会話 ── 役ごとの会話が無い人は、これになる（今の版の HEIAN_CHAT_DIALOG）

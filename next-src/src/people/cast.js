@@ -33,6 +33,7 @@ export async function load() {
       return m;
     });
 }
+export const person = (id) => world?.people.find((p) => p.id === id); // 姿と衣の色（story/kao.js）
 const M = new THREE.Matrix4(),
   P = new THREE.Vector3(),
   Q = new THREE.Quaternion(),

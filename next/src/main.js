@@ -65,6 +65,10 @@ import * as yomawari from './people/yomawari.js';
 import * as hito from './story/hito.js';
 import * as machi from './story/machi.js';
 import * as hajimari from './ui/hajimari.js';
+import * as kao from './story/kao.js';
+import * as fuda from './story/fuda.js';
+import * as dekigoto from './story/dekigoto.js';
+import * as tsuzuki from './ui/tsuzuki.js';
 import * as chizu from './story/chizu.js';
 import * as kyou from './story/kyou.js';
 import * as omakase from './player/omakase.js';
@@ -131,6 +135,7 @@ export function frame(now, still) {
   if (sugata.camera(cam, eye, feet, dt, z)) cam.updateMatrixWorld();
   hajimari.tick(dt, eye);
   hajimari.camera(cam, look);
+  dekigoto.camera(cam);
   light.aim(eye, half, far ? 760 : half * 0.82, ground);
   const room = yado.scene();
   tick.run({ now, dt, eye, cam, zoom: z, far, feet }, room ? INDOOR : null);
@@ -193,6 +198,9 @@ tick.every('登る', 0, (f) => ((U.uKumo.value = kind() === 'kumo' ? 1 : 0), nob
 tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
 tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru)); // しぐさ・飛ぶ所のあと
+tick.every('市の高札', 500, (f) => fuda.tick(f.eye), told);
+tick.every('町の出来事', 0, (f) => dekigoto.tick(f.dt, f.eye), told);
+tick.every('続きから', 1000, (f) => tsuzuki.tick(f.now));
 tick.every('聞き書き帳', 500, (f) => kikigaki.tick(f.eye), told);
 tick.every('歩いた道', 250, (f) => chizu.tick(f.now, f.eye), told);
 tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
@@ -228,10 +236,13 @@ laundry.load().catch((e) => console.error('洗濯物を読めません', e)); //
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
 light.settle();
 controls.go('楼上');
+kao.load(R);
+tsuzuki.start();
 frame(performance.now(), true);
 boot = (performance.now() - T0) / 1000;
 $('wait').remove();
 hajimari.start(() => controls.go('大路'));
+tsuzuki.watch();
 window.heian = {
   frame,
   eye,
@@ -285,6 +296,10 @@ window.heian = {
   hito,
   machi,
   hajimari,
+  tsuzuki,
+  kao,
+  fuda,
+  dekigoto,
   kyou,
   yomawari,
   yields,
@@ -316,6 +331,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       uranai.load(L);
       voices.load(L, places, life.crowd);
       town.load(L);
+      dekigoto.load(L);
       carry.load(L);
       fish.load(L);
       await yado.load();

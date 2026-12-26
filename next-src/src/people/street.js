@@ -647,5 +647,7 @@ export const wheels = () => TROUPES.filter((t) => t.cart && t.seen && t.d < 60 &
 export const wheeled = () => TROUPES.filter((t) => t.seen && t.v && (t.afraid || t.d < 60) && t.form === 'm' && (t.cart || t.trip === '荷車')); // 牛の引く車（止まっている物も。yield.js）
 export const moving = () => TROUPES.filter((t) => t.seen && t.d < 90 && t.form === 'm' && !t.hold && (t.cart || t.trip === '荷車')); // 進んでいる車（yield.js）
 export const biwa = () => TROUPES.find((t) => t.biwa && t.seen);
+// 売り台のそばに立つ、市の売り子（story/dekigoto.js）
+export const sellers = (id) => (markets.find((m) => m.id === id)?.list || []).filter((o) => o.who === '売り子' && !o.away && [0, 1, 2, 3].some((k) => wallAt(o.x + sin((k * PI) / 2) * 1.1, o.z + cos((k * PI) / 2) * 1.1)));
 export const all = () => TROUPES; // 検査用
 export const info = () => ({ seen: TROUPES.filter((t) => t.seen).map((t) => [t.gyoretsu ? '牛車' + t.gyoretsu.i + ' ' + t.gyoretsu.name + ' ' + t.form : t.name, Math.round(t.x), Math.round(t.z), Math.round(t.d), +(t.y ?? 0).toFixed(2)]), open: markets.map((m) => m.open) });
