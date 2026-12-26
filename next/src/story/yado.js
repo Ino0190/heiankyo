@@ -383,6 +383,7 @@ function chest() {
 
 // ── 出入り ──
 export const scene = () => (I ? I.s : null);
+export const has = (id) => !!S.at[id];
 export async function enter(id) {
   if (I || asleep || !S.at[id]) return;
   doorBtn.disabled = true;

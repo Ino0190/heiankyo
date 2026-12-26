@@ -15,8 +15,9 @@ export const add = (p) => extra.push(p);
 const sources = [];
 export const source = (f) => sources.push(f);
 // 部屋の中（story/yado.js）で話せる人を出す関数。部屋にいる間は、この人たちだけが相手になる
-let inside = () => [];
-export const indoor = (f) => (inside = f);
+const rooms = [];
+const inside = () => rooms.flatMap((f) => f());
+export const indoor = (f) => rooms.push(f); // 部屋の中にいる人（rojo.js・odou.js）
 let other = {}; // { roles(役)→役の一覧, remark(相手)→ひとこと }
 export const helpers = (o) => (other = o);
 // 会話の始めに足す選択肢（宿を借りる、など）。f(相手) → { label, node } か、何も返さない。node の選択肢の行き先は、関数・'$start'（始めに戻る）・'$end'

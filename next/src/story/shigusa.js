@@ -215,8 +215,9 @@ function stop() {
   for (const h of hands || []) h.visible = false;
 }
 // ── 参拝 ──
-let bless = 0;
-function worship(w) {
+let bless = 0,
+  gone = 0;
+export function worship(w) {
   const K = 'heian2-worship',
     c = JSON.parse(localStorage.getItem(K) || '{}'),
     el = (t, x) => Object.assign(document.createElement(t), { textContent: x });
@@ -225,6 +226,8 @@ function worship(w) {
   card.replaceChildren(el('b', (w.tera ? '合掌　' : '拝礼　') + w.label), el('p', w.t), el('small', c[w.key] > 1 ? `ここに参るのは ${c[w.key]} 度目` : 'はじめての参拝'));
   card.style.opacity = 1;
   bless = 4.6;
+  clearTimeout(gone);
+  gone = setTimeout(() => (card.style.opacity = 0), 4600); // お堂の中では tick が動かないので、時計でも消す
   bus.emit('note', { t: `${w.label}に手を合わせた。${w.t}` });
 }
 // ── 笛 ──

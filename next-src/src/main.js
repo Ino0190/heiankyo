@@ -66,6 +66,9 @@ import * as hito from './story/hito.js';
 import * as machi from './story/machi.js';
 import * as hajimari from './ui/hajimari.js';
 import * as kao from './story/kao.js';
+import * as odou from './story/odou.js';
+import * as mon from './world/mon.js';
+import * as ushi from './world/ushi.js';
 import * as fuda from './story/fuda.js';
 import * as dekigoto from './story/dekigoto.js';
 import * as tsuzuki from './ui/tsuzuki.js';
@@ -137,7 +140,7 @@ export function frame(now, still) {
   hajimari.camera(cam, look);
   dekigoto.camera(cam);
   light.aim(eye, half, far ? 760 : half * 0.82, ground);
-  const room = yado.scene();
+  const room = yado.scene() || odou.scene();
   tick.run({ now, dt, eye, cam, zoom: z, far, feet }, room ? INDOOR : null);
   if (room) R.toneMappingExposure = 1.05;
   else pickLevels(cam);
@@ -161,7 +164,7 @@ export function frame(now, still) {
 }
 // 毎フレームの仕事の一覧（core/tick.js）。上から順に動く。2つ目の数＝何msおきか（0＝毎フレーム）
 const told = () => story;
-const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿']); // 部屋の中にいる間も動かす仕事
+const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿', 'お堂']); // 部屋の中にいる間も動かす仕事
 tick.every('時計', 0, (f) => clock.tick(f.dt));
 tick.every('雨', 250, () => rain.tick());
 tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom));
@@ -178,6 +181,9 @@ tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
 tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
 tick.every('宿', 0, (f) => yado.tick(f.now, f.dt), told);
+tick.every('お堂', 0, (f) => odou.tick(f.now, f.dt, f.eye), told);
+tick.every('夜の門', 500, (f) => mon.tick(f.eye));
+tick.every('動く牛', 0, (f) => ushi.tick(f.now, f.dt, f.eye));
 tick.every('町の営み', 0, (f) => itonami.tick(f.now, f.eye), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
@@ -232,6 +238,8 @@ await Promise.all([
 life.load();
 await street.load(); // 町の声が人の一覧を読む前に、市の人を足しておく
 ikimono.load().catch((e) => console.error('生き物を読めません', e));
+mon.load().catch((e) => console.error('門の扉を読めません', e));
+ushi.load().catch((e) => console.error('牛を読めません', e));
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
 light.settle();
@@ -299,6 +307,9 @@ window.heian = {
   tsuzuki,
   kao,
   fuda,
+  odou,
+  mon,
+  ushi,
   dekigoto,
   kyou,
   yomawari,
@@ -335,6 +346,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       carry.load(L);
       fish.load(L);
       await yado.load();
+      await odou.load(L);
       rojo.load(L);
       await tako.load(L);
       post.load(L);

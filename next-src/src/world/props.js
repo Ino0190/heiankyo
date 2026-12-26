@@ -54,6 +54,21 @@ const grow = (i, need) => {
   return (meshes[i] = m);
 };
 let pending = false;
+let left = []; // いま動いている牛（ushi.js）。ここでは描かない
+export const leave = (l) => ((left = l), (pending = true));
+// その場所の牛を、ここが描いているか
+export function has(o) {
+  if (o.held) return true;
+  for (const c of cells.values()) {
+    if (!c) continue;
+    const v = new DataView(c.u.buffer, c.u.byteOffset, c.u.byteLength),
+      X = (o.x / SIZE - c.a) * 65535,
+      Z = (o.z / SIZE - c.b) * 65535;
+    if (X < -9 || Z < -9 || X > 65544 || Z > 65544) continue;
+    for (let k = 0; k < c.u.byteLength; k += 20) if (S.shapes[c.u[k + 19]].far === 60 && Math.abs(v.getUint16(k, true) - X) < 9 && Math.abs(v.getUint16(k + 2, true) - Z) < 9) return (o.held = true);
+  }
+  return false;
+}
 // 目が8m動いたら詰め直す（main.js の tick.every で 250ms おき）
 export function tick(eye) {
   if (!S) return;
@@ -86,6 +101,7 @@ export function tick(eye) {
         z = (c.b + v.getUint16(o + 2, true) / 65535) * SIZE,
         si = c.u[o + 19];
       if (hypot(x - eye.x, z - eye.z) > meshes[si].userData.far) continue;
+      if (left.length && meshes[si].userData.far === 60 && left.some((q) => Math.abs(q.x - x) < 0.04 && Math.abs(q.z - z) < 0.04)) continue;
       list[si].push(o, c);
       n[si]++;
     }
