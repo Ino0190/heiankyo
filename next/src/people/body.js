@@ -85,14 +85,15 @@ export function bodies(geo, n) {
 // ── よける・引き止める ──。形を動かすのは materials.js の「人」の頂点シェーダー。ここは同じ式で、吹き出しや話す相手さがしに使う位置を出す（片方を直したら、もう片方も直す）
 const ease = (a, b, x) => ((x = Math.min(1, Math.max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 // 歩く人 q＝{x,z,yaw} が、行く手にいるこちらをよけた位置にする（q を書き換えて返す）
-export function aside(q) {
-  yieldTo(q);
+// own＝牛車のお供（車に道を譲らず、土蜘蛛が来ても車のそばを離れない）
+export function aside(q, own) {
+  if (!own) yieldTo(q);
   const E = U.uEye.value,
     f = [sin(q.yaw), cos(q.yaw)],
     dx = q.x - E.x,
     dz = q.z - E.z,
     e = dx * f[1] - dz * f[0];
-  const K = U.uKumo.value; // 土蜘蛛からは、遠くから大きくよける
+  const K = own ? 0 : U.uKumo.value; // 土蜘蛛からは、遠くから大きくよける
   if (dx * dx + dz * dz >= (K ? 400 : 25)) return q;
   const k = Math.max(0, (K ? 3.4 : 1.05) - Math.abs(e)) * (1 - ease(K ? 3 : 1.2, K ? 16 : 4, Math.abs(dx * f[0] + dz * f[1]))) * (e < 0 ? -1 : 1);
   q.x += f[1] * k;
@@ -126,7 +127,8 @@ const stop = U.uStop.value;
 let held = false,
   since = 0;
 const isHeld = (o) => Math.abs(o.x - stop.x) < 0.01 && Math.abs(o.z - stop.y) < 0.01;
-export const clockOf = (o) => U.uT.value - (isHeld(o) ? stop.z : 0); // その人の時計（止まっているぶん遅れる）
+export const haltOf = (i) => U.uHalt.value[i >> 2].getComponent(i & 3); // 牛車 i が止まっていた秒
+export const clockOf = (o) => U.uT.value - (isHeld(o) ? stop.z : 0) - (o.cart != null ? haltOf(o.cart) : 0); // その人の時計（止まっているぶん遅れる）
 bus.on('talk.start', ({ body, pos }) => {
   if (!body) return;
   const E = U.uEye.value,

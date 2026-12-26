@@ -150,7 +150,7 @@ const roleOf = (w, tags) => {
 const step = (a, b, x) => ((x = Math.min(1, Math.max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 const place = (w) => {
   const q = walkAt(w.o, clockOf(w.o));
-  if (w.o.walk[0] > 0.01) aside(q);
+  if (w.o.walk[0] > 0.01) aside(q, w.o.cart != null);
   return w.v.set(q.x, standY(q.x, q.z), q.z);
 };
 function collect(eye) {

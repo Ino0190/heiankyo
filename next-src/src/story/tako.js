@@ -130,7 +130,7 @@ function riddle(k) {
     more = [['もう一問', () => riddle(k)], ...again],
     c = a.map((t, j) => [t, j ? 'no' : 'ok']).sort(() => Math.random() - 0.5);
   c.forEach((o) => {
-    if (o[1] === 'ok') o[1] = () => (pay(), talk.begin(who(k), { id: 'nazo', title: '若君', start: 's', nodes: { s: { t: ok, c: more } } }));
+    if (o[1] === 'ok') o[1] = () => (pay(), bus.emit('deed', { k: 'waka', v: i }), talk.begin(who(k), { id: 'nazo', title: '若君', start: 's', nodes: { s: { t: ok, c: more } } }));
   });
   open({ s: { t: q, c }, no: { t: `ちがうよ〜。答えは「${a[0]}」だ`, c: more } });
 }
