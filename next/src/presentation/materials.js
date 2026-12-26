@@ -91,6 +91,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
 
   // 歩く道のりを頂点シェーダーが計算する。CPU は人数が増えても働かない
   人: dress(base({ side: 2 }), {
+    see: false,
     head: `vec3 wayOf(float s,float L,float R){float per=2.*L+6.28318*R,q=mod(s,per);
     if(q<L)return vec3(R,q-L*.5,0.);if(q<L+3.14159*R){float a=(q-L)/R;return vec3(R*cos(a),L*.5+R*sin(a),-a);}if(q<2.*L+3.14159*R)return vec3(-R,L*.5-(q-L-3.14159*R),-3.14159);float a=(q-2.*L-3.14159*R)/R;return vec3(-R*cos(a),-L*.5-R*sin(a),-3.14159-a);}
     uniform vec4 uAct;uniform vec4 uDance;uniform float uBeat;uniform vec4 uYako;uniform vec4 uCar[4];uniform float uKumo;uniform vec4 uHalt[4];uniform vec4 uPace[4];
