@@ -10,13 +10,13 @@ import * as R from './sugo_rule.js';
 /* 盤双六：町の辻・市・邸の29か所で、二人が盤を挟み、見物が覗いている（9時〜17時半）。打ち手に話すと、代わって打てる。
    盤の場所と人の並び（data/sugo.json は tools/export_sugo.mjs）、盤と石の大きさ、間合い、台詞は今の版のまま。決まりは sugo_rule.js
    近い盤を3つまで描く。雨の日は、軒下のある市の盤だけ出る */
-const HOURS = [9, 17.5],
+export const HOURS = [9, 17.5],
   DRAW = 75,
   K = 0.17, // 盤の1目もり
   TURN = 7,
   AT = (i) => 2.4 + i * 1.3; // 石が動き始める秒
 let D = null,
-  sites = [],
+  boards = [],
   pool = [],
   P = null, // 打っている間 { b＝盤, phase: roll|move|wait|npc|over, dice, left, sel, t }
   eyeNow = null,
@@ -26,7 +26,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)],
 let LINES = null;
 export async function load() {
   D = await (await fetch('data/sugo.json')).json();
-  sites = D.sugo.map(([x, z, a, rain, who, folk], i) => ({ i, x, z, a, rain, who, folk, G: null }));
+  boards = D.sugo.map(([x, z, a, rain, who, folk], i) => ({ i, x, z, a, rain, who, folk, G: null }));
   LINES = { 0: { 庶民: post.lines('sugo', '庶民'), 下人: post.lines('sugo', '下人') }, 1: { 庶民: post.lines('sugoW', '庶民'), 下人: post.lines('sugoW', '下人'), 女: post.lines('sugoW', '女') } };
 }
 // ── 形 ──（盤・石30・賽2・人4）
@@ -384,6 +384,7 @@ function clear(b) {
   b.g.visible = false;
   for (const o of [...b.folk, b.lady]) post.show(o.p, false);
 }
+export const sites = (rain) => boards.filter((s) => !rain || s.rain).map((s) => [s.x, s.z]); // kyou.js
 export function tick(dt, eye) {
   eyeNow = eye;
   if (!D) return;
@@ -394,7 +395,7 @@ export function tick(dt, eye) {
     on = !eye.room && !eye.fly && h >= HOURS[0] && h < HOURS[1];
   if (P && (!on || !eye.walk || hypot(eye.x - P.x, eye.z - P.z) > 3)) leave();
   const want = on
-    ? sites
+    ? boards
         .filter((s) => !rain || s.rain)
         .map((s) => [hypot(s.x - eye.x, s.z - eye.z), s])
         .filter((q) => q[0] < DRAW)

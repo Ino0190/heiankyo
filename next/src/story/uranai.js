@@ -12,7 +12,7 @@ import * as voices from './voices.js';
 const KEY = 'heian2-uranai',
   S = { q: null, word: null, ama: null, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
   save = () => localStorage.setItem(KEY, JSON.stringify(S));
-const TSUJI = { x: 1130, z: 2350, r: 10, hours: [16.8, 19.2] }, // 五条大路と西洞院大路の辻
+export const TSUJI = { x: 1130, z: 2350, r: 10, hours: [16.8, 19.2] }, // 五条大路と西洞院大路の辻
   WAIT = [4, 9]; // 言葉が聞こえるまでの秒（早くて・遅くて）
 export const PEOPLE = [{ id: 'tsuji_ouna', hours: [9, 21], stay: 30, people: [{ x: 11205, z: 23420, who: '女', name: '辻の媼', hid: 'tsuji_ouna', female: true, old: true, robe: 0x5d5a52, face: PI * 0.25 }] }];
 const say = (t) => bus.emit('notice', { t });

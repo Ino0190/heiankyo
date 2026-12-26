@@ -10,6 +10,7 @@ import * as yado from './yado.js';
 import * as uranai from './uranai.js';
 import * as tsukai from './tsukai.js';
 import * as kikigaki from './kikigaki.js';
+import * as kyou from './kyou.js';
 /* 頼みごとの一覧：受けている頼みごとと、次に会う人。まだ受けていない頼みごとの、近くの入口も出す。
    次に会う人は書き置きを持たず、会話の条件（quest.leads）から毎回さがす。進んだことの知らせ（受けた・手がかり・済ませた・品）もここ */
 const ui = document.createElement('div');
@@ -18,7 +19,7 @@ ui.innerHTML = `<style>
 #qBox{position:fixed;top:calc(66px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));width:min(360px,calc(100% - 28px));max-height:min(62vh,560px);overflow:auto;background:rgba(30,18,14,.92);border-radius:8px;padding:14px 16px;z-index:6}
 #qBox.tall{max-height:min(74vh,720px)}#qBox h2{font-size:16px;color:#e8b48c;margin:14px 0 4px}#qBox h2:first-child{margin-top:0}
 #qBox p{font-size:15px;line-height:1.6}#qBox li{list-style:none;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.14);font-size:17px}
-#qBox ul{padding:0}#qBox small{display:block;font-size:14px;opacity:.85}
+#qBox ul{padding:0}#qBox li.ky{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:16px;line-height:1.5}#qBox li.ky button{flex:none;background:var(--red)}#qBox li.off{opacity:.6}#qBox small{display:block;font-size:14px;opacity:.85}
 #qToast{position:fixed;top:calc(74px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:grid;gap:6px;justify-items:center;pointer-events:none;z-index:7;width:max-content;max-width:calc(100% - 28px)}
 #qToast div{background:rgba(250,244,232,.96);color:#2a1a12;border-radius:8px;padding:8px 16px;font-size:16px}
 </style><button id="qBtn" hidden aria-expanded="false">頼みごと</button><section id="qBox" hidden aria-label="頼みごと"></section><div id="qToast" role="status"></div>`;
@@ -39,6 +40,7 @@ export async function load(lines, spots, e) {
   world = await (await fetch('data/people.json')).json();
   tsukai.load(L, world);
   btn.hidden = false;
+  kyou.load(spots);
 }
 function toast(t) {
   const el = document.createElement('div');
@@ -98,6 +100,7 @@ export function next(id) {
     .sort((a, b) => far(a) - far(b));
   return s[0] || null;
 }
+export const title = (id) => quest.nameOf(id);
 export function lists() {
   const ids = Object.keys(L.quests).filter((k) => !k.includes(':')),
     going = ids.filter((k) => quest.get(k) > 0 && !quest.done(k)).map((id) => ({ id, s: next(id), c: carry.hint(id) || yado.hint(id) || uranai.hint(id) })),
@@ -125,7 +128,7 @@ function draw() {
   // 2つの面：頼みごと・聞き書き帳
   const tabs = el('div');
   tabs.className = 'kk';
-  for (const [k, ja] of [['quest', '頼みごと'], ['note', '聞き書き帳']]) {
+  for (const [k, ja] of [['quest', '頼みごと'], ['kyou', '今日の都'], ['note', '聞き書き帳']]) {
     const b = el('button', ja);
     b.setAttribute('aria-pressed', String(side === k));
     b.onclick = () => ((side = k), draw(), (box.scrollTop = 0));
@@ -134,6 +137,19 @@ function draw() {
   box.replaceChildren(tabs);
   box.classList.toggle('tall', side === 'note');
   if (side === 'note') return kikigaki.draw(box);
+  if (side === 'kyou') {
+    const u = document.createElement('ul');
+    for (const o of kyou.list(eye)) {
+      const li = el('li', o.t),
+        b = el('button', '地図');
+      li.className = 'ky' + (o.open ? '' : ' off');
+      b.setAttribute('aria-label', o.name + 'を地図で見る');
+      b.onclick = () => ((box.hidden = true), btn.setAttribute('aria-expanded', 'false'), bus.emit('chizu', o));
+      li.append(b);
+      u.append(li);
+    }
+    return box.append(u);
+  }
   box.append(el('h2', '受けている頼みごと'));
   box.append(going.length ? list(going.map((q) => row(quest.nameOf(q.id), q.c ? `${q.c.text}。${way(q.c)}` : q.s ? `${q.s.name}に会う。${way(q.s)}` : '今は進められない。時刻や日が変わると進むことがある'))) : el('p', 'まだありません'));
   // 使い：預かっていれば届ける先、いなければ頼みたい人

@@ -162,15 +162,26 @@ tag.hidden = true;
 tag.setAttribute('role', 'status');
 const css = document.createElement('style');
 css.textContent = '#omakase{position:fixed;left:50%;transform:translateX(-50%);top:calc(74px + env(safe-area-inset-top));max-width:calc(100% - 28px);padding:8px 16px;background:rgba(30,18,14,.78);color:#fff;border-radius:20px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:3;pointer-events:none}#omakase[hidden]{display:none}';
+css.textContent += '#omakase.one{pointer-events:auto;display:flex;gap:10px;align-items:center;padding:4px 4px 4px 16px}#omakase.one button{background:var(--red)}#omakase.one[hidden]{display:none}';
 document.head.append(css);
 document.body.append(tag);
+const GAIT = [['歩く', 2.6], ['急ぐ', 6], ['駆ける', 13]]; // 地図で選んだ所へ歩く時の速さ（m/秒）
 const show = () => {
   tag.hidden = !O;
+  tag.classList.toggle('one', !!O?.one);
   if (!O) return;
+  if (O.one) {
+    const b = document.createElement('button');
+    b.textContent = GAIT[O.fast][0];
+    b.onclick = () => ((O.fast = (O.fast + 1) % GAIT.length), show());
+    tag.replaceChildren(`${O.to.name}へ`, b);
+    return;
+  }
   const n = O.to?.name || '';
   tag.textContent = !O.to ? 'おまかせ散歩' : O.phase === 'watch' ? `おまかせ散歩　${O.sight.name}を眺めている` : O.phase === 'stay' ? `おまかせ散歩　${n}でひと休み` : `おまかせ散歩　${n}へ`;
 };
 export const on = () => !!O;
+export const one = () => !!O?.one; // 地図で選んだ所へ歩いているか
 export async function toggle(eye) {
   if (O) return stop();
   if (!eye?.walk || eye.room || eye.ride || eye.y != null) return;
@@ -186,6 +197,15 @@ export function stop(why) {
   O = null;
   show();
   if (why) bus.emit('notice', { t: why });
+}
+// 地図（story/chizu.js）で選んだ所へ歩く。着いたら終わる
+export function to(eye, p) {
+  stop();
+  tsuite.stop();
+  O = { one: true, fast: 0, phase: 'find', recent: [], watched: new Set(), seen: [], heard: null, sightAt: 0, t: 0, x: eye.x, z: eye.z, free: 9, yaw: eye.yaw, legs: 0, went: 0 };
+  O.to = p;
+  show();
+  next(eye, p);
 }
 async function next(eye, again) {
   const me = O;
@@ -210,7 +230,10 @@ async function next(eye, again) {
     list = list.filter((q) => q !== p);
     const L = a >= 0 && b >= 0 && (await find(m, a, b));
     if (O !== me) return;
-    if (!L) continue;
+    if (!L) {
+      if (O.one) return stop(`${p.name}へは、歩いて行ける道が無い`);
+      continue;
+    }
     if (!again) {
       O.legs++;
       O.recent.push(p.name);
@@ -253,7 +276,7 @@ export function tick(dt, eye) {
   if (!eye.walk || eye.room || eye.ride || talk.isOpen() || document.body.classList.contains('playing')) return stop();
   if (hypot(eye.x - O.x, eye.z - O.z) > 0.03 || eye.y != null) return stop('おまかせをやめた'); // 自分で動いた
   if (O.phase === 'walk') {
-    if (O.t - O.sightAt > O_.sightCool && (O.scan = (O.scan || 0) - dt) < 0) {
+    if (!O.one && O.t - O.sightAt > O_.sightCool && (O.scan = (O.scan || 0) - dt) < 0) {
       O.scan = 0.5;
       const s = O.i > 0 && sights(eye);
       if (s) {
@@ -269,6 +292,7 @@ export function tick(dt, eye) {
     }
     const p = O.pts[O.i];
     if (!p) {
+      if (O.one) return stop(`${O.to.name}に着いた`);
       O.phase = 'stay';
       O.until = O.t + rnd(...O_.stay);
       O.bow = O.t + 1.2;
@@ -279,7 +303,7 @@ export function tick(dt, eye) {
       d = hypot(dx, dz);
     if (d < 1.2) O.i++;
     else {
-      const v = min(O_.v * dt, d),
+      const v = min((O.one ? GAIT[O.fast][1] : O_.v) * dt, d),
         x = eye.x,
         z = eye.z;
       (eye.step || ((e, a, b) => move(e, a, b)))(eye, (dx / d) * v, (dz / d) * v);

@@ -10,9 +10,9 @@ import * as post from './post.js';
 /* 弓：左右の近衛府・兵衛府の射場。朝と昼過ぎに舎人たちが稽古していて、空いている真ん中の立ち位置で三本射られる。
    場所・時刻・矢の落ち方・風・点数・舎人の言葉は、今の版の HEIAN_ARCH のまま（遠的の板の場所は data/matoba.json、的の絵は data/mato.png。tools/export_fune.mjs）
    黒星に累計3本中てると、横の遠的（約62m）も射られる。成績は heian2-yumi */
-const SITES = [['左近衛府', 500.98, -357, -398, 513.99], ['右近衛府', -502.2, -357, -398, -515.21], ['左兵衛府', 501.64, -71.2, -112.2, 514.65], ['右兵衛府', -502.86, -71.2, -112.2, -515.87]].map(([name, x, sz, tz, fx], i) => ({ i, name, x, sz, tz, fx, fz: tz - 7 }));
+export const SITES = [['左近衛府', 500.98, -357, -398, 513.99], ['右近衛府', -502.2, -357, -398, -515.21], ['左兵衛府', 501.64, -71.2, -112.2, 514.65], ['右兵衛府', -502.86, -71.2, -112.2, -515.87]].map(([name, x, sz, tz, fx], i) => ({ i, name, x, sz, tz, fx, fz: tz - 7 }));
 const LANE = 2.4438,
-  HOURS = [[8, 11.5], [13, 16.5]],
+  HOURS_ = [[8, 11.5], [13, 16.5]],
   FACE = 1.8, // 的の真ん中の高さ。的の半径は 1m
   A = { drop: 0.95, wind: 1.2, full: 1.4, hold: 1.4, tire: 0.35, shake: 0.25, noise: 0.06, view: 1.7, aim: 1.5, fly: 1.25 },
   FAR = { scale: 1.5, drop: 1.45, wind: 1.35, noise: 1.5, view: 2.2, aim: 2.05 },
@@ -24,7 +24,7 @@ let S = { centers: 0, best: 0, bestFar: 0, day: 0, ...JSON.parse(localStorage.ge
 const save = () => localStorage.setItem(KEY, JSON.stringify(S)),
   rnd = Math.random,
   pick = (a) => a[Math.floor(rnd() * a.length)],
-  within = () => HOURS.some(([a, b]) => clock.now().hour >= a && clock.now().hour < b),
+  within = () => HOURS_.some(([a, b]) => clock.now().hour >= a && clock.now().hour < b),
   who = (s) => (/近衛/.test(s.name) ? '近衛舎人' : '兵衛');
 
 // ── 形 ──
@@ -450,5 +450,6 @@ export function tick(dt, eye, cam) {
   } else btn.hidden = !on || !eye.walk || talk.isOpen() || hypot(eye.x - site.x, eye.z - site.sz) > 9;
   drawArrows(min(dt, 0.1));
 }
+export { HOURS_ as HOURS };
 export const info = () => ({ site: site?.name || null, open: within(), arrows: stuck.length, S, G: G && { ...G, site: G.site.name } });
 export const aim = (x, y) => G && ((G.ax = x), (G.ay = y));

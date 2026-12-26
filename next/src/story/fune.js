@@ -13,7 +13,7 @@ import * as talk from './talk.js';
    舟の形・船着場・橋の場所・船賃・船頭の言葉は、今の版の HEIAN_BOAT のまま（data/fune.json は tools/export_fune.mjs が書き出す）。
    堀川の舟は、九条から堀川の下流と鴨川を下り、南の田の村と鳥羽津まで行く（道筋と水の高さは data/fune.json の south）。港は tsu.js。
    乗っている間は eye.ride を立て、eye.y（舟の床の高さ）と eye.up（座った目の高さ）で目の場所を決める */
-const HOURS = [5, 19],
+export const HOURS = [5, 19],
   SPEED = 4.5,
   FAST = 4, // 「急ぐ」の倍率。今の版は6倍だが、岸の町が流れすぎるので抑えた
   RUN = -0.2, // 走る時の、堀の真ん中からのずれ
@@ -38,6 +38,7 @@ const SAY = {
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 export let hullGeo = null; // 舟の形（河岸につないだ舟 niage.js も使う）
 export const lines = () => D.lines;
+export const stops = () => boats.map((b) => ({ line: b.L.name, name: b.S.name, wx: b.x, x: b.x + (b.lat > 0 ? 6.2 : -6.2), z: b.z })); // 船着場（kyou.js）
 let D = null,
   boats = [],
   R = null, // 乗っている間 { b, to, z0, z1, dir, phase, t, fast, v, duck, … }
