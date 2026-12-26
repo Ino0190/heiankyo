@@ -128,6 +128,24 @@ function doAct(a) {
   actNow = null;
   act.hidden = true;
 }
+// 手ほどき（ui/tehodoki.js）用：場面の人・手を出す所の位置と、名前の付いたきっかけ
+export const spot = (q, id) => {
+  const p = live.find((s) => s.sp.q === q)?.P[id]?.m.userData.pos;
+  return p ? { x: p.x, z: p.z } : {};
+};
+export function actSpot(q) {
+  const s = live.find((s) => s.sp.q === q),
+    x = s?.sp.acts?.[0],
+    o = s?.P[x?.at];
+  if (!o) return {};
+  const off = x.off || [0, 0, 0],
+    r = s.rot + (o.p.rot || 0),
+    p = o.m.userData.pos;
+  return { x: p.x + (cos(r) * off[0] + sin(r) * off[2]) * D, z: p.z + (-sin(r) * off[0] + cos(r) * off[2]) * D };
+}
+export function cue(on) {
+  for (const s of live) for (const c of s.sp.cues || []) if (c.on === on && c.say && qIn(c.q, quest.get(s.sp.q))) speak(s, c.say);
+}
 export function tick(now, dt, eye) {
   for (let i = pending.length - 1; i >= 0; i--) {
     const sp = pending[i];
@@ -157,7 +175,7 @@ export function tick(now, dt, eye) {
     }
     s.sp.cues?.forEach((c, ci) => {
       if (c.on !== 'near') {
-        if (!s['n' + ci]) quest.note('きっかけ on', c.on), (s['n' + ci] = 1);
+        if (!s['n' + ci] && !/^lesson:/.test(c.on)) quest.note('きっかけ on', c.on), (s['n' + ci] = 1);
         return;
       }
       if (d > (c.r || 300) * D || !qIn(c.q, v)) return;

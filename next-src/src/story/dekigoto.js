@@ -19,7 +19,7 @@ cap.setAttribute('role', 'status');
 document.head.insertAdjacentHTML(
   'beforeend',
   `<style>#dekigoto{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);width:max-content;max-width:min(78vw,40em);padding:10px 22px;border-radius:8px;background:rgba(18,22,26,.8);color:#fff;font:600 19px/1.6 "Hiragino Mincho ProN","Yu Mincho",serif;letter-spacing:.06em;text-align:center;text-wrap:balance;pointer-events:none;z-index:6;opacity:0;transition:opacity .5s}#dekigoto.on{opacity:1}
-body.dekigoto :is(header,footer,button.snd,#mapBtn,#qBtn,#talkBtn,#bubbles,#stick,#sugataBtn,#actBtn,#actMenu,#jumpBtn){opacity:0!important;pointer-events:none;transition:opacity .4s}</style>`,
+body.dekigoto :is(header,footer,button.snd,#mapBtn,#menuBtn,#qBtn,#talkBtn,#bubbles,#stick,#sugataBtn,#actBtn,#actMenu,#jumpBtn){opacity:0!important;pointer-events:none;transition:opacity .4s}</style>`,
 );
 document.body.append(cap);
 const inHours = (r, h) => !r || (r[0] <= r[1] ? h >= r[0] && h < r[1] : h >= r[0] || h < r[1]);

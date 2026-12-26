@@ -65,6 +65,11 @@ import * as yomawari from './people/yomawari.js';
 import * as hito from './story/hito.js';
 import * as machi from './story/machi.js';
 import * as hajimari from './ui/hajimari.js';
+import * as gekiga from './presentation/gekiga.js';
+import * as yubi from './player/yubi.js';
+import * as tehodoki from './ui/tehodoki.js';
+import * as meguri from './story/meguri.js';
+import * as settei from './ui/settei.js';
 import * as kao from './story/kao.js';
 import * as odou from './story/odou.js';
 import * as mon from './world/mon.js';
@@ -88,16 +93,15 @@ import * as tick from './core/tick.js';
 import './ui/clock.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
 const T0 = performance.now(),
-  { eye, view } = controls,
-  phone = matchMedia('(pointer:coarse)').matches;
+  { eye, view } = controls;
 const R = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' }),
   cam = new THREE.PerspectiveCamera(50, 1, 0.15, 24000);
 R.toneMapping = THREE.ACESFilmicToneMapping;
 R.shadowMap.enabled = true;
 R.shadowMap.type = THREE.PCFSoftShadowMap;
 R.info.autoReset = false;
-light.sun.shadow.mapSize.setScalar(phone ? 1536 : 2048);
-let pr = min(devicePixelRatio, phone ? 1.6 : 2),
+light.sun.shadow.mapSize.setScalar(settei.quality().map);
+let pr = min(devicePixelRatio, settei.quality().max),
   prev = performance.now(),
   slow = 0,
   since = 0,
@@ -111,6 +115,16 @@ function resize() {
   R.setSize(innerWidth, innerHeight, false);
   cam.aspect = innerWidth / innerHeight;
 }
+settei.onQuality((q) => {
+  pr = min(devicePixelRatio, q.max);
+  slow = 0;
+  if (light.sun.shadow.mapSize.x !== q.map) {
+    light.sun.shadow.mapSize.setScalar(q.map);
+    light.sun.shadow.map?.dispose();
+    light.sun.shadow.map = null;
+  }
+  resize();
+});
 addEventListener('resize', resize);
 resize();
 export function frame(now, still) {
@@ -118,7 +132,8 @@ export function frame(now, still) {
   prev = now;
   if (chizu.isOpen()) return; // 地図を見ている間は、都の時を止めて、描かない
   U.uT.value = (now / 1000) % 3600;
-  if (!still) controls.tick(dt);
+  if (meguri.on()) meguri.step(dt);
+  else if (!still) controls.tick(dt);
   const ground = terrain.Y(eye.x, eye.z),
     z = view.zoom,
     far = eye.fly,
@@ -139,13 +154,16 @@ export function frame(now, still) {
   hajimari.tick(dt, eye);
   hajimari.camera(cam, look);
   dekigoto.camera(cam);
+  meguri.camera(cam);
+  yubi.cam_(cam);
   light.aim(eye, half, far ? 760 : half * 0.82, ground);
   const room = yado.scene() || odou.scene();
-  tick.run({ now, dt, eye, cam, zoom: z, far, feet }, room ? INDOOR : null);
+  tick.run({ now, dt, eye, cam, zoom: z, far, feet }, meguri.on() ? (MEGURI ||= tick.except(meguri.REST)) : room ? INDOOR : null);
   if (room) R.toneMappingExposure = 1.05;
   else pickLevels(cam);
   R.info.reset();
-  R.render(room || scene, cam);
+  if (gekiga.on()) gekiga.render(R, room || scene, cam);
+  else R.render(room || scene, cam);
   utsusu.after(R.domElement, eye);
   stat.calls = R.info.render.calls;
   stat.tris = R.info.render.triangles;
@@ -156,15 +174,17 @@ export function frame(now, still) {
     $('stat').textContent = `描画 ${stat.calls}回　三角形 ${round(stat.tris / 1e4)}万　${round(fps)}fps　起動 ${boot.toFixed(1)}秒`;
   }
   slow = dt > 0.028 ? slow + 1 : max(0, slow - 2);
-  if (slow > 50 && pr > 0.8) {
-    pr = max(0.8, pr * 0.85);
+  settei.watch(fps, dt);
+  if (slow > 50 && pr > settei.quality().min) {
+    pr = max(settei.quality().min, pr * 0.85);
     slow = 0;
     resize();
   } // 重い機種では解像度を下げる
 }
 // 毎フレームの仕事の一覧（core/tick.js）。上から順に動く。2つ目の数＝何msおきか（0＝毎フレーム）
 const told = () => story;
-const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿', 'お堂']); // 部屋の中にいる間も動かす仕事
+const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿', 'お堂', '指した所へ']);
+let MEGURI = null; // 部屋の中にいる間も動かす仕事
 tick.every('時計', 0, (f) => clock.tick(f.dt));
 tick.every('雨', 250, () => rain.tick());
 tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom));
@@ -201,6 +221,8 @@ tick.every('盤双六', 0, (f) => sugo.tick(f.dt, f.eye), told);
 tick.every('しぐさ', 0, (f) => shigusa.tick(f.dt, f.eye, f.cam), told);
 tick.every('飛ぶ', 0, (f) => tobu.tick(f.dt, f.eye), told);
 tick.every('登る', 0, (f) => ((U.uKumo.value = kind() === 'kumo' ? 1 : 0), noboru.tick(f.dt, f.eye)), told);
+tick.every('指した所へ', 0, (f) => yubi.tick(f.dt), told);
+tick.every('手ほどき', 0, (f) => tehodoki.tick(f.dt, f.eye, f.cam), told);
 tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
 tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru)); // しぐさ・飛ぶ所のあと
@@ -305,6 +327,11 @@ window.heian = {
   machi,
   hajimari,
   tsuzuki,
+  gekiga,
+  yubi,
+  tehodoki,
+  meguri,
+  settei,
   kao,
   fuda,
   odou,
@@ -373,6 +400,8 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       sugata.load();
       omakase.load(places, shigusa.act);
       await chizu.load(places);
+      meguri.load(() => tiles.busy());
+      settei.ready();
       story = true;
     })
     .catch((e) => console.error('台詞を読めません', e));

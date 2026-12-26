@@ -1,6 +1,7 @@
 import { THREE, hypot, round } from '../core/core.js';
 import { $ } from '../core/core.js';
 import { TALK } from '../core/ledger.js';
+import { U } from '../environment/air.js';
 import * as quest from './quest.js';
 import * as cast from '../people/cast.js';
 import * as kao from './kao.js';
@@ -152,6 +153,12 @@ function close() {
 }
 
 export { close };
+// 置き物の場面にいる人へ、離れた所からでも話しかける（手ほどき）
+export function withId(id) {
+  const p = extra.find((q) => q.id === id && !q.hidden?.());
+  if (p && !open && p.pos().distanceTo(U.uEye.value) < 9) start(p);
+  return !!open;
+}
 // 出ている吹き出しを消す（部屋の出入り）
 export const hush = () => {
   for (const b of live.splice(0)) b.el.remove();

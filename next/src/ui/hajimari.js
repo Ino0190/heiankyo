@@ -29,7 +29,7 @@ ui.innerHTML = `<style>
 #hajimari article{background:#f4eee0;color:#2b241c;border-radius:10px;padding:26px 28px;text-align:left;max-width:720px}#hajimari article h2{font-size:23px;margin-bottom:10px}#hajimari article p{font-size:17px;margin-top:10px}#hajimari article button{color:#fff;margin:20px 0 0 auto;display:block}
 #hinichi{position:fixed;left:50%;top:14vh;transform:translateX(-50%);width:min(860px,92vw);text-align:center;pointer-events:none;color:#fff;text-shadow:0 2px 12px #000,0 0 3px #000;opacity:0;transition:opacity 1.1s;z-index:4;font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;line-height:1.7}
 #hinichi span,#hajimari p{text-wrap:balance}#hinichi span{word-break:keep-all;overflow-wrap:anywhere}#hinichi b{display:block;font-weight:500;font-size:clamp(21px,2.8vw,33px);letter-spacing:.08em}#hinichi span{display:block;font-size:clamp(17px,2.1vw,24px)}#hinichi i{display:block;font-style:normal;font-size:clamp(15px,1.6vw,18px);opacity:.9}
-body.hajimari :is(header,footer,button.snd,#mapBtn,#qBtn,#bubbles,#actMenu,#sugataBtn,#stick){visibility:hidden}
+body.hajimari :is(header,footer,button.snd,#mapBtn,#menuBtn,#qBtn,#bubbles,#actMenu,#sugataBtn,#stick){visibility:hidden}
 body.hinichi #bubbles,body.hinichi #talkBtn{opacity:0}#bubbles{transition:opacity .4s}
 </style><div id="hinichi" role="status"></div>`;
 document.body.append(ui);
