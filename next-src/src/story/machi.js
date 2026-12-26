@@ -293,4 +293,4 @@ export function load(lines, p) {
   });
 }
 export const info = () => ({ ...S, homes: homes && new Set(homes.values()).size });
-export const _prof = prof; // 検査用
+export const _prof = prof, _family = (p) => voice(prof(p), family(prof(p))), _voice = voice; // 検査用

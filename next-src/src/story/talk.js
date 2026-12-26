@@ -120,7 +120,11 @@ function show(id) {
     cs.append(b);
   };
   const plus = id === (d.start || 's') && !d.only ? offers.map((f) => f(p)).filter(Boolean).map((o) => [o.label, o.node]) : []; // only＝よその選択肢を足さない会話（店・独楽など）
-  for (const c of [...(n.c || []).slice(0, -1), ...(n.more?.() || []), ...((!d.only && town.more?.(d, id, p)) || []), ...plus, ...(n.c || []).slice(-1)]) {
+  // 足す選択肢は、「ほかの話」や別れの前に入れる
+  const base = n.c || [],
+    back = base.findIndex((c) => c[0] === 'ほかの話'),
+    cut = back >= 0 ? back : Math.max(base.length - 1, 0);
+  for (const c of [...base.slice(0, cut), ...(n.more?.() || []), ...((!d.only && town.more?.(d, id, p)) || []), ...plus, ...base.slice(cut)]) {
     if (c[2]?.if != null) {
       const ok = quest.cond(c[2].if, { hour: hourNow(), who: p.id });
       if (ok !== true) continue;
