@@ -1,5 +1,6 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from './core/core.js';
 import { $ } from './core/core.js';
+import * as eigo from './core/eigo.js';
 import { GATE_N, GATE_S, TREES } from './core/ledger.js';
 import { U } from './environment/air.js';
 import { scene, pickLevels } from './presentation/scatter.js';
@@ -249,6 +250,7 @@ tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
 tick.every('曲', 200, (f) => music.tick(f.eye), told);
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
+await eigo.load();
 await Promise.all([terrain.load(), clock.load(), water.load()]);
 season.settle(); // その日の草木の様子
 U.uTreeNear.value = TREES.near;
@@ -349,6 +351,7 @@ window.heian = {
   dekigoto,
   kyou,
   yomawari,
+  eigo,
   kawaru,
   kikimimi,
   orei,
@@ -376,6 +379,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
     .load()
     .then(async ({ L, P }) => {
       const places = await (await fetch('data/places.json')).json();
+      eigo.places(places);
       talk.ready(L);
       talk.clock(() => clock.now().hour);
       setpiece.load(L);

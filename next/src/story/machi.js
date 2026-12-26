@@ -1,5 +1,6 @@
 import { floor, hypot } from '../core/core.js';
 import { kind } from '../core/yobina.js';
+import * as eigo from '../core/eigo.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as itonami from '../people/itonami.js';
@@ -122,7 +123,7 @@ function prof(p) {
 function pieces(P, p, q) {
   const M = L.mibun,
     R = (n) => mix(P.sd, 100 + n),
-    fill = (t) => t.replace(/\{kuni\}/g, P.kuni).replace(/\{ani\}/g, P.ani).replace(/\{ko\}/g, P.kids[0] || '子').replace(/\{tsuma\}/g, P.mate || '').replace(/\{tonari\}/g, P.next).replace(/\{ichi\}/g, q.x < 0 ? '西市' : '東市'),
+    fill = (t) => eigo.fill(t, { kuni: P.kuni, ani: P.ani, ko: P.kids[0] || '子', tsuma: P.mate || '', tonari: P.next, ichi: q.x < 0 ? '西市' : '東市' }),
     ok = (o) => !(P.kuni === '京' && o.t.includes('{kuni}')) && (!o.c || o.c.includes(P.cls)) && (!o.s || o.s === (P.f ? 'f' : 'm')) && (!o.age || (o.age === 'adult' ? P.age !== 'young' : o.age === P.age)) && (!o.r || o.r.includes(P.region)) && (!o.need || o.need.every((k) => (k === 'ko' ? P.kids.length : k === 'tsuma' ? !!P.mate : true))),
     one = (l, n) => {
       const a = (l || []).filter(ok);
@@ -153,7 +154,7 @@ function pieces(P, p, q) {
   return out;
 }
 // 女の人の言い回し
-const voice = (P, t) => (!P.f || P.child ? t : t.replace(/わし/g, 'わたし').replace(/じゃった/g, 'だった').replace(/じゃ(?=[。、]|$)/g, 'よ').replace(/おらん/g, 'いない').replace(/しておる/g, 'している').replace(/住んでおる/g, '住んでいる').replace(/食うて(おる|いる)/g, '食べている').replace(/おる(?=[。、]|$)/g, 'いる'));
+const voice = (P, t) => (!P.f || P.child || eigo.en ? t : t.replace(/わし/g, 'わたし').replace(/じゃった/g, 'だった').replace(/じゃ(?=[。、]|$)/g, 'よ').replace(/おらん/g, 'いない').replace(/しておる/g, 'している').replace(/住んでおる/g, '住んでいる').replace(/食うて(おる|いる)/g, '食べている').replace(/おる(?=[。、]|$)/g, 'いる'));
 const REL = { tsuma: '女房', otto: '亭主', oya: '親', ko: '子', imoto: '妹', ani: '兄' },
   KID = { tsuma: 'おっかあ', otto: 'おっとう', oya: 'じいさま', ko: 'きょうだい', imoto: '姉', ani: '兄' };
 function family(P) {
@@ -233,12 +234,12 @@ function tell(p, d) {
         return { t: t(), c: [BYE], quiet: true };
       },
     });
-  if (far) c.push([`${far.name}の話をする`, done(() => (rnd(by(T.place, w) || [])?.r.ja || 'ほう、{place}か。よい所だ').replace(/\{place\}/g, far.name), `${far.name}の話をした。`)]);
+  if (far) c.push([`${far.name}の話をする`, done(() => eigo.fill(rnd(by(T.place, w) || [])?.r.ja || 'ほう、{place}か。よい所だ', { place: far.name }), `${far.name}の話をした。`)]);
   if (h) {
     const n = h.id || !h.p || h.p.length > 4 ? h.w : `${h.p}の${h.w}`,
       one = h.t.split('\n')[0].replace(/\s+|^…/g, ''),
-      gist = one.length > 20 ? one.slice(0, 20) + '…' : one;
-    c.push([`${n}から聞いた話を伝える`, done(() => (rnd(by(T.heard, w) || [])?.r.ja || 'ほう、{who}がそのような話を').replace(/\{who\}/g, n).replace(/\{gist\}/g, gist), `${n}から聞いた話を伝えた。`)]);
+      gist = eigo.en ? eigo.tr(one).slice(0, 48) + (eigo.tr(one).length > 48 ? '…' : '') : one.length > 20 ? one.slice(0, 20) + '…' : one;
+    c.push([`${n}から聞いた話を伝える`, done(() => eigo.fill(rnd(by(T.heard, w) || [])?.r.ja || 'ほう、{who}がそのような話を', { who: n, gist }), `${n}から聞いた話を伝えた。`)]);
   }
   if (self?.c) c.push([self.c.ja, done(() => self.r.ja, '自分のことを話した。')]);
   if (!c.length) return null;

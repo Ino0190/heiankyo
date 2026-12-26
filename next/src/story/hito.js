@@ -1,3 +1,4 @@
+import * as eigo from '../core/eigo.js';
 import { sin, cos, PI, hypot, floor } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -56,7 +57,7 @@ function najimi(id) {
   const g = who(id)?.najimi,
     r = rec(id),
     d = clock.now().day;
-  if (!g || r.line === d) return null;
+  if (!g || r.line === d || (eigo.en && eigo.left(g.lv[0]))) return null; // なじみの挨拶は、まだ英訳が無い
   const n = level(id),
     t = r.away && g.away ? g.away : n ? g.lv[n - 1] : null;
   if (!t) return null;
@@ -103,7 +104,10 @@ function area(p) {
 }
 function lore(p) {
   const all = L.say.filter((s) => s.n && !s.if && LORE.test(s.n) && ats(s).some((a) => a !== 'any' && a !== 'street')),
-    cite = (s) => `${s.t}\n（${s.n.split('。')[0]}）`,
+    cite = (s) => {
+      const n = s.n.split('。')[0];
+      return eigo.en && eigo.left(n) ? s.t : `${s.t}\n（${n}）`; // 英訳の無い出典は、英語の時は出さない
+    },
     q = at(p),
     tags = voices.tagsAt(q.x, q.z),
     here = all.filter((s) => ats(s).some((a) => tags.has(a)) && !told.has(cite(s)));
@@ -166,7 +170,7 @@ const FN = {
     const e = clock.word('east');
     return `今日は${e ? '東市' : '西市'}の開く日だ。午の刻に開いて、日の入る前に鼓で閉まる。${e ? '西市は月の後半（十六日以降）に開く' : '東市は月の前半（一日〜十五日）に開く'}`;
   },
-  hot: (p) => fresh(L.WARE_HOT?.[[].concat(p?.ware || [])[0]] || L.WARE_HOT?.['*'] || ['ぼちぼちさ']),
+  hot: (p) => eigo.en ? 'ぼちぼちさ' : fresh(L.WARE_HOT?.[[].concat(p?.ware || [])[0]] || L.WARE_HOT?.['*'] || ['ぼちぼちさ']),
   charGreet(p) {
     const o = office(who(p.id));
     return najimi(p.id) || rnd(o ? [`ここは${o}の門前だ。何か聞きたいことでも？`, `おお、鉄の童。${o}のことなら話せるぞ`, `どうした。${o}に用か？`] : WOMAN.test(who(p.id).who) ? ['あら、鉄の童。', '何かご用？', 'まあ、また来たのね。'] : ['おお、また会うたな。', '何か聞きたいことでも？', 'どうした、鉄の童。']);

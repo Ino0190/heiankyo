@@ -1,4 +1,5 @@
-import { call } from '../core/yobina.js';
+import * as eigo from '../core/eigo.js';
+import { callJa as call } from '../core/yobina.js';
 import { hypot } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -170,7 +171,7 @@ const PAGES = {
     box.append(el('p', `${rumors.length}／${source.size}`, 'lead'));
     for (const r of rumors) {
       const m = memo([clock.label(r.d).date, r.p, r.w].filter(Boolean).join('　'), r.t);
-      if (source.get(r.t)) m.append(el('small', source.get(r.t), 'faint'));
+      if (source.get(r.t) && !(eigo.en && eigo.left(source.get(r.t)))) m.append(el('small', source.get(r.t), 'faint'));
       box.append(m);
     }
   },

@@ -8,6 +8,7 @@ import * as tiles from '../world/tiles.js';
 import * as talk from './talk.js';
 import * as kikigaki from './kikigaki.js';
 import * as questlist from './questlist.js';
+import { en, tr } from '../core/eigo.js';
 import * as kyou from './kyou.js';
 /* 都の地図：下絵（data/chizu.webp。tools/bake_chizu.py）の上に、歩いた道・通りの名前・名所・今日の催し・頼みごとの相手・いまの場所を描く。キーは M
    印を押すと、そこへ歩いて行く（player/omakase.js の道さがし）か、すぐ移る
@@ -188,6 +189,7 @@ function mist() {
 }
 const COLOR = { kyou: '#d8891c', quest: '#2f6a8f', got: '#a83e1e', yet: '#7a6a52' };
 function text(t, x, y, size, color, bold, halo = 'rgba(250,244,228,.92)') {
+  t = tr(t);
   g.font = `${bold ? 700 : 500} ${size}px "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif`;
   g.lineWidth = 4;
   g.lineJoin = 'round';
@@ -262,7 +264,7 @@ function draw() {
   for (const m of [...on].sort((a, b) => (order[a.kind] - order[b.kind]))) {
     const z = m.kind === 'yet' ? 12 : 13;
     g.font = `${z}px serif`;
-    const tw = m.name.length * z + 6;
+    const tw = (en ? g.measureText(tr(m.name)).width : m.name.length * z) + 6;
     for (const [dx, dy] of [[0, -R - 11], [0, R + 12], [tw / 2 + R + 3, 0], [-tw / 2 - R - 3, 0]]) {
       const x = m.sx + dx,
         y = m.sy + dy;
@@ -278,17 +280,24 @@ function draw() {
       c = r.big ? '#4a3a28' : '#6b5a44';
     if (r.z != null) {
       const y = sy(r.z),
-        tw = r.n.length * z;
+        tw = en ? tr(r.n).length * z * 0.52 : r.n.length * z;
       if (y < top || y > h - 12) continue;
       const x = clamp(sx(-2380), tw / 2 + 6, w - tw / 2 - 6);
       if (keep(x - tw / 2, y - 8, x + tw / 2, y + 8)) text(r.n, x, y, z, c, r.big);
     } else {
       const x = sx(r.x),
-        th = r.n.length * (z + 1);
+        th = en ? tr(r.n).length * z * 0.52 : r.n.length * (z + 1);
       if (x < 10 || x > w - 10) continue;
       const y = clamp(max(sy(r.south || (r.big && r.x === 0) ? 780 : -640) + (V.s > 0.2 ? th / 2 : 0), top + th / 2), top + th / 2, h - th / 2 - 6);
       if (!keep(x - 9, y - th / 2, x + 9, y + th / 2)) continue;
-      [...r.n].forEach((ch, i) => text(ch, x, y - th / 2 + (i + 0.5) * (z + 1), z, c, r.big));
+      if (en) {
+        // 英語は、横に寝かせて道にそわせる
+        g.save();
+        g.translate(x, y);
+        g.rotate(-Math.PI / 2);
+        text(r.n, 0, 0, z, c, r.big);
+        g.restore();
+      } else [...r.n].forEach((ch, i) => text(ch, x, y - th / 2 + (i + 0.5) * (z + 1), z, c, r.big));
     }
   }
   // いまの場所

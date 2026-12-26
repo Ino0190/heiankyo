@@ -243,6 +243,31 @@
         font-size: 13px;
         color: #8a3a2a;
       }
+      /* 英語は字が細く長いので、下の帯を詰める */
+      .en label span {
+        min-width: 0;
+      }
+      .en footer {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .en label input {
+        flex: 1;
+        width: 0;
+        min-width: 40px;
+      }
+      @media (max-width: 600px) {
+        .en nav button {
+          padding: 0 9px;
+          font-size: 15px;
+        }
+        .en label {
+          gap: 8px;
+          padding: 0 10px;
+        }
+        .en label span {
+          font-size: 13px;
+        }
+      }
       #bubbles .bubble {
         position: fixed;
         left: 0;
