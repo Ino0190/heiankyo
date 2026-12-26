@@ -98,7 +98,7 @@ export function begin(p, d) {
     url = d.only ? null : kao.of(p);
   face.hidden = !url;
   if (url) face.src = url;
-  box.querySelector('h2').textContent = (d.title || p.name) + (d.house ? `（${d.house}）` : '');
+  box.querySelector('h2').textContent = (p.called || d.title || p.name) + (d.house ? `（${d.house}）` : '');
   show((!d.only && town.first?.(p, d)) || d.start || 's');
 }
 function show(id) {
@@ -113,7 +113,7 @@ function show(id) {
   box.querySelector('p').textContent = call(r.t ?? r);
   box.querySelector('.fig').replaceChildren(...(r.fig ? [r.fig] : []));
   box.querySelector('small').textContent = n.sub ? call(n.sub) : '';
-  if (!d.only && !n.quiet && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: callJa(r.t ?? r) + (r.note || '') });
+  if (!d.only && !n.quiet && !p.setpiece?.mute) bus.emit('note', { who: p.called || d.title || p.name, id: p.id, t: callJa(r.t ?? r) + (r.note || '') });
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
   quest.give(n.give);

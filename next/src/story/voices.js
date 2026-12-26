@@ -340,6 +340,13 @@ function chat(now, hour, ok) {
 }
 // 話しかけられる通行人（talk.js が、手の届く所だけ見る）。台詞が無いときのひとことも、ここから出す
 export const around = () => cands; // 近い順の、声の届く人（hyakki.js）
+// 名前のある人どうしの、決まった立ち話を始める（story/hibi.js）。みんなが画面の中にいて、ほかに立ち話が無ければ true
+export function among(ids, lines, now, cam) {
+  const who = ids.map((id) => cands.find((p) => p.id === id));
+  if (chats.length || who.some((p) => !p || p.hidden() || !screen(p, cam) || live.some((b) => b.p === p))) return false;
+  chats.push({ lines, who, i: 0, next: now });
+  return true;
+}
 export const passers = () => cands.filter((p) => (!p.id || p.folk) && p.d < 12);
 export const remark = (p) => (p.data?.says ? p.data.says[floor(Math.random() * p.data.says.length)] : lineFor(p, clock.now().hour));
 // 夕占（uranai.js）用：これまでに出た声の数、それより後に出た最初の声、だれも話さない時に耳へ入る声

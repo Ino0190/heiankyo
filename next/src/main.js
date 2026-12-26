@@ -91,6 +91,8 @@ import * as hentsugi from './story/hentsugi.js';
 import * as tsukai from './story/tsukai.js';
 import * as questlist from './story/questlist.js';
 import * as kawaru from './story/kawaru.js';
+import * as hibi from './story/hibi.js';
+import * as hama from './story/hama.js';
 import * as kikimimi from './story/kikimimi.js';
 import * as orei from './story/orei.js';
 import * as hakobu from './story/hakobu.js';
@@ -204,6 +206,9 @@ tick.every('引き止めている人', 0, (f) => body.tick(f.dt));
 tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now().hour, (c) => clock.on(c))); // 予定の条件（東市の日・雨…）は clock.js が答える
 tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
 tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
+tick.every('羅城門の下の男', 1000, (f) => hama.tick(f.eye), told);
+tick.every('日をまたぐ話', 250, (f) => hibi.tick(f.now, f.eye, f.cam), told);
+tick.every('手に持つ斧', 0, () => hibi.hands());
 tick.every('変わる町の姿', 250, (f) => kawaru.tick(f.now, f.eye), told);
 tick.every('聞き耳', 250, (f) => kikimimi.tick(f.eye), told);
 tick.every('宮中の荷運び', 0, (f) => hakobu.tick(f.dt, f.eye), told);
@@ -338,6 +343,7 @@ window.heian = {
   machi,
   hajimari,
   tsuzuki,
+  hama,
   gekiga,
   yubi,
   tehodoki,
@@ -353,6 +359,7 @@ window.heian = {
   yomawari,
   eigo,
   kawaru,
+  hibi,
   kikimimi,
   orei,
   hakobu,
@@ -398,6 +405,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       await tako.load(L);
       post.load(L);
       kawaru.load(L);
+      hibi.load(L);
       kikimimi.load(L);
       yomawari.load(L);
       L.marketFollow?.forEach((id) => follow.add(id));

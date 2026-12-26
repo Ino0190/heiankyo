@@ -162,8 +162,15 @@ export function word(w, place = null, d = day, h = hour) {
     case 'nagaame': return x.wet >= 3;
     case 'ameagari': return x.after >= 2;
   }
+  for (const f of asks) {
+    const r = f(w);
+    if (r != null) return r;
+  }
   return null;
 }
+// ほかのファイルが条件の言葉を足す口。f(言葉) → true／false、知らなければ null（story/hibi.js）
+const asks = [];
+export const more = (f) => asks.push(f);
 // 「a&!b」の形。合えば true、合わなければ false、知らない言葉があれば null
 export function on(c, place = null) {
   if (!c) return true;

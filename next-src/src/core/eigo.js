@@ -1,5 +1,5 @@
 /* 英語の表示。言葉の並びは日本語のまま持ち、画面に出る直前にだけ英語へ替える（条件・保存・帳面は日本語のまま変わらない）。
-   表は4つ：この版だけの言葉（eigo_hyou.js）→ 今の版の画面の英訳（data/eigo.json。tools/export_eigo.mjs が書き出す）→ 台詞の英訳（今の版の heian-lines-en.js）→ 台詞のデータの en。
+   表は4つ：この版だけの言葉（eigo_hyou.js・eigo_aisatsu.js）→ 今の版の画面の英訳（data/eigo.json。tools/export_eigo.mjs が書き出す）→ 台詞の英訳（今の版の heian-lines-en.js）→ 台詞のデータの en。
    画面の文字は MutationObserver で拾う。絵に描く字（地図・高札）と吹き出しは、描く側が tr() を呼ぶ。日本語の時は何もしない */
 const q = new URLSearchParams(location.search).get('lang');
 export const lang = q === 'en' || q === 'ja' ? q : localStorage.getItem('heian-lang') === 'en' ? 'en' : 'ja'; // 保存先は今の版と同じ
@@ -37,19 +37,19 @@ function fit(p, s) {
 export async function load() {
   if (!en) return;
   document.documentElement.lang = 'en';
-  const [{ default: T }, j] = await Promise.all([import('./eigo_hyou.js'), fetch('data/eigo.json').then((r) => r.json())]);
+  const [{ default: T }, { default: G }, j] = await Promise.all([import('./eigo_hyou.js'), import('./eigo_aisatsu.js'), fetch('data/eigo.json').then((r) => r.json())]);
   ui = j;
-  for (const l of T.split('\n')) {
+  for (const l of (T + '\n' + G).split('\n')) {
     const [a, b] = l.split('\t');
     if (!b) continue;
-    if (a.includes('{}')) rules.push([a.split('{}'), b, a.length]);
+    if (a.includes('{}')) rules.push([a.split('{}'), b, a.replaceAll('{}', '').length]);
     else hand.set(a, b);
   }
   rules.sort((a, b) => b[2] - a[2]);
   watch();
 }
 // 台詞を読み終えたら、台詞の英訳を足す。en の付いたデータ（頼みごとの名・場所の言葉など）も拾う
-export function lend(L, D) {
+export function lend(L, D, ...more) {
   if (!en) return;
   lines = D || {};
   const seen = new Set(),
@@ -65,7 +65,7 @@ export function lend(L, D) {
       }
       for (const k in o) walk(o[k]);
     };
-  walk(L);
+  [L, ...more].forEach(walk);
   for (const k in L.mibun?.en || {}) near.set(k, L.mibun.en[k]); // 国と人の名
   // 出典の書き付け。文は「。」の前だけを出すので、その形でも引けるようにする
   for (const o of L.say || []) if (o.n && lines[o.n]) near.set(o.n.split('。')[0], lines[o.n]);

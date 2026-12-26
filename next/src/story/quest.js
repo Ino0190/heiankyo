@@ -111,9 +111,6 @@ function one(p, ctx) {
   }
   if ((m = /^gate:(\w+)$/.exec(p))) return !!Q.gate?.[m[1]];
   if ((m = /^has:(.+)$/.exec(p))) return !!bag[m[1]];
-  // 羅城門の下の流れ者が都にいるか（nm_hama の 3・4＝南へ下った）
-  if (p === 'hama:here') return get('nm_hama') < 3;
-  if (p === 'hama:gone') return get('nm_hama') >= 3;
   if (words[p]) return words[p]();
   if (p === 'robot') return true;
   if ((m = /^robot(Tin|Maru|Spider)$/.exec(p))) return m[1] === { tin: 'Tin', mari: 'Maru', kumo: 'Spider' }[yobina.kind()]; // いまの姿（player/sugata.js）
