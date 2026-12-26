@@ -23,6 +23,8 @@ export const helpers = (o) => (other = o);
 let usual = null;
 export const fallback = (...f) => (usual = f);
 export const remarkOf = (p) => other.remark?.(p);
+let town = {}; // 名前のない人の会話（story/machi.js）。{ chat(相手), first(相手, 会話)→始めに出す節, more(会話, 節, 相手)→足す選択肢 }
+export const townsfolk = (o) => (town = o);
 const offers = [];
 export const offer = (f) => offers.push(f);
 const seen = new Map(); // id → near の1人（このコマの位置）
@@ -44,7 +46,7 @@ let rest = false; // ほかの画面（釣りなど）が開いている間は�
 export const pause = (v) => (rest = v);
 
 const ui = document.createElement('div');
-ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><h2></h2><p></p><small></small><div class="cs"></div></section><div id="bubbles"></div>`;
+ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><h2></h2><p></p><small></small><div class="fig"></div><div class="cs"></div></section><div id="bubbles"></div>`;
 document.body.append(ui);
 const btn = $('talkBtn'),
   box = $('talkBox'),
@@ -62,6 +64,7 @@ function start(p) {
   let d = p.dialog ? L.dialogs.find((q) => q.id === p.dialog) : p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
   if (!d && !p.setpiece && (p.hid || !p.id)) {
     d = p.plain ? null : quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key, life: p.life }, hourNow());
+    if (!d && !p.plain) d = town.chat?.(p) || null;
     if (!d) {
       const t = other.remark(p);
       d = { id: 'say:' + p.key, title: p.name, start: 's', nodes: { s: { t: t || 'またな', end: true } } };
@@ -89,7 +92,7 @@ export function begin(p, d) {
   box.hidden = false;
   btn.hidden = true;
   box.querySelector('h2').textContent = (d.title || p.name) + (d.house ? `（${d.house}）` : '');
-  show(d.start || 's');
+  show((!d.only && town.first?.(p, d)) || d.start || 's');
 }
 function show(id) {
   const { d, p } = open;
@@ -99,9 +102,11 @@ function show(id) {
     quest.note('無い節', d.id + '.' + id);
     return close();
   }
-  box.querySelector('p').textContent = call(quest.said(pick(n.t), p));
+  const r = quest.said(pick(n.t), p); // 文か、{ t 文, note 帳面に書く続き, fig 絵 }
+  box.querySelector('p').textContent = call(r.t ?? r);
+  box.querySelector('.fig').replaceChildren(...(r.fig ? [r.fig] : []));
   box.querySelector('small').textContent = n.sub ? call(n.sub) : '';
-  if (!d.only && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: box.querySelector('p').textContent });
+  if (!d.only && !n.quiet && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: box.querySelector('p').textContent + (r.note || '') });
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
   quest.give(n.give);
@@ -115,7 +120,7 @@ function show(id) {
     cs.append(b);
   };
   const plus = id === (d.start || 's') && !d.only ? offers.map((f) => f(p)).filter(Boolean).map((o) => [o.label, o.node]) : []; // only＝よその選択肢を足さない会話（店・独楽など）
-  for (const c of [...(n.c || []).slice(0, -1), ...(n.more?.() || []), ...plus, ...(n.c || []).slice(-1)]) {
+  for (const c of [...(n.c || []).slice(0, -1), ...(n.more?.() || []), ...((!d.only && town.more?.(d, id, p)) || []), ...plus, ...(n.c || []).slice(-1)]) {
     if (c[2]?.if != null) {
       const ok = quest.cond(c[2].if, { hour: hourNow(), who: p.id });
       if (ok !== true) continue;
