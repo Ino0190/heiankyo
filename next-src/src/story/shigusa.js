@@ -505,4 +505,7 @@ function glow(eye, u) {
   light.material.opacity = min(1, u * 5) * min(1, (1 - u) * 3) * 0.9;
 }
 bus.on('talk.start', () => A && stop());
+// 町の声の条件：笛を吹いている間・踊っている間。だれが踊っているかは voices.js が見る
+quest.word('fue', () => !!F);
+quest.word('odori', () => !!O);
 export const info = () => ({ A: A && { k: A.k, t: +A.t.toFixed(2) }, F: F && { t: +F.t.toFixed(1), n: F.n, folk: F.folk.map((o) => +o.s.toFixed(2)) }, O: O && { t: +O.t.toFixed(1), tune: O.tune, n: joined().length }, act: U.uAct.value.toArray(), flute: hasFlute(), shrines: shrines.length });

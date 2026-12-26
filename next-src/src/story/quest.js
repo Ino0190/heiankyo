@@ -32,6 +32,9 @@ export function set(expr) {
         // 今の版と同じく、進み具合は後ろへ戻らない
         Q[m[1]] = +m[2];
         (Q.at ||= {})[m[1]] = today();
+        // だれの姿で進めたか（町の噂「by:…=maru」が使う）
+        const by = { tin: 'tin', mari: 'maru', kumo: 'spider' }[yobina.kind()];
+        if (by) (Q.by ||= {})[m[1]] = Q.by[m[1] + '@' + m[2]] = by;
         bus.emit('quest.set', { key: m[1], value: +m[2] });
       }
     }
@@ -99,6 +102,13 @@ function one(p, ctx) {
     if (t > today()) Q.at[m[1]] = today(); // 日付を戻したとき・暦が無かったころの保存は、今日から数え直す
     return today() - Q.at[m[1]] >= +m[2];
   }
+  if ((m = /^by:(\w+(?:@\d+)?)=(maru|spider|tin)$/.exec(p))) return Q.by?.[m[1]] === m[2];
+  // 昔のその頃に起きたことの噂：暦がその日の前後5日なら
+  if ((m = /^cal:(\d+)\/(\d+)$/.exec(p))) {
+    const n = clock.now(),
+      d = Math.abs((n.month - 1) * 30 + n.dom - (+m[1] - 1) * 30 - m[2]);
+    return Math.min(d, 360 - d) <= 5;
+  }
   if ((m = /^gate:(\w+)$/.exec(p))) return !!Q.gate?.[m[1]];
   if ((m = /^has:(.+)$/.exec(p))) return !!bag[m[1]];
   // 羅城門の下の流れ者が都にいるか（nm_hama の 3・4＝南へ下った）
@@ -144,7 +154,7 @@ const words = {};
 export const word = (k, f) => (words[k] = f);
 export const said = (t, p) => MADE[t]?.(p) ?? t; // p＝話している相手
 const atText = (t) => [].concat(t ?? []).some((s) => typeof s === 'string' && s.startsWith('@') && !MADE[s]);
-const LATER = ['life', 'spot']; // まだ扱わない項目（決まった仕草の人・場所そのものとの会話）
+const LATER = ['life', 'spot']; // ふつうの相手には出さない会話（決まった仕草の人・場所そのもの＝dialogForSpot）
 
 export const bucket = (h) => (h >= 4 && h < 6 ? 'dawn' : h >= 6 && h < 11 ? 'morning' : h >= 11 && h < 14 ? 'noon' : h >= 14 && h < 17 ? 'afternoon' : h >= 17 && h < 19 ? 'dusk' : 'night');
 // 出る時期: era（段）・from（その日から）・until（その日の前日まで）・when（時間帯）。会話・声・町の人に共通。今の版の heianEraOK・heianEraDayOf と同じ
@@ -220,6 +230,8 @@ export const entryOf = (L, d) => {
   return null;
 };
 const usable = (d, hour, who, life) => !LATER.some((k) => d[k] != null && !(k === 'life' && [].concat(d.life).includes(life))) && !Object.values(d.nodes || {}).some((n) => atText(n.t)) && timeOK(d, hour) && cond(d.if, { hour, who }) === true;
+// 場所そのものとの会話（kikimimi.js）
+export const dialogForSpot = (L, id, hour) => L.dialogs.find((d) => d.spot === id && timeOK(d, hour) && cond(d.if, { hour }) === true) || null;
 export function dialogForOther(L, c, hour) {
   const ok = L.dialogs.filter((d) => !d.char && usable(d, hour, c.key, c.life) && (!c.life || d.life));
   if (c.hid) {

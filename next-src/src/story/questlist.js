@@ -3,6 +3,8 @@ import { hypot, round, $ } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import { whereAt } from '../people/day.js';
+import * as orei from './orei.js';
+import { leading } from '../people/yomawari.js';
 import * as quest from './quest.js';
 import * as town from './town.js';
 import * as carry from './carry.js';
@@ -66,6 +68,8 @@ function spot(d) {
     const p = world.people.find((q) => q.id === d.char),
       now = p && whereAt(p, h, (c) => clock.on(c) === true, world);
     if (!p) return null;
+    const lead = leading(p.id);
+    if (lead) return { name: p.name, ...lead };
     // 置き物の場面（泥にはまった牛車など）に出ている間は、その場所
     const sp = away.has(d.char) && Object.values(L.setpieces || {}).find((s) => (s.parts || []).some((q) => q.who === d.char));
     if (sp) return { name: p.name, x: sp.at.x * 0.1, z: sp.at.z * 0.1 };
@@ -171,6 +175,8 @@ function draw() {
   box.append(el('h2', '近くで困っている人'), fresh.length ? list(fresh.slice(0, 5).map((q) => row(q.s.name, way(q.s)))) : el('p', '今の時刻にはいません'));
   const it = Object.entries(quest.items());
   if (it.length) box.append(el('h2', '持ち物'), el('p', it.map(([n, k]) => n + (k > 1 ? '×' + k : '')).join('、')));
+  const rei = orei.list();
+  if (rei.length) box.append(el('h2', '礼の品'), el('p', rei.map((g) => (g.from ? `${g.name}（${g.from}）` : g.name)).join('、')));
   box.append(el('h2', `済ませた頼みごと ${done.length}`));
   if (done.length) box.append(el('p', done.map(quest.nameOf).join('、')));
 }

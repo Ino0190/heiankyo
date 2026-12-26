@@ -89,6 +89,12 @@ import * as niage from './story/niage.js';
 import * as hentsugi from './story/hentsugi.js';
 import * as tsukai from './story/tsukai.js';
 import * as questlist from './story/questlist.js';
+import * as kawaru from './story/kawaru.js';
+import * as kikimimi from './story/kikimimi.js';
+import * as orei from './story/orei.js';
+import * as hakobu from './story/hakobu.js';
+import * as kishitsu from './story/kishitsu.js';
+import { follow } from './people/day.js';
 import * as tick from './core/tick.js';
 import './ui/clock.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
@@ -197,6 +203,9 @@ tick.every('引き止めている人', 0, (f) => body.tick(f.dt));
 tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now().hour, (c) => clock.on(c))); // 予定の条件（東市の日・雨…）は clock.js が答える
 tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
 tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
+tick.every('変わる町の姿', 250, (f) => kawaru.tick(f.now, f.eye), told);
+tick.every('聞き耳', 250, (f) => kikimimi.tick(f.eye), told);
+tick.every('宮中の荷運び', 0, (f) => hakobu.tick(f.dt, f.eye), told);
 tick.every('運ぶ物・拾う物', 0, (f) => carry.tick(f.eye, f.cam), told);
 tick.every('釣り', 0, (f) => fish.tick(f.now, f.dt, f.eye, f.cam), told);
 tick.every('蹴鞠', 0, (f) => kemari.tick(f.dt, f.eye, f.cam), told);
@@ -340,6 +349,12 @@ window.heian = {
   dekigoto,
   kyou,
   yomawari,
+  kawaru,
+  kikimimi,
+  orei,
+  hakobu,
+  kishitsu,
+  talk,
   yields,
   omakase,
   mari,
@@ -365,6 +380,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       talk.clock(() => clock.now().hour);
       setpiece.load(L);
       quest.setNames(L.quests);
+      orei.load(L);
       hajimari.ready(L);
       uranai.load(L);
       voices.load(L, places, life.crowd);
@@ -377,11 +393,16 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       rojo.load(L);
       await tako.load(L);
       post.load(L);
+      kawaru.load(L);
+      kikimimi.load(L);
+      yomawari.load(L);
+      L.marketFollow?.forEach((id) => follow.add(id));
       mise.load();
       yumi.load();
       kikigaki.load(L, places);
       utsusu.load(places);
       tabi.load(places);
+      hakobu.load(eye);
       voices.more(itonami.folk);
       itonami.partner(talk.partner);
       await itonami.load();

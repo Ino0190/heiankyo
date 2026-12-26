@@ -13,6 +13,7 @@ export const load = (lines) => {
 };
 // 今の版の台詞から、その仕草（life）とその役の人の言葉を集める
 export const lines = (life, who) => L.say.filter((s) => [].concat(s.life || []).includes(life) && (!who || [].concat(s.who).includes(who)) && !s.if && !s.when).map((s) => s.t);
+export const dialog = (id) => L.dialogs.find((d) => d.id === id); // 今の版の会話を、名前で
 export function make(o) {
   const kid = o.type === '童',
     m = bodies(kid ? childShape() : nearShape(o.type, (o.i ?? n++) % variants(o.type)), 1),

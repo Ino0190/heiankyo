@@ -2,7 +2,7 @@ import { THREE, floor, hypot, hash } from '../core/core.js';
 import { TALK } from '../core/ledger.js';
 import { wallAt } from '../world/solid.js';
 import { walkAt } from '../people/day.js';
-import { aside, clockOf, indoors, standY, cowers } from '../people/body.js';
+import { aside, clockOf, indoors, standY, cowers, dancing } from '../people/body.js';
 import * as cast from '../people/cast.js';
 import * as street from '../people/street.js';
 import * as clock from '../environment/clock.js';
@@ -10,6 +10,8 @@ import * as quest from './quest.js';
 import * as hito from './hito.js';
 import * as bus from '../core/bus.js';
 import * as talk from './talk.js';
+import * as kishitsu from './kishitsu.js';
+import * as itonami from '../people/itonami.js';
 /* 町の声と、近くの人の反応。だれが・どこで・いつ・何を言うかを選ぶだけで、描くのは talk.js の bubble()。
    台詞は今の版の HEIAN_LINES の say（ひとこと）と talk（立ち話）を、元のまま使う。選び方も今の版と同じ考え方
    （場所の近さ → 条件の合う台詞 → まだ聞いていないもの）。長さは今の版の 0.1m 単位を m に直してある。
@@ -43,7 +45,13 @@ const whenOK = (s, b) => {
 
 // 条件。robot は「歩いている自分（鉄の童）に気づいた」で、近くの人だけ。ほかは会話と同じ（知らない語があれば、その台詞は出さない）
 // waiting（門前で主人を待っている）・kugyo（主人のいる車の供）は、街路の人々（people/street.js）の人が自分で答える
-const OWN = { waiting: (p) => p.waiting, kugyo: (p) => p.master, kugyoWait: (p) => p.master && p.waiting };
+const danceOf = (p) => {
+  const v = p.pos(),
+    o = p.body?.walk?.[2] ?? itonami.byKey(p.key)?.seed;
+  return o != null && dancing(o, v.x, v.z);
+};
+// odoriSelf＝つられて踊っている本人、odoriMiru＝それを見ている人、fueSelf＝笙や篳篥で加わった人（別に作った人なので shigusa.js が受け持ち、町の声には出ない）
+const OWN = { odoriSelf: danceOf, odoriMiru: (p) => quest.cond('odori', {}) === true && !danceOf(p), fueSelf: () => false, waiting: (p) => p.waiting, kugyo: (p) => p.master, kugyoWait: (p) => p.master && p.waiting };
 const cond = (c, at, hour, p) => {
   const words = String(c || '').split('&').map((w) => w.trim()).filter(Boolean);
   if (words.some((w) => OWN[w] && !OWN[w](p))) return false;
@@ -122,12 +130,14 @@ export function load(lines, places, crowd) {
   SPOTS = Object.entries(places)
     .filter(([id, p]) => !/^(watch|fixed|overview)/.test(id) && Number.isFinite(p.x) && !['daidairi', 'suzaku'].includes(id))
     .map(([id, p]) => ({ id: ALIAS[id] || id, x: p.x, z: p.z }));
-  // 決まった仕草の人だけの台詞（life）は LIFE へ。気質で分かれる台詞、主人の名を入れる台詞は、まだ相手がいないので外す
+  // 決まった仕草の人だけの台詞（life）は LIFE へ。顔のある人だけの台詞は kishitsu.js が出す
+  const moved = (kishitsu.load(L), kishitsu.moved());
   SAY = {};
   LIFE = {};
   for (const s of L.say) {
-    if (s.life != null && s.kishitsu == null && !s.t.includes('{')) for (const k of [].concat(s.life)) (LIFE[k] ||= []).push(s);
-    if (s.life != null || s.kishitsu != null || s.t.includes('{')) continue;
+    if (moved.has(s.t)) continue;
+    if (s.life != null) for (const k of [].concat(s.life)) (LIFE[k] ||= []).push(s);
+    if (s.life != null) continue;
     for (const w of [].concat(s.who)) (SAY[w] ||= []).push(s);
   }
   walkers = [];
@@ -162,7 +172,7 @@ function collect(eye) {
       d = hypot(v.x - eye.x, v.z - eye.z);
     if (d > VOICE.reach) continue;
     const tags = tagsAt(v.x, v.z);
-    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => indoors(w.o) || (cowers(w.v.x, w.v.z)), body: w.o }, { d, tags, who: roleOf(w, tags), ware: w.o.ware })));
+    cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => indoors(w.o) || (cowers(w.v.x, w.v.z)), body: w.o }, { d, tags, who: roleOf(w, tags), female: w.look === '女', ware: w.o.ware })));
     w.p.name = w.p.who === '庶民' ? '町の人' : w.p.who;
   }
   // 街路の人々（検非違使・人夫・行商・牛車のお供）
@@ -204,6 +214,7 @@ function collect(eye) {
       hidden: () => !cast.near.some((q) => q.p.id === id),
     });
   }
+  kishitsu.assign(cands, tagsAt(eye.x, eye.z), clock.now().day);
 }
 
 // ── 選ぶ ──
@@ -227,14 +238,18 @@ function charLine(p) {
 }
 // 売り子は、自分の店の品の台詞だけ
 // 「檳榔毛のお車」の台詞は、その車の供だけ
-const sells = (p, s) => (!/檳榔毛のお車/.test(s.t || '') || !/牛飼童|従者/.test(p.who) || p.biro) && goodsOK(p, s);
+const sells = (p, s) => kishitsu.suits(p, s) && (!s.t?.includes('{master}') || !!p.lord) && (!/檳榔毛のお車/.test(s.t || '') || !/牛飼童|従者/.test(p.who) || p.biro) && goodsOK(p, s);
 const goodsOK = (p, s) => p.who !== '売り子' || !s.ware || [].concat(s.ware).some((w) => [].concat(p.ware || []).includes(w));
 export function lineFor(p, hour, only) {
   const b = bucket(hour);
   let pool = [];
+  if (!only) {
+    const t = kishitsu.line(p, recent, (c, at) => cond(c, at, hour, p), (s) => whenOK(s, b));
+    if (t) return t;
+  }
   // 仕事をしている人は、まずその仕事の台詞から
   if (p.life && !only && Math.random() < 0.75) {
-    const own = (LIFE[p.life] || []).filter((s) => [].concat(s.who).some((w) => (WHO[p.who] || [p.who]).includes(w)) && whenOK(s, b) && quest.timeOK(s, hour) && atHit(s, p.tags) != null && cond(s.if, atHit(s, p.tags), hour, p));
+    const own = (LIFE[p.life] || []).filter((s) => [].concat(s.who).some((w) => (WHO[p.who] || [p.who]).includes(w)) && kishitsu.suits(p, s) && whenOK(s, b) && quest.timeOK(s, hour) && atHit(s, p.tags) != null && cond(s.if, atHit(s, p.tags), hour, p));
     const s = weighted(own.filter((q) => !recent.includes(q.t)), (q) => fresh(q.t));
     if (s) return s.t;
   }
@@ -252,9 +267,9 @@ export function lineFor(p, hour, only) {
   // その場所だけの台詞を6割、広い場所の台詞を残り
   const groups = [2, 1, 0].map((r) => pool.filter((q) => q[1] === r)).filter((g) => g.length),
     g = groups[Math.random() < 0.6 || groups.length < 2 ? 0 : 1 + floor(Math.random() * (groups.length - 1))];
-  const s = weighted(g, ([s]) => fresh(s.t) * (s.if ? 3 : 1) * (s.when ? 4 : 1) * (s.if === 'robot' && !met.has(p.key) ? 4 : /^robot(Maru|Spider)$/.test(s.if) ? 1.6 : 1));
+  const s = weighted(g, ([s]) => fresh(s.t) * kishitsu.weight(p, s) * (s.if ? 3 : 1) * (s.when ? 4 : 1) * (s.if === 'robot' && !met.has(p.key) ? 4 : /^robot(Maru|Spider)$/.test(s.if) ? 1.6 : 1));
   if (s?.[0].if === 'robot') met.add(p.key);
-  return s && s[0].t;
+  return s && s[0].t.replace('{master}', p.lord);
 }
 
 // ── 出す ──
@@ -279,7 +294,7 @@ const free = (p, cam, eye) => {
 };
 function speak(p, t, now, cam) {
   if (live.some((b) => b.t === t && b.p !== p)) return; // 同じ言葉を、二人から同時に出さない
-  talk.bubble(p, t);
+  talk.bubble(p, t, kishitsu.nameOf(p));
   bus.emit('heard', { t, who: p.name || p.who });
   heard.set(t, (heard.get(t) || 0) + 1);
   recent.push(t);

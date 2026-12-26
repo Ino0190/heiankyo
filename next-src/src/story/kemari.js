@@ -308,4 +308,5 @@ export function tick(dt, eye, cam) {
   }
   btn.hidden = !!J || !eye.walk || d > NEAR || talk.isOpen();
 }
+quest.word('kemariIn', () => J?.on === 'in'); // 町の声の条件：輪に入って蹴っている間
 export const info = () => ({ on: J?.on, rally: J?.rally, best: J?.best, mine: J?.mine, kind: K?.kind, toMe: K?.kind === 'pass' && K.to === ME, left: K && K.t0 + K.dur - t, ball: ball?.position.toArray() });

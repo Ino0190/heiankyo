@@ -6,7 +6,7 @@ import * as quest from './quest.js';
 import { PEOPLE } from './uranai.js';
 /* 物語の人：頼みごとのために町に立っている人。置き場所・服・出る時刻・出る条件は、今の版の HEIAN_LINES.town のまま（長さは 0.1m 単位）。
    近くへ来たときに1人ずつ形を作り、条件が外れたら隠す。話す相手としては talk.js に渡す
-   拾う物・運ぶ物（pickup・lift・deliver）は carry.js。まだ扱わない項目：小物（things）・渡す橋（bridge）・出来事（moment）・見回り（patrol）・店（site） */
+   拾う物・運ぶ物（pickup・lift・deliver）は carry.js。小物（things）・橋（bridge）・店（stalls）は kawaru.js、出来事（moment）は dekigoto.js、見回り（patrol）は people/yomawari.js */
 // 今の版では別のプログラムが立たせている人。頼みごとに要る人だけ、ここに書く
 const MORE = [
   { id: 'yamiichi', hours: [20, 4], people: [{ x: 8470, z: 34300, who: '闇市の売り手', name: '闇市の売り手', robe: 6048310, face: 0 }, { x: 8500, z: 34330, who: '闇市の売り手', name: '闇市の売り手', robe: 6969928, face: 1.57 }] },
