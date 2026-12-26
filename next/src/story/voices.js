@@ -11,6 +11,7 @@ import * as hito from './hito.js';
 import * as bus from '../core/bus.js';
 import * as talk from './talk.js';
 import * as kishitsu from './kishitsu.js';
+import * as eigo from '../core/eigo.js';
 import * as itonami from '../people/itonami.js';
 /* 町の声と、近くの人の反応。だれが・どこで・いつ・何を言うかを選ぶだけで、描くのは talk.js の bubble()。
    台詞は今の版の HEIAN_LINES の say（ひとこと）と talk（立ち話）を、元のまま使う。選び方も今の版と同じ考え方
@@ -46,6 +47,7 @@ const whenOK = (s, b) => {
 // 条件。robot は「歩いている自分（鉄の童）に気づいた」で、近くの人だけ。ほかは会話と同じ（知らない語があれば、その台詞は出さない）
 // waiting（門前で主人を待っている）・kugyo（主人のいる車の供）は、街路の人々（people/street.js）の人が自分で答える
 const danceOf = (p) => {
+  if (!p.pos) return false; // 噂・夕占の声（その場にいない人の言葉）
   const v = p.pos(),
     o = p.body?.walk?.[2] ?? itonami.byKey(p.key)?.seed;
   return o != null && dancing(o, v.x, v.z);
@@ -269,7 +271,7 @@ export function lineFor(p, hour, only) {
     g = groups[Math.random() < 0.6 || groups.length < 2 ? 0 : 1 + floor(Math.random() * (groups.length - 1))];
   const s = weighted(g, ([s]) => fresh(s.t) * kishitsu.weight(p, s) * (s.if ? 3 : 1) * (s.when ? 4 : 1) * (s.if === 'robot' && !met.has(p.key) ? 4 : /^robot(Maru|Spider)$/.test(s.if) ? 1.6 : 1));
   if (s?.[0].if === 'robot') met.add(p.key);
-  return s && s[0].t.replace('{master}', p.lord);
+  return s && (p.lord ? eigo.fill(s[0].t, { master: p.lord }) : s[0].t);
 }
 
 // ── 出す ──

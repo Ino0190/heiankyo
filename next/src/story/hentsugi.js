@@ -114,8 +114,8 @@ function draw() {
     ji = done ? el('div', 'ji go', null, el('span', '', q[2])) : el('div', 'ji', null, el('span', '', ''), el('span', '', q[0]));
   box.append(
     el('div', 'no', null, el('span', '', `${H.i + 1}／5`), btn('', 'やめる', shut)),
-    ji,
-    el('div', 'op', null, ...op.map((c) => Object.assign(btn(done ? (c === q[1] ? 'ok' : c === done ? 'ng' : '') : '', c, () => choose(c)), { disabled: !!done }))),
+    Object.assign(ji, { lang: 'ja' }), // 漢字そのものを当てる遊びなので、英語の時も字は替えない
+    Object.assign(el('div', 'op', null, ...op.map((c) => Object.assign(btn(done ? (c === q[1] ? 'ok' : c === done ? 'ng' : '') : '', c, () => choose(c)), { disabled: !!done }))), { lang: 'ja' }),
   );
   if (done) box.append(el('p', '', `${ok ? 'あたり。' : 'はずれ。'}${q[1]}＋${q[0]}　${q[2]}（${q[3]}）　${q[4]}`), el('div', 'end', null, btn('main', H.i === 4 ? '終わり' : '次へ', next)));
 }

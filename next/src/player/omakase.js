@@ -4,7 +4,7 @@ import { move } from '../world/solid.js';
 import * as talk from '../story/talk.js';
 import * as tsuite from '../story/tsuite.js';
 import * as sugo from '../story/sugo.js';
-import { call } from '../core/yobina.js';
+import { callJa } from '../core/yobina.js';
 /* おまかせ：いまの姿のまま、都のどこかへ勝手に歩いていく。途中で人や遊びを眺めて立ち止まり、着いたらひと休みして、また次へ行く
    行き先は名所62か所（data/places.json）のうち歩いて行ける所。休む長さ・眺める長さ・同じ所へ戻らない数は、今の版の HEIAN_OMAKASE のまま
    道は data/michi.gz（3mのマス。tools/bake_michi.py）から探す。道の上を選び、広い道では左右へふらりと寄る
@@ -246,7 +246,7 @@ async function next(eye, again) {
   stop('先へ行ける道が無いので、おまかせを終えた');
 }
 bus.on('heard', ({ t, who }) => {
-  if (O && !(O.heard && O.phase !== 'stay')) O.heard = { t: call(t), who };
+  if (O && !(O.heard && O.phase !== 'stay')) O.heard = { t: callJa(t), who };
 });
 function note() {
   const h = O.heard,

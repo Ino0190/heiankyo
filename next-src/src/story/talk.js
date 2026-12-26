@@ -6,7 +6,7 @@ import * as quest from './quest.js';
 import * as cast from '../people/cast.js';
 import * as kao from './kao.js';
 import * as bus from '../core/bus.js';
-import { call } from '../core/yobina.js';
+import { call, callJa } from '../core/yobina.js';
 /* 話す：近づくと名前が出て、押す（E・クリック）と会話の窓。吹き出し（say）もここ。
    相手は cast.js の near（名前のある人）から選ぶ。人の一覧は別に作らない。
    置き物の場面の人（cast.js の外で描く人）だけ add() で足す。{ id, name, pos(): Vector3, setpiece?, hidden?() } */
@@ -113,7 +113,7 @@ function show(id) {
   box.querySelector('p').textContent = call(r.t ?? r);
   box.querySelector('.fig').replaceChildren(...(r.fig ? [r.fig] : []));
   box.querySelector('small').textContent = n.sub ? call(n.sub) : '';
-  if (!d.only && !n.quiet && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: box.querySelector('p').textContent + (r.note || '') });
+  if (!d.only && !n.quiet && !p.setpiece?.mute) bus.emit('note', { who: d.title || p.name, id: p.id, t: callJa(r.t ?? r) + (r.note || '') });
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
   quest.give(n.give);

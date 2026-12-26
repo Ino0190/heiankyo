@@ -1,3 +1,4 @@
+import { en, choose } from '../core/eigo.js';
 import * as gekiga from '../presentation/gekiga.js';
 import * as tehodoki from './tehodoki.js';
 import * as meguri from '../story/meguri.js';
@@ -54,6 +55,8 @@ function draw() {
     el('h3', '見た目'),
     row([['ふつう', !G.on, set({ on: false })], ['劇画', G.on, set({ on: true })]]),
     ...(G.on ? [row(gekiga.LINES.map(([t], i) => ['線 ' + t, G.line === i + 1, set({ line: i + 1 })])), row(gekiga.TONES.map((t, i) => [t, G.tone === i, set({ tone: i })]))] : []),
+    el('h3', '言葉'),
+    Object.assign(row([['日本語', !en, () => en && choose('ja')], ['English', en, () => en || choose('en')]]), { lang: 'ja' }),
     el('h3', '案内'),
     row([['見どころめぐり', null, () => (open(false), meguri.start())], ['練習', null, () => (open(false), tehodoki.start())]]),
   );

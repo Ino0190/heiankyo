@@ -50,6 +50,22 @@ function bridge(kind) {
     }
   return g;
 }
+// 道饗祭の祭場：京の四隅の辻に、供え物の台と、四方に紙垂を下げた竿を立てる（今の版の heianBuildShrines の後ろ。6月と12月の26〜28日）
+const CORNERS = [[-2224.02, -427.4], [2224.02, -427.4], [-2224.02, 3980.8], [2224.02, 3980.8]];
+function michiae([x, z]) {
+  const g = new THREE.Group(),
+    y = standY(x, z),
+    wood = mat(0xc9b48f),
+    white = mat(0xf4f1e8),
+    clay = mat(0xb07a52),
+    green = mat(0x3f6a3a),
+    put = (w, h, d, px, py, pz, m) => box(g, w, h, d, x + px, y + py, z + pz, m);
+  put(1.6, 0.1, 0.7, 0, 0.7, 0, wood);
+  for (const sx of [-0.7, 0.7]) for (const sz of [-0.28, 0.28]) put(0.08, 0.65, 0.08, sx, 0.33, sz, wood);
+  for (const px of [-0.5, -0.15, 0.2, 0.5]) put(0.2, 0.12, 0.2, px, 0.81, 0, px > 0.4 ? green : clay);
+  for (const sx of [-1.2, 1.2]) for (const sz of [-0.9, 0.9]) put(0.05, 1.2, 0.05, sx, 0.6, sz, wood), put(0.14, 0.3, 0.02, sx, 1.1, sz, white);
+  return g;
+}
 function glow() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
@@ -109,6 +125,7 @@ function goods(kind, [x, z, r]) {
   return g;
 }
 export function load(L) {
+  for (const c of CORNERS) list.push({ e: { showIf: 'michiae' }, at: c, make: () => michiae(c) });
   for (const e of L.town || []) {
     if (e.bridge) list.push({ e: { showIf: e.showIf }, at: [B.x, Z], make: () => bridge(e.bridge) });
     for (const P of e.things || []) list.push({ e, at: [P.x * 0.1, P.z * 0.1], make: () => thing(P) });
