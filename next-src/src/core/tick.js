@@ -22,5 +22,7 @@ export function run(f, only) {
     if (c > j.max) j.max = c;
   }
 }
+// この名前の仕事のほかを動かす、という指定（見どころめぐり）
+export const except = (names) => new Set(jobs.map((j) => j.name).filter((n) => !names.includes(n)));
 // 仕事ごとの、動いた回数・1回の平均ms・いちばん長かったms
 export const report = () => jobs.map((j) => ({ name: j.name, every: j.ms, runs: j.n, avg: +(j.sum / (j.n || 1)).toFixed(3), max: +j.max.toFixed(2) }));
