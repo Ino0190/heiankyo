@@ -2,6 +2,7 @@ import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, h
 import { LOD } from '../core/ledger.js';
 import { MAT } from '../presentation/materials.js';
 import { scene } from '../presentation/scatter.js';
+import { set as kage } from '../environment/kage.js';
 /* 建物：data/ のタイルを、遠・中・近の3段で出し入れする。どの建物がどこにあるかは、このファイルは知らない
    遠 2_a_b … 960m四方。起動時に全部読み、ずっと出しておく。中には240mのマスが16個並び、近づいたマスだけ抜く
    中 1_a_b ／ 近 0_a_b … 240m四方。近づいたら読み、離れたら捨てる */
@@ -90,10 +91,24 @@ export async function load(progress) {
   await Promise.all(
     names.map(async (n) => {
       const m = await mesh(n);
-      far.set(n, { m, all: m.userData.idx.slice(), hide: (m.userData.hide = new Set()) });
+      const all = m.userData.idx.slice();
+      shade(m, all);
+      far.set(n, { m, all, hide: (m.userData.hide = new Set()) });
       progress?.(++done / names.length);
     }),
   );
+}
+// 遠い影を落とす形（environment/kage.js）。点は遠い形と分け合い、番号だけ、マスを抜いていない物を持つ
+function shade(m, all) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', m.geometry.attributes.position);
+  g.setIndex(new THREE.BufferAttribute(all, 1));
+  g.boundingSphere = m.geometry.boundingSphere;
+  const s = new THREE.Mesh(g);
+  s.matrixAutoUpdate = false;
+  s.matrix.copy(m.matrix);
+  s.matrixWorld.copy(m.matrixWorld);
+  kage.add(s);
 }
 function hole(a, b, on) {
   // 遠のタイルから、中・近に替わったマスを抜く／戻す

@@ -4,13 +4,16 @@
 //       焼いた建物は一覧の鍵だけで確かめるので、一覧があると、ページを直しても古い焼き込みがそのまま使われる
 //       写しの heiankyo/index.html の HEIAN_BUILD も "__local__" にする（公開番号があると、焼いた建物が無いときに起動を止める）
 //       作り直しに5分より長くかかる機械では、写しの heiankyo/index.html の見張り（loadStartedAt>=3e5 と 9e5）も延ばす（途中で読み直してしまう）
+// 一部だけ書き出し直すときは ONLY=kizoku（散策を始めずに読むので、メモリが少なくて済む。<exp> のほかのファイルは消さない）
 // 仕組み: 今の版をブラウザで動かし、組み上がった場面から、建物・塀・道・川・木の「形」と「置き場所」を名前つきで取り出す
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 const [root, out] = process.argv.slice(2).map((p) => path.resolve(p));
-fs.rmSync(out, { recursive: true, force: true });
+const ONLY = process.env.ONLY || '';
+if (!ONLY) fs.rmSync(out, { recursive: true, force: true });
+else for (const e of ['bin', 'json']) fs.rmSync(path.join(out, `${ONLY}.${e}`), { force: true });
 fs.mkdirSync(out, { recursive: true });
 const T = { '.html': 'text/html;charset=utf-8', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.css': 'text/css' };
 const server = http.createServer((q, r) => {
@@ -44,7 +47,7 @@ const server = http.createServer((q, r) => {
   r.writeHead(200, { 'content-type': T[path.extname(p)] || 'application/octet-stream' });
   fs.createReadStream(p).pipe(r);
 });
-await new Promise((r) => server.listen(0, r));
+await new Promise((r) => server.listen(+process.env.EXPORT_PORT || 0, r));
 const base = `http://localhost:${server.address().port}`,
   exe =
     process.env.CHROME ||
@@ -53,9 +56,12 @@ const base = `http://localhost:${server.address().port}`,
       '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       'C:/Program Files/Google/Chrome/Application/chrome.exe',
     ].find((f) => fs.existsSync(f));
-const b = await chromium.launch({
+// EXPORT_PROFILE に Chrome の保存先を渡すと、生成した建物を2回目から使い回せる（番地が変わると使えないので EXPORT_PORT も同じにする）
+const b = await chromium.launchPersistentContext(process.env.EXPORT_PROFILE || '', {
+  viewport: { width: 1280, height: 720 },
   executablePath: exe,
   args: [
+    '--mute-audio',
     '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
@@ -63,7 +69,7 @@ const b = await chromium.launch({
     `--js-flags=--max-old-space-size=${process.env.EXPORT_HEAP || 4096} --expose-gc`, // 焼き込みが合わない（今の版の形を直した）ときはページで生成し直すので EXPORT_HEAP=16000 などにする
   ],
 });
-const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } }),
+const ctx = b,
   p = await ctx.newPage();
 p.setDefaultTimeout(0);
 p.on('pageerror', (e) => console.log('今の版のエラー', String(e).slice(0, 300)));
@@ -91,8 +97,8 @@ for (let i = 0; await p.evaluate(() => document.getElementById('walkButton')?.di
   if (i % 10 === 9) console.log('  待っています', await p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160)));
 }
 const f = p.frames().find((f) => /CadKit/.test(f.url()));
-await p.evaluate(() => document.getElementById('walkButton').click());
-for (let i = 0; i < 30; i++) {
+if (!ONLY) await p.evaluate(() => document.getElementById('walkButton').click());
+for (let i = 0; i < (ONLY ? 0 : 30); i++) {
   await p.waitForTimeout(2000);
   const left = await f.evaluate(() => {
     __X('heianEdgeJobs').length = 0;
@@ -105,7 +111,7 @@ await f.evaluate(() => {
 });
 await p.waitForTimeout(3000);
 console.log('書き出しています');
-const res = await f.evaluate(async () => {
+const res = await f.evaluate(async (ONLY) => {
   const S = __X('scene'),
     T = __X('THREE');
   {
@@ -132,10 +138,15 @@ const res = await f.evaluate(async () => {
     await new Promise((r) => setTimeout(r, 3000));
     window.gc && gc();
   }
+  // 今の版は、遠くの邸と木を粗くつぶした形に替え、柱を隠している。書き出す時はカメラが遠いので、近い時の本物の形に戻す（戻さずにいて、寝殿造りの屋根がつぶれていた。井内さん 2026-12-26）
+  for (const q of __X('heianVegChunks')) {
+    q.mesh.geometry = q.full;
+    q.mesh.visible = true;
+  }
   S.updateMatrixWorld(true);
   const put = (n, parts) => fetch('/' + encodeURIComponent(n), { method: 'PUT', body: new Blob(parts) }).then((r) => r.text());
   const s = __X('heianTerrainSampler');
-  await put('terrain.bin', [Float32Array.from(s.ys)]);
+  if (!ONLY) await put('terrain.bin', [Float32Array.from(s.ys)]);
   const meta = { cols: s.cols, rows: s.rows, step: s.stepMm, halfX: s.halfX, halfZ: s.halfZ };
   const arr = (a, n) => {
     if (!a) return null;
@@ -177,7 +188,7 @@ const res = await f.evaluate(async () => {
         break;
       }
     }
-    if (!sel) continue;
+    if (!sel || (ONLY && sel !== ONLY)) continue;
     if (sel === 'green' && !m.isInstancedMesh && !/草の敷き/.test(m.name)) sel = 'bojo';
     const F = files[sel],
       g = m.geometry;
@@ -284,14 +295,15 @@ const res = await f.evaluate(async () => {
   }
   const res = { meta, cnt };
   for (const k in files) {
+    if (ONLY && k !== ONLY) continue;
     const F = files[k];
     res[k] = [F.head.length, Math.round(F.off / 1e6)];
     if (F.bufs.length) await put(k + '.bin', F.bufs);
     await put(k + '.json', [JSON.stringify(F.head)]);
   }
   return res;
-});
-fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify(res.meta));
+}, ONLY);
+if (!ONLY) fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify(res.meta));
 console.log('建物などの数', res.cnt);
 await b.close();
 server.close();

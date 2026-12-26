@@ -5,6 +5,7 @@ import * as clock from './clock.js';
 import { snow } from './rain.js';
 import { U } from './air.js';
 import { scene } from '../presentation/scatter.js';
+import { snap } from './kage.js';
 /* 時刻と天気 → 太陽・空・霞・炊煙の強さ。色は台帳の HOURS だけで決まる。
    いつ何時かは clock.js が知らせる（hour・weather）。ここは知らせを受けて描き方を合わせるだけ */
 export const sun = new THREE.DirectionalLight(0xffffff, 1),
@@ -80,11 +81,11 @@ function setHour(h) {
 }
 export function aim(eye, half, ahead, y) {
   // 影の地図を、目の前の half m 四方に合わせる
-  const st = half / 512;
-  sun.target.position.set(round((eye.x - sin(eye.yaw) * ahead) / st) * st, y, round((eye.z - cos(eye.yaw) * ahead) / st) * st);
+  snap(sun.target.position.set(eye.x - sin(eye.yaw) * ahead, y, eye.z - cos(eye.yaw) * ahead), U.uSun.value, (half * 2) / sun.shadow.mapSize.x);
   sun.position.copy(sun.target.position).addScaledVector(U.uSun.value, 500);
   sun.target.updateMatrixWorld();
   U.uFar.value = half * 1.75;
+  sun.shadow.normalBias = eye.walk ? 0.05 : max(0.05, (half * 1.4) / sun.shadow.mapSize.x); // 広い地図は升目が大きいので、そのぶん面から離して見る
   const c = sun.shadow.camera;
   if (c.right !== half) {
     c.left = c.bottom = -half;

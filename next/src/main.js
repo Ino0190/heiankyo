@@ -71,6 +71,7 @@ import * as yubi from './player/yubi.js';
 import * as tehodoki from './ui/tehodoki.js';
 import * as meguri from './story/meguri.js';
 import * as settei from './ui/settei.js';
+import * as kage from './environment/kage.js';
 import * as kao from './story/kao.js';
 import * as odou from './story/odou.js';
 import * as mon from './world/mon.js';
@@ -136,6 +137,14 @@ settei.onQuality((q) => {
 });
 addEventListener('resize', resize);
 resize();
+// 空から見る時の、足もとの影の地図の広さ。低く飛ぶほど狭く、細かくする
+const SKY = [130, 210, 420];
+let sky = 2;
+function skyHalf(up) {
+  while (sky < 2 && up > SKY[sky] * 0.42) sky++;
+  while (sky > 0 && up < SKY[sky - 1] * 0.34) sky--;
+  return SKY[sky];
+}
 export function frame(now, still) {
   const dt = min(0.1, (now - prev) / 1000);
   prev = now;
@@ -146,14 +155,14 @@ export function frame(now, still) {
   const ground = terrain.Y(eye.x, eye.z),
     z = view.zoom,
     far = eye.fly,
-    half = far ? 420 : eye.walk ? 90 : 170;
-  U.uGy.value = ground;
+    half = far ? skyHalf(eye.up) : eye.walk ? 90 : 170;
+  U.uGy.value = min(ground, terrain.Y(max(-2200, min(2200, eye.x)), max(-650, min(4500, eye.z)))); // 霞の底は、都の地面。山の上で足もとの高さから測ると、低い都がすっかり霞に沈む
   U.uMist.value = light.sky.mist * (1 - z * 0.8);
   R.toneMappingExposure = light.sky.exposure;
   deck += ((eye.walk ? floorAt(eye.x, eye.z) : 0) - deck) * min(1, dt * 9);
   cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up - (eye.dip || 0) + (eye.lift || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
   cam.rotation.set(eye.pitch + (eye.nod || 0), eye.yaw, 0, 'YXZ');
-  cam.fov = lerp(eye.fov * (cam.aspect < 1 ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
+  cam.fov = lerp(eye.fov * (cam.aspect < 1 && !eye.tour ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
   if (eye.room) yado.camera(cam);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
@@ -165,11 +174,12 @@ export function frame(now, still) {
   dekigoto.camera(cam);
   meguri.camera(cam);
   yubi.cam_(cam);
-  light.aim(eye, half, far ? 760 : half * 0.82, ground);
+  light.aim(eye, half, kage.ahead(eye, half * 0.82), ground);
   const room = yado.scene() || odou.scene();
   tick.run({ now, dt, eye, cam, zoom: z, far, feet }, meguri.on() ? (MEGURI ||= tick.except(meguri.REST)) : room ? INDOOR : null);
   if (room) R.toneMappingExposure = 1.05;
   else pickLevels(cam);
+  if (!room) kage.tick(R, eye, ground);
   R.info.reset();
   if (gekiga.on()) gekiga.render(R, room || scene, cam);
   else R.render(room || scene, cam);
@@ -360,6 +370,7 @@ window.heian = {
   eigo,
   kawaru,
   hibi,
+  kage,
   kikimimi,
   orei,
   hakobu,
@@ -413,7 +424,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       yumi.load();
       kikigaki.load(L, places);
       utsusu.load(places);
-      tabi.load(places);
+      tabi.load(places).catch((e) => console.error('空の旅の道筋を読めません', e));
       hakobu.load(eye);
       voices.more(itonami.folk);
       itonami.partner(talk.partner);

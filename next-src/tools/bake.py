@@ -53,7 +53,10 @@ trims, lanes, bars, loose, found = [], [], [], [], []   # 軒先と妻の瓦、�
 CLAY = {0x535857: 0x565e65, 0x3f674f: 0x3b6552} # 棟・鬼瓦・鴟尾の色。屋根の瓦と同じ土で焼いた色にそろえる
 clay = lambda c: [(CLAY.get(int(c), int(c)) >> s) & 255 for s in (16, 8, 0)]
 SKIP = re.compile('小道具|小規模用途|牛舎の牛|洗濯物|条坊跡|町（40丈|浅瀬|グロー|灯|煙|草の敷き|条坊街路$|周辺街道|河川|桂川|鴨川|巨椋')
+GOLD = np.array([0x8f, 0x7b, 0x55])
+TIMBER = {0xa64032, 0x8f7b55} # 朱塗りの柱・梁・組物と、塔の相輪。細くても、省くと離れた時に塔や門の色が変わる（井内さん 2026-12-26）
 BOXBOTTOM = True
+GROUNDED = re.compile('row body|official body|壁体|売台') # 下の面が地面に付いていて、見えない物だけ。屋根の下の面は、軒下から見える（井内さん 2026-12-26「寝殿づくりの建物がおかしい」）
 
 tiles = {0: collections.defaultdict(list), 1: collections.defaultdict(list), 2: collections.defaultdict(list)}
 def emit(lod, P, N, C, surf):
@@ -77,6 +80,9 @@ def crease(f, P, cos=.76): # 40度より緩い角はなめらかに、きつい�
         same = (g[k:] == g[:-k]) & ((d[k:] * d[:-k]).sum(1) > cos); i = np.flatnonzero(same); s[i] += a[i + k]; s[i + k] += a[i]
     out = np.empty_like(s); out[o] = s / (np.linalg.norm(s, axis=1, keepdims=True) + 1e-12); return out
 
+def thin(P, err): # 形のずれを err（元の単位）以内に保って、三角形を減らす
+    u, inv = np.unique(np.round(P.reshape(-1, 3), 3).astype('f4'), axis=0, return_inverse=True); src = np.ascontiguousarray(inv.reshape(-1).astype('u4')); dst = np.empty_like(src); u = np.ascontiguousarray(u)
+    k = mo.simplify(dst, src, u, target_index_count=0, target_error=err, options=mo.SIMPLIFY_ERROR_ABSOLUTE); return u[dst[:k]].reshape(-1, 3, 3).astype(float)
 stats = collections.Counter(); solids = []; water = []
 def run(kind):
     H = json.load(open(f'{EXP}/{kind}.json')); B = np.memmap(f'{EXP}/{kind}.bin', np.uint8, 'r'); G = {h['id']: h for h in H if h['k'] == 'g'}
@@ -88,6 +94,9 @@ def run(kind):
             p = f4(g['p']).reshape(-1, 3); i = u4(g['i']) if g['i'] else np.arange(len(p)); i = i[:len(i) // 3 * 3]
             n = f4(g['n']).reshape(-1, 3)[i].reshape(-1, 3, 3) if g['n'] else None; c = f4(g['c']).reshape(-1, 3)[i].reshape(-1, 3, 3) if g['c'] else None
             p = p[i].reshape(-1, 3, 3).astype(float); good = np.isfinite(p).all((1, 2)); p = p[good]; n = n[good] if n is not None else None; c = c[good] if c is not None else None
+            if kind == 'kizoku' and c is None and len(p) > 3000: # 邸の檜皮葺き。平らな所まで細かく分かれているので、形が 1cm より変わらない範囲で三角形を減らす
+                was = len(p); p = thin(p, .1); n = None; print('  減らした', m['name'], was, '→', len(p))
+                n = crease(roof.weld(p), p).reshape(-1, 3, 3)
             cache[m['g']] = (p, n, c, thickness(p) if len(p) else None)
         p, n, c, dims = cache[m['g']]
         if not len(p): continue
@@ -103,7 +112,7 @@ def run(kind):
             C = (base * IC[s:s + 4000])[:, None, None] * (c[None] if c is not None else 1.0); C = np.broadcast_to(C, P.shape); C8 = np.round(srgb(C) * 255)
             th = np.sort(dims[None] * np.linalg.norm(R, axis=1)[:, None] / 10, -1).reshape(-1, 3) # 部品の寸法 × 置くときの倍率
             P, N, C8 = (a.reshape(-1, 3, 3) for a in (P, N, C8)); sv = np.full(len(P), sf)
-            down = (N[..., 1].mean(1) < -.95) if BOXBOTTOM and cnt else np.zeros(len(P), bool); keep = ~down
+            down = (N[..., 1].mean(1) < -.95) if BOXBOTTOM and cnt and GROUNDED.search(m['name']) else np.zeros(len(P), bool); keep = ~down
             if sf != S['瓦'] and not cnt and CORN.get(kind): keep &= ~miter.beyond(P, CORN[kind]) # 斜めに継いだ角の外へ突き出た板
             cs = []
             if sf == S['瓦'] and not cnt: # 回廊の L の角は、角屋根を外して斜めに切って継ぐ（tools/miter.py）
@@ -122,13 +131,14 @@ def run(kind):
             if m['col'] in roof.RIDGE and not m['tex']:
                 kp, br, fd = roof.ridges(P); keep &= kp; bars.extend([*x, m['col']] for x in br); found.extend((*x, m['col']) for x in fd); C8 = np.broadcast_to(np.array(clay(m['col']), float), C8.shape); sv[:] = S['焼き物']
             if sf == S['瓦']: box = keep & (th[:, 1] <= 1.1) & (th[:, 0] >= .2) & (th[:, 2] >= 1.5); loose.append((P[box], N[box], C8[box], th[box])); keep &= ~box # 棟の芯かもしれない箱は、棟が出そろってから決める
-            emit(0, P[keep], N[keep], C8[keep], sv[keep]); k1 = keep & ((th[:, 1] >= .28) & (th[:, 2] >= 2) | (th[:, 1] >= .7)); emit(1, P[k1], N[k1], C8[k1], sv[k1])
+            timber = m['col'] in TIMBER and kind in ('shisetsu', 'kizoku')
+            emit(0, P[keep], N[keep], C8[keep], sv[keep]); k1 = keep & ((th[:, 1] >= .28) & (th[:, 2] >= 2) | (th[:, 1] >= .7) | timber & (th[:, 1] >= .18) & (th[:, 2] >= .7)); emit(1, P[k1], N[k1], C8[k1], sv[k1])
             if m['name'] in ('row body', 'official body'): # 家の遠い形：壁4面だけ（屋根はそのまま）
                 e = p.reshape(-1, 3); lo, hi = e.min(0), e.max(0); X = [(lo[0], hi[2], hi[0], hi[2]), (hi[0], lo[2], lo[0], lo[2]), (hi[0], hi[2], hi[0], lo[2]), (lo[0], lo[2], lo[0], hi[2])]
                 bp = np.array([[(a, lo[1], b), (d, lo[1], e2), (d, hi[1], e2), (a, lo[1], b), (d, hi[1], e2), (a, hi[1], b)] for a, b, d, e2 in X]).reshape(-1, 3, 3)
                 bP = (np.einsum('iab,tvb->itva', R, bp) + Q[:, None, None, :3, 3]) / 10; bN = np.cross(bP[:, :, 1] - bP[:, :, 0], bP[:, :, 2] - bP[:, :, 0]); bN /= np.linalg.norm(bN, axis=-1, keepdims=True); mc = C.reshape(len(Q), -1, 3).mean(1); bC = np.round(srgb(mc) * 255)[:, None, None]
                 emit(2, bP.reshape(-1, 3, 3), np.repeat(bN.reshape(-1, 3)[:, None], 3, 1), np.broadcast_to(bC, bP.shape).reshape(-1, 3, 3), np.full(len(bP) * 8, sf))
-            elif '側溝' not in m['name']: k2 = keep & (th[:, 1] >= 1.2) & (th[:, 2] >= 2.5); emit(2, P[k2], N[k2], C8[k2], sv[k2])
+            elif '側溝' not in m['name']: k2 = keep & (th[:, 2] >= 2.2) & (th[:, 1] >= (.28 if timber else 1.2)); emit(2, P[k2], N[k2], C8[k2], sv[k2])
             stats[kind, 0] += keep.sum(); stats[kind, 1] += k1.sum()
 # 斜めに継ぐ回廊の角を先に調べる（瓦でない部品のうち、角の外へ突き出た物を外すため）
 CORN = {}
@@ -218,12 +228,17 @@ json.dump(dict(cells=edges, rows=lane_cells, tint=list(tint)), open(f'{OUT}/edge
 index = {}; total = collections.Counter()
 VT = np.dtype([('p', '<i2', 3), ('h', '<i2'), ('n', 'i1', 3), ('s', 'u1'), ('c', 'u1', 3), ('_', 'u1')])
 def reduce(parts, lod, ox, oy, oz, unit): # → 三角形の角ごとの頂点（詰めた形）
+    if lod == 2: # 朱の柱と相輪は細いので、ほかと同じずれを許すと消えてしまう。別に、細かく減らす
+        fine = [((c := p[2][:, 0].astype(int))[:, 0] > 125) & (c[:, 1] < 95) | (abs(c - GOLD).max(1) < 4) for p in parts]; cut = lambda k: [tuple(a[m if k else ~m] for a in p) for p, m in zip(parts, fine) if (m if k else ~m).any()]
+        return np.concatenate([reduce_(q, 2, ox, oy, oz, unit, e) for q, e in ((cut(0), ERR[2]), (cut(1), .06)) if q])
+    return reduce_(parts, lod, ox, oy, oz, unit, ERR.get(lod))
+def reduce_(parts, lod, ox, oy, oz, unit, err):
     P, N, C, s = (np.concatenate([p[i] for p in parts]) for i in range(4)); v = np.zeros(len(P) * 3, VT); q = P.reshape(-1, 3)
     v['p'] = np.clip(np.round((q - [ox, oy, oz]) / unit), -32767, 32767); v['s'] = np.repeat(s, 3); v['c'] = C.reshape(-1, 3); v['_'] = 255
     if not lod: v['n'] = np.round(N.reshape(-1, 3) * 127)
     else: # 形のずれを ERR 以内に保って三角形を減らし、向きを付け直す
         u, inv = np.unique(v.view('V16'), return_inverse=True); u = u.reshape(-1).view(VT); src = np.ascontiguousarray(inv.reshape(-1).astype('u4')); dst = np.empty_like(src); pos = np.ascontiguousarray(u['p'].astype('f4') * unit)
-        k = mo.simplify(dst, src, pos, target_index_count=0, target_error=ERR[lod], options=mo.SIMPLIFY_ERROR_ABSOLUTE); f = dst[:k].astype(np.int64); v = u[f].copy(); q = pos[f] + [ox, oy, oz]
+        k = mo.simplify(dst, src, pos, target_index_count=0, target_error=err, options=mo.SIMPLIFY_ERROR_ABSOLUTE); f = dst[:k].astype(np.int64); v = u[f].copy(); q = pos[f] + [ox, oy, oz]
         if k: v['n'] = np.round(crease(f.reshape(-1, 3), pos[f].reshape(-1, 3, 3)) * 127)
     v['h'] = np.clip(np.round((q[:, 1] - ground(q[:, 0], q[:, 2])) * 100), -32767, 32767) if len(v) else 0
     return v
