@@ -24,6 +24,8 @@ export const U = {
   uKumo: 0, // 1＝こちらが土蜘蛛（人が大きくよける）。main.js が毎フレーム書く
   uYako: new THREE.Vector4(0, 0, 0, 0), // 百鬼夜行（x・z＝列の真ん中の場所、z＝この内の通行人は隠れる距離、w＝1 通っている）。story/hyakki.js が書く
   uCar: Array.from({ length: 4 }, () => new THREE.Vector4(1e9, 1e9, 0, 0)), // 近くを行く牛車と荷車（x・z＝場所の x・z、z・w＝進む向き）。people/yield.js が書き、歩く人が道を譲る
+  uHalt: Array.from({ length: 4 }, () => new THREE.Vector4()), // 朱雀大路の牛車16台が、土蜘蛛を恐れて止まっていた秒（4台ずつ。people/yield.js が書く）
+  uPace: Array.from({ length: 4 }, () => new THREE.Vector4(1, 1, 1, 1)), // その牛車の歩み（1 歩く〜0 止まる）
   uBeat: 0, // 踊りの拍（1＝手足が左右1回）
   uStop: new THREE.Vector4(1e9, 1e9, 0, -99), // 話していて引き止めている人（x・z＝形を置いた場所、z＝止めている秒、w＝向く方角）。people/body.js が書く
   uEye: new THREE.Vector3(), // 見ている目の位置（影の地図を描くときの cameraPosition は光の位置になるので、別に持つ）

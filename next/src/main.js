@@ -188,7 +188,7 @@ tick.every('若君と歩く', 0, (f) => waka.tick(f.dt, f.eye, f.cam), told);
 tick.every('夕占', 0, (f) => uranai.tick(f.dt, f.eye), told);
 tick.every('街路の人々', 0, (f) => street.tick(f.now, f.dt, f.eye));
 tick.every('生き物', 0, (f) => ikimono.tick(f.now, f.eye));
-tick.every('道を譲る', 0, (f) => yields.tick(f.eye));
+tick.every('道を譲る', 0, (f) => yields.tick(f.eye, f.dt));
 tick.every('音', 0, (f) => sound.tick(f.now, f.dt, f.eye), told);
 tick.every('曲', 200, (f) => music.tick(f.eye), told);
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
@@ -269,6 +269,7 @@ window.heian = {
   sugata,
   tobu,
   noboru,
+  yields,
   omakase,
   mari,
   yane,

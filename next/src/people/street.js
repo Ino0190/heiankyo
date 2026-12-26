@@ -353,7 +353,7 @@ function ride(t, h, dh, step, dt, eye) {
     band = bandOf(h);
   if (g.p) {
     // 名のある家の車：出る時刻と帰る時刻で決まる。話しかけられて止まったぶん（lag）は、あとで追いつく
-    t.lag = max(0, t.lag + (t.hold || t.way ? dh : -dh * 0.5));
+    t.lag = max(0, t.lag + (t.hold || t.way || t.afraid ? dh : -dh * 0.5));
     const e = (((h - t.lag - g.depart) % 24) + 24) % 24,
       stay = (((g.back - g.depart) % 24) + 24) % 24,
       home = g.era && !clock.eraOK('<' + g.era),
@@ -541,7 +541,7 @@ export function tick(now, dt, eye) {
   for (const t of TROUPES) {
     let show = allowed(t, h);
     t.way = givesWay(t);
-    const step = t.v && !t.hold && !t.way && !behind(t) ? t.v * min(dt, 0.1) : 0;
+    const step = t.v && !t.hold && !t.way && !behind(t) ? t.v * min(dt, 0.1) * (t.pace ?? 1) : 0; // pace：土蜘蛛を恐れて止まる（yield.js）
     if (t.trip) {
       if (!t.R) show = false;
       else {
@@ -628,7 +628,8 @@ export function tick(now, dt, eye) {
   if (!b.seen) floatNotes(b, now, false);
 }
 // 車輪の音（sound.js）と琵琶の曲（music.js）が使う、いまの位置
-export const wheels = () => TROUPES.filter((t) => t.cart && t.seen && t.d < 60 && t.form === 'm' && !t.hold && !t.way);
+export const wheels = () => TROUPES.filter((t) => t.cart && t.seen && t.d < 60 && t.form === 'm' && !t.hold && !t.way && !t.afraid);
+export const wheeled = () => TROUPES.filter((t) => t.seen && t.v && (t.afraid || t.d < 60) && t.form === 'm' && (t.cart || t.trip === '荷車')); // 牛の引く車（止まっている物も。yield.js）
 export const moving = () => TROUPES.filter((t) => t.seen && t.d < 90 && t.form === 'm' && !t.hold && (t.cart || t.trip === '荷車')); // 進んでいる車（yield.js）
 export const biwa = () => TROUPES.find((t) => t.biwa && t.seen);
 export const all = () => TROUPES; // 検査用

@@ -4,6 +4,7 @@ import { U } from '../environment/air.js';
 import { move } from '../world/solid.js';
 import { carts } from '../people/life.js';
 import { walkAt } from '../people/day.js';
+import { clockOf } from '../people/body.js';
 import * as street from '../people/street.js';
 import * as talk from './talk.js';
 /* ついていく：近くを行く牛車・荷車・検非違使・行商の、8m後ろを歩く。歩く・話す・もう一度押すと、やめる。今の版の HEIAN_FOLLOW と同じ決まり（はじめる距離だけ、見える近さの40mにした） */
@@ -22,8 +23,8 @@ function look(eye) {
     if (n) out.push({ name: n, d: hypot(t.px - eye.x, t.pz - eye.z), pos: () => (t.seen && t.form === 'm' ? { x: t.px, z: t.pz } : null) });
   }
   for (const c of carts) if (hypot(c.x - eye.x, c.z - eye.z) < 90) {
-    const p = walkAt(c, T);
-    out.push({ name: '牛車', d: hypot(p.x - eye.x, p.z - eye.z), pos: () => walkAt(c, U.uT.value) });
+    const p = walkAt(c, clockOf(c));
+    out.push({ name: '牛車', d: hypot(p.x - eye.x, p.z - eye.z), pos: () => walkAt(c, clockOf(c)) });
   }
   return out.filter((o) => o.d < REACH).sort((a, b) => a.d - b.d);
 }

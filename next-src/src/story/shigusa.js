@@ -415,6 +415,7 @@ export function tick(dt, eye, cam) {
           if (!o) break; // 加わる人が来るまで待つ
           talk.bubble(o.p, pick(SAY[F.n]));
           fue.join(++F.n);
+          if (F.n === 1) bus.emit('deed', { k: 'hayashi' });
         }
       }
     }

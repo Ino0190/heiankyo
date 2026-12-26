@@ -90,7 +90,8 @@ export function load() {
       s: 1,
       r: 0,
       walk: [0.55, 60, hash(i, 32), 7],
-      tint: [1, 1, 1, 2],
+      tint: [1, 1, 1, 2 + 0.01 * (i + 1)], // 2＝牛車。小数の下2けた＝何台目か（止まる時の uHalt・uPace の番号）
+      cart: i,
     });
   // 牛車のお供：先に牛飼童、左右に車副、車によって後ろにも1〜2人。車と同じ輪を、横に ds ずれて回る（輪1周の長さをそろえるので、ずっと離れない）
   carts.forEach((c, i) => {
@@ -101,7 +102,7 @@ export function load() {
         k = robe(t, hash(i, 51 + n));
       let z = late + (ahead - (PI * ds) / 2) / (v * 400);
       while ((((z * 7.31) % 1) + 1) % 1 > 0.38 || z < 0) z += lap; // 雨の日も、車だけが残らないように（素材「人」の、雨で減る人の式）
-      crowd[t].push({ x: c.x, z: c.z, r: 0, s: 1, walk: [v, L - PI * ds, z, R + ds], tint: [k.r, k.g, k.b, 1.2], who }); // 1.2＝車に道を譲らない人
+      crowd[t].push({ x: c.x, z: c.z, r: 0, s: 1, walk: [v, L - PI * ds, z, R + ds], tint: [k.r, k.g, k.b, 1.2 + 0.01 * (i + 1)], who, cart: i }); // 1.2＝車に道を譲らない人。小数の下2けた＝どの車のお供か
     });
   });
   // 25mまでは今の版の姿（目・髪・袖の細かい形。その先は新しい土台の形）。1人ずつ、どの姿かを場所の乱数で決める

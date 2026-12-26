@@ -7,6 +7,7 @@ import * as water from '../world/water.js';
 import { roads } from '../world/land.js';
 import { floorAt } from '../world/solid.js';
 import { walkAt } from '../people/day.js';
+import { clockOf } from '../people/body.js';
 import { crowd, carts } from '../people/life.js';
 import * as cast from '../people/cast.js';
 import * as street from '../people/street.js';
@@ -487,7 +488,7 @@ function people(x, z) {
   for (const k in crowd)
     for (const o of crowd[k]) {
       if (abs(o.x - x) > 90 || abs(o.z - z) > 90 || o.away) continue;
-      const p = walkAt(o, t);
+      const p = walkAt(o, o.cart != null ? clockOf(o) : t);
       if (hypot(p.x - x, p.z - z) < 25) n++;
     }
   for (const p of cast.near) if (p.d < 25) n++;
@@ -550,8 +551,9 @@ export function tick(now, dt, eye) {
   if (eye.walk)
     for (const c of [...carts, ...street.wheels()]) {
       if (abs(c.x - eye.x) > 60 || abs(c.z - eye.z) > 80) continue;
-      const p = c.walk ? walkAt(c, U.uT.value) : c;
+      const p = c.walk ? walkAt(c, clockOf(c)) : c;
       if (hypot(p.x - eye.x, p.z - eye.z) > 32) continue;
+      if ((c.pace ?? 1) < 0.25) continue; // 止まっている車は鳴らない
       let w = wheels.get(c);
       if (!w) wheels.set(c, (w = { roll: 0, gata: rnd() * 2, creak: rnd() * 3 }));
       for (const [k, a, b, v] of [['roll', 0.11, 0.05, 1], ['gata', 1.5, 3.5, 1], ['creak', 2, 3, 0.9]])
