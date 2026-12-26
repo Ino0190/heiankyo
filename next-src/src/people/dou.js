@@ -84,6 +84,7 @@ async function read(kind) {
   tex.needsUpdate = true;
   const uni = { uPose: { value: tex }, uUnit: { value: H.unit } },
     mat = dress(base({ side: 2 }), {
+      see: false,
       head: 'attribute float aB,aT;varying float vT;uniform highp sampler2D uPose;uniform float uUnit;',
       fhead: 'varying float vT;uniform float uUnit;',
       move: `vT=aT;int b0=int(aB+.002)*3;float bu=max(0.,aB-float(b0/3));vec4 p4=vec4(P*uUnit,1.),r0=texelFetch(uPose,ivec2(b0,0),0),r1=texelFetch(uPose,ivec2(b0+1,0),0),r2=texelFetch(uPose,ivec2(b0+2,0),0);

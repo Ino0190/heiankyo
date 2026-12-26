@@ -4,7 +4,6 @@ import * as yobina from '../core/yobina.js';
 import { U } from '../environment/air.js';
 import { scene } from '../presentation/scatter.js';
 import { Y } from '../world/terrain.js';
-import * as yane from '../world/yane.js';
 import * as dou from '../people/dou.js';
 import { rest } from '../people/ogi.js';
 import * as talk from '../story/talk.js';
@@ -102,7 +101,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !card.hidden) open(false);
 });
 
-// ── うしろの目 ── 壁や屋根があれば、その手前まで寄る（main.js が、目を置いたあとに呼ぶ）
+// ── うしろの目 ── いつも同じ距離から見る（main.js が、目を置いたあとに呼ぶ）
 const F = new THREE.Vector3(),
   P = new THREE.Vector3();
 export function camera(cam, eye, feet, dt, zoom) {
@@ -111,6 +110,7 @@ export function camera(cam, eye, feet, dt, zoom) {
   k += ((show ? 1 : 0) - k) * min(1, dt * 7);
   if (k < 0.004) k = 0;
   if (show && k > 0.996) k = 1;
+  U.uSee.value.w = 0;
   if (!k) return;
   const e = k * (1 - zoom);
   cam.rotation.x += (-0.13 - (eye.nod || 0)) * e; // うつむく分は、体で見せる
@@ -118,24 +118,18 @@ export function camera(cam, eye, feet, dt, zoom) {
   F.set(0, 0, -1).applyQuaternion(cam.quaternion);
   const y = feet + (kumo() ? 1.6 : HEAD),
     far = (kumo() ? 8.2 : DIST) * (cam.aspect < 1 ? 1.12 : 1);
-  let d = 0.5;
-  yane.warm(eye.x, eye.z);
-  for (; d < far; d += 0.2) {
-    const x = eye.x - F.x * d,
-      z = eye.z - F.z * d,
-      h = y - F.y * d + 0.3 * min(1, d / 2);
-    if (h < Y(x, z) + 0.35 || yane.solid(x, z, h - 0.22, h + 0.22)) break;
-  }
-  d = max(0.1, d - 0.35);
-  dist = d < dist ? d : dist + (d - dist) * min(1, dt * 3);
-  P.set(eye.x - F.x * dist, y - F.y * dist + 0.3 * min(1, dist / 2), eye.z - F.z * dist);
+  // 門をくぐる時も、壁を背にした時も、目までの距離は変えない。間にある建物は、描く側で透かす（environment/air.js の seeThrough。井内さん 2026-12-26）
+  dist = far;
+  P.set(eye.x - F.x * dist, y - F.y * dist + 0.3, eye.z - F.z * dist);
+  P.y = max(P.y, Y(P.x, P.z) + 0.45); // 地面にはもぐらない
   cam.position.lerp(P, e);
   cam.rotation.x -= (cam.aspect < 1 ? 0.1 : 0.075) * e; // 足もとが、下のボタンに隠れないように
+  U.uSee.value.set(eye.x, feet + 1.1, eye.z, e);
   U.uEye.value.set(eye.x, feet + 1.6, eye.z); // 町の人がよけるのは、目ではなく体
   return true;
 }
 // 体を置く（毎フレーム。しぐさ・飛ぶ所のあと）
-export function tick(dt, eye, feet, air, nobori) {
+export function tick(dt, eye, feet, air, nobori, tilt) {
   dt = min(dt, 0.1);
   time += dt;
   const now = [eye.x, eye.z],
@@ -176,6 +170,7 @@ export function tick(dt, eye, feet, air, nobori) {
   const z = B.scale * q;
   m.scale.set(z * (1 + br), z * (1 - br * 0.6), z * (1 + br));
   if (kumo()) lean(m, eye, dt, nobori);
+  else if (mari()) stand(m, tilt(eye, yaw), dt);
   m.updateMatrixWorld();
   pool(eye, feet);
   want = null;
@@ -221,6 +216,13 @@ function crawl(dt, d, nobori) {
     else return ['rest' + rest5.i, rest5.t];
   }
   return ['idle', 0];
+}
+// 鞠の童：屋根の上では、面の傾きに合わせて立つ
+function stand(m, q, dt) {
+  const k = min(1, dt * 8);
+  tp += (q.p - tp) * k;
+  tr += (q.r - tr) * k;
+  m.rotation.set(tp, yaw, tr, 'YXZ');
 }
 // 体の傾き：壁・軒裏・屋根の勾配と、走る時の内がわへの傾き
 function lean(m, eye, dt, nobori) {

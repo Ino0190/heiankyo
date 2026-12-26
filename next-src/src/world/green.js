@@ -5,6 +5,7 @@ import { willow, crown, tuft, bush } from './plants.js';
 import { MAT, farTree } from '../presentation/materials.js';
 import { scatter } from '../presentation/scatter.js';
 import { openAt } from './water.js';
+import { Y } from './terrain.js';
 /* 草木：場所・高さ・種類は data/trees.gz（今の版の配置のまま）。柳・藪・草は新しい土台の形。
    桜・松・雑木は、TREES.near より近い1本だけ treeshapes.js が今の版の形（葉の板）で描き、ここの丸い塊はそこで潰す（MAT.遠木） */
 export async function load() {
@@ -13,8 +14,9 @@ export async function load() {
     kinds = [[], [], [], [], []],
     H = [7.6, 7.0, 7.4, 7.0, 1.0]; // H=形のもとの高さ
   for (let i = 0; i < t.length; i += 4) {
-    const k = t[i + 3];
-    kinds[k].push({ x: t[i], z: t[i + 1], s: t[i + 2] / H[k], r: hash(t[i], t[i + 1]) * 6.28 });
+    const k = floor(t[i + 3]), // 小数の2倍＝地面から庭までの高さ（bake_land.py）
+      up = (t[i + 3] - k) * 2;
+    kinds[k].push({ x: t[i], z: t[i + 1], y: Y(t[i], t[i + 1]) + up, s: t[i + 2] / H[k], r: hash(t[i], t[i + 1]) * 6.28 });
   }
   const T = (hue, tall) => [
     [crown(2, 7, hue, tall), 60],

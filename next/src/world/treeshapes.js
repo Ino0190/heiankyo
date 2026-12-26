@@ -1,5 +1,6 @@
 import { THREE, col } from '../core/core.js';
 import { gunzip } from '../core/core.js';
+import { Y } from './terrain.js';
 import { TREES } from '../core/ledger.js';
 import { dress, U } from '../environment/air.js';
 import { base, MAT } from '../presentation/materials.js';
@@ -116,9 +117,9 @@ export async function load() {
     const tint = col(l.color); // 素材の色は1本ずつの色へ移す（同じ形で色だけ違う並びを1つにする）
     const out = groups.get(k).list;
     for (let i = 0; i < l.inst.length; i += 7) {
-      const [x, , z, ry, sx, sy, sz] = l.inst.slice(i, i + 7);
-      // 高さは新しい土台の地面 Y(x,z)（今の版の y は地面の作り方が違い、1m余り浮くことがある）。y は使わない
-      out.push({ x, z, r: ry, s: [sx, sy, sz], c: l.cols ? l.cols.slice((i / 7) * 3, (i / 7) * 3 + 3).map((v, j) => v * [tint.r, tint.g, tint.b][j]) : [tint.r, tint.g, tint.b] });
+      const [x, up, z, ry, sx, sy, sz] = l.inst.slice(i, i + 7);
+      // 高さは新しい土台の地面 Y(x,z)に、その庭の高さ up を足す（up は tools/bake_land.py が入れる）
+      out.push({ x, z, y: Y(x, z) + up, r: ry, s: [sx, sy, sz], c: l.cols ? l.cols.slice((i / 7) * 3, (i / 7) * 3 + 3).map((v, j) => v * [tint.r, tint.g, tint.b][j]) : [tint.r, tint.g, tint.b] });
     }
   }
   let n = 0;
