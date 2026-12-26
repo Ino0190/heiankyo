@@ -1,4 +1,4 @@
-import { THREE, sin, cos, hypot, min, max, floor, PI, hash } from '../core/core.js';
+import { THREE, abs, sin, cos, hypot, min, max, floor, PI, hash } from '../core/core.js';
 import { gunzip, col } from '../core/core.js';
 import { PERSON } from '../core/ledger.js';
 import { U } from '../environment/air.js';
@@ -7,6 +7,7 @@ import { scene } from '../presentation/scatter.js';
 import { bodies, childShape, nearShape, variants, standY, ROBES, dancing } from './body.js';
 import { person } from './people.js';
 import { near as named } from './cast.js';
+import { wallAt } from '../world/solid.js';
 /* 町の営み：洗い女・井戸端・炊事・掃除・立ち話・走る童・大工・写経・役所の書き物・武芸の稽古など、約2200人。
    場所・時刻・仕事は今の版のまま（data/itonami.json.gz は tools/export_itonami.mjs）。近い人だけを、使い回しの入れ物に入れて描く
    しぐさは素材「人」の頂点シェーダーが作る（iW2＝しぐさの番号）。ここは「だれを・どこに」だけを決める。道具は同じ式で手もとに置く
@@ -40,7 +41,7 @@ export async function load() {
       lady = !!(f & 1),
       call = who || d.roles[role].who || (kid ? '童' : lady ? '女' : '庶民'),
       type = kid ? '童' : lady || /女/.test(call) ? '女' : /官|舎人|兵|衛士|史生|博士|生$|師$|教官/.test(call) ? '官' : '庶',
-      o = { i, role, J, x, z, y, face, kid, type, who: kid ? '童' : lady && !/女/.test(call) ? '女' : call, servant: !!(f & 8), elder: !!(f & 4), h: hours || d.roles[role].h, shift: shift * 0.8, mv, seed: hash(x, z, 3), c: c >= 0 ? col(c) : null, v: new THREE.Vector3() };
+      o = { i, role, J, x, z, y, face, kid, type, who: kid ? '童' : lady && !/女/.test(call) ? '女' : call, servant: !!(f & 8), elder: !!(f & 4), h: hours || d.roles[role].h, shift: shift * 0.8, mv, seed: hash(x, z, 3), seed2: hash(x, z, 11), c: c >= 0 ? col(c) : null, v: new THREE.Vector3() };
     o.p = {
       key: 'i' + i, who: o.who, name: { 庶民: '町の人', 施しを受ける人: '施しを受ける人' }[o.who] || o.who, life: say || role, servant: o.servant, tags: new Set(['any']), up: (kid ? 1.4 : 2) - J[1], pos: () => o.v, hidden: () => !o.on,
     };
@@ -97,6 +98,68 @@ const works = (o, h, rain) => (!rain || o.J[3]) && o.h.some(([a, b]) => h >= a +
 let speaker = () => null; // 話している相手（story/talk.js）
 export const partner = (f) => (speaker = f);
 
+// ── 土蜘蛛から逃げる ── 話を断った人（story/machi.js）と、こわがりな人は、近づかれると走って離れる。離れてしばらくすると、来た道を歩いて持ち場へ戻る
+// 今の版（heianSpiderFleeTarget）は全員が32m手前から退くが、それでは話しかけられないので、こわがりは4割にした。うまく話せた人は、その日は逃げない
+const FEAR = { near: 11, told: 24, home: 34, sec: 9, run: 3.4, back: 1.25, rest: 2.5 },
+  TURN = [0, 0.52, -0.52, 1.02, -1.02, 1.55, -1.55],
+  calm = new Set();
+export const soothe = (key) => calm.add(key);
+export const scare = (key) => {
+  const o = byKey(key || '');
+  if (o) calm.delete(key), (o.told = U.uT.value + FEAR.sec);
+};
+const timid = (o) => o.seed2 < 0.4 && !/官|兵|衛士|舎人|僧/.test(o.who);
+const clear = (x, z, a, d) => {
+  for (let r = 0.5; r <= d; r += 0.5) if (wallAt(x + sin(a) * r, z + cos(a) * r)) return false;
+  return true;
+};
+// 持ち場からのずれ o.f＝{ x, z いまの所, a 走る向き, way 曲がった所, next 向きを決め直す時, still 休む時, go 1＝走る -1＝戻る 0＝立ちすくむ }
+function flee(o, eye, T, dt, home) {
+  const f = o.f,
+    x = f ? f.x : home[0],
+    z = f ? f.z : home[1],
+    d = hypot(x - eye.x, z - eye.z),
+    told = o.told > T && o.told - T <= FEAR.sec,
+    afraid = U.uKumo.value > 0.5 && eye.walk && !calm.has(o.p.key) && abs(eye.y != null ? eye.y - o.y : 0) < 8 && (told ? d < FEAR.told : timid(o) && d < (f?.go > 0 ? FEAR.near + 4 : FEAR.near));
+  if (!f && !afraid) return null;
+  const q = f || (o.f = { x, z, a: 0, way: [], next: 0, still: 0, go: 0 });
+  if (afraid) {
+    q.still = T + FEAR.rest;
+    if (T >= q.next || T < q.next - 1) {
+      q.next = T + 0.32;
+      const out = Math.atan2(x - eye.x, z - eye.z) + (((o.i * 37) % 9) - 4) * 0.035,
+        t = TURN.find((t) => hypot(x + sin(out + t) * 2 - home[0], z + cos(out + t) * 2 - home[1]) < FEAR.home && clear(x, z, out + t, 2.4));
+      if (t == null) q.go = 0;
+      else {
+        if (q.go <= 0 || abs(out + t - q.a) > 0.2) q.way.push([x, z]);
+        q.a = out + t;
+        q.go = 1;
+      }
+    }
+    if (q.go > 0) {
+      const s = FEAR.run * (o.kid ? 0.9 : 1) * dt;
+      if (clear(x, z, q.a, 0.5)) (q.x += sin(q.a) * s), (q.z += cos(q.a) * s);
+      else q.next = 0;
+    }
+    return q.go > 0 ? [q.x, q.z, q.a, 2.6] : [q.x, q.z, Math.atan2(eye.x - q.x, eye.z - q.z), 0]; // 行き止まりでは、こちらを向いて立ちすくむ
+  }
+  if (T < q.still && q.still - T <= FEAR.rest) return [x, z, Math.atan2(eye.x - x, eye.z - z), 0]; // ひと息ついて、ふり返る
+  q.go = -1;
+  const to = q.way.length > 1 ? q.way[q.way.length - 1] : home,
+    l = hypot(to[0] - x, to[1] - z),
+    s = FEAR.back * dt;
+  if (l <= max(s, 0.12)) {
+    if (q.way.length > 1) q.way.pop();
+    else o.f = null;
+    return [x, z, home[3], 0];
+  }
+  const a = Math.atan2(to[0] - x, to[1] - z);
+  q.x += sin(a) * s;
+  q.z += cos(a) * s;
+  return [q.x, q.z, a, 1.1];
+}
+let before = 0;
+
 // ── いる所 ── 行き来する人・輪になって走る童は、時刻から決まる
 function where(o, T) {
   let { x, z, y, face } = o,
@@ -143,7 +206,9 @@ function choose(eye) {
       }
   near.sort((p, q) => p[0] - q[0]);
   for (const o of shown) o.on = false;
+  const was = shown;
   shown = near.slice(0, CAP).map(([d, o]) => ((o.d = d), (o.on = true), (o.y = standY(o.x, o.z)), o)); // 高さは新しい土台の床に合わせる（役所の中は、今の版より床が低い）
+  for (const o of was) if (!o.on) o.f = null; // 描かなくなった人は、持ち場へ戻す
 }
 export function tick(now, eye) {
   if (!D) return;
@@ -161,11 +226,18 @@ export function tick(now, eye) {
   if (!shown.length && !pools) return;
   if (!pools) build();
   const T = U.uT.value,
-    who = speaker();
+    who = speaker(),
+    dt = min(0.1, max(0, (now - before) / 1000));
+  before = now;
   for (const t of KINDS) for (const m of [...pools[t].near, pools[t].far]) m.count = 0;
   for (const k in tools) tools[k].count = 0;
   for (const o of shown) {
     let [x, z, y, face, v] = where(o, T);
+    const post = [x, z, y, face],
+      ran = who === o.p ? null : flee(o, eye, T, dt, post);
+    if (ran) ([x, z, face, v] = ran), (y = standY(x, z));
+    else if (o.f) (x = o.f.x), (z = o.f.z), (y = standY(x, z)); // 走ったあとで話しかけられた人
+    const off = !!ran || !!o.f;
     if (who === o.p) (face = Math.atan2(eye.x - x, eye.z - z)), (v = 0);
     o.v.set(x, y, z);
     const pool = pools[o.type],
@@ -174,15 +246,17 @@ export function tick(now, eye) {
     if (m.count >= m.instanceMatrix.count) m = pool.far;
     if (m.count >= m.instanceMatrix.count) continue;
     const i = m.count++,
-      sink = o.J[1],
+      sink = off ? 0 : o.J[1],
       size = (o.kid ? 0.72 : 0.94) + o.seed * 0.1,
       g = m.geometry.attributes;
     m.setMatrixAt(i, M.compose(P.set(x, y - sink, z), Q.setFromAxisAngle(UP, face), S.setScalar(size)));
     g.iW.setXYZW(i, v, 1, o.seed, 1);
-    const c = o.c || col(ROBES[o.type === '童' ? '庶' : o.type][floor(o.seed * 50) % 5]);
-    g.iC.setXYZW(i, c.r, c.g, c.b, 3);
-    g.iW2.setX(i, who === o.p ? 0 : o.J[0]);
-    if (close && o.J[2] && who !== o.p && (o.J[2] === 'tub' || o.J[2] === 'desk' || !dancing(o.seed, x, z))) hold(o, x, y, z, face, T);
+    const c = robeOf(o);
+    g.iC.setXYZW(i, c.r, c.g, c.b, off ? 3.2 : 3); // 3.2＝自分で逃げている人（materials.js の、こちらをよける動きを重ねない）
+    g.iW2.setX(i, who === o.p || off ? 0 : o.J[0]);
+    if (off) {
+      if (close && /^(tub|desk|pail|bowl)$/.test(o.J[2])) hold(o, post[0], post[2], post[1], post[3], T); // 置いて逃げた道具は、その場に残る
+    } else if (close && o.J[2] && who !== o.p && (o.J[2] === 'tub' || o.J[2] === 'desk' || !dancing(o.seed, x, z))) hold(o, x, y, z, face, T);
   }
   for (const t of KINDS)
     for (const m of [...pools[t].near, pools[t].far]) {
@@ -230,6 +304,7 @@ function hold(o, x, y, z, face, T) {
   m.setMatrixAt(m.count++, M.compose(P, Q.setFromEuler(E), S.setScalar(1)));
 }
 export const folk = (r) => shown.filter((o) => o.on && hypot(o.v.x - U.uEye.value.x, o.v.z - U.uEye.value.z) < r).map((o) => o.p);
+export const robeOf = (o) => o.c || col(ROBES[o.type === '童' ? '庶' : o.type][floor(o.seed * 50) % 5]); // 衣の色
 export const all = () => list; // 家をまとめるのに使う（story/machi.js）
 export const byKey = (k) => (/^i\d+$/.test(k) ? list[+k.slice(1)] : null);
 export const info = () => ({ all: list.length, shown: shown.length, jobs: shown.reduce((m, o) => ((m[o.role] = (m[o.role] || 0) + 1), m), {}) });

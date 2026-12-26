@@ -3,6 +3,7 @@ import { $ } from '../core/core.js';
 import { TALK } from '../core/ledger.js';
 import * as quest from './quest.js';
 import * as cast from '../people/cast.js';
+import * as kao from './kao.js';
 import * as bus from '../core/bus.js';
 import { call } from '../core/yobina.js';
 /* 話す：近づくと名前が出て、押す（E・クリック）と会話の窓。吹き出し（say）もここ。
@@ -46,7 +47,7 @@ let rest = false; // ほかの画面（釣りなど）が開いている間は�
 export const pause = (v) => (rest = v);
 
 const ui = document.createElement('div');
-ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><h2></h2><p></p><small></small><div class="fig"></div><div class="cs"></div></section><div id="bubbles"></div>`;
+ui.innerHTML = `<button id="talkBtn" hidden></button><section id="talkBox" hidden aria-live="polite"><img alt="" hidden><h2></h2><p></p><small></small><div class="fig"></div><div class="cs"></div></section><div id="bubbles"></div>`;
 document.body.append(ui);
 const btn = $('talkBtn'),
   box = $('talkBox'),
@@ -91,6 +92,10 @@ export function begin(p, d) {
   open = { p, d };
   box.hidden = false;
   btn.hidden = true;
+  const face = box.querySelector('img'),
+    url = d.only ? null : kao.of(p);
+  face.hidden = !url;
+  if (url) face.src = url;
   box.querySelector('h2').textContent = (d.title || p.name) + (d.house ? `（${d.house}）` : '');
   show((!d.only && town.first?.(p, d)) || d.start || 's');
 }
@@ -190,7 +195,7 @@ export function tick(now, eye, cam) {
     }
   if (best !== near) {
     near = best;
-    btn.textContent = near ? '話す　' + near.name : '';
+    btn.textContent = near ? (near.verb || '話す') + '　' + near.name : '';
   }
   btn.hidden = !near || !!open || !L;
   if (open && open.p.pos().distanceTo(V.set(at.x, open.p.pos().y, at.z)) > TALK.reach * 2.5) close(); // 離れたら閉じる

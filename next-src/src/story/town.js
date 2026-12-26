@@ -86,6 +86,7 @@ const M = new THREE.Matrix4(),
   S = new THREE.Vector3();
 let close = [];
 export const folk = () => close;
+export const of = (id) => all.filter((o) => o.e.id === id); // その場面の人たち（dekigoto.js）
 // 毎フレームでなくてよい（main.js の tick.every で 250ms おき）
 export function tick(eye, hour) {
   close = [];
