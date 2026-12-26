@@ -1,70 +1,32 @@
-import { THREE, min, max, hypot, gunzip } from '../core/core.js';
+import { hypot, gunzip } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as controls from '../player/controls.js';
 import { Y } from '../world/terrain.js';
 /* 空の旅：都の名所を、上から順に巡る。
-   カメラの道筋・向き・速さ・画角・名所の説明は、今の版の「都をめぐる」（heianDroneTour）を1コマずつ動かして書き出した物を、そのまま再生する（tools/export_tabi.mjs → data/tabi.json.gz）。
-   ここで式を作り直さない（作り直した時、地面の起伏にカメラが引っぱられて揺れた。井内さん 2026-12-26）。直す時は、今の版の側を直して書き出し直す
-   { step 1コマの秒, east・west 市の立つ側ごとの旅 { cues [始まりの秒, 名, 説明], cam [x,y,z, 向きの四元数] の並び, loop 一周したら戻る秒 } } */
+   カメラの道筋と向きは data/tabi.json.gz をそのまま再生する。行き先・高さ・説明は、今の版の「都をめぐる」（tools/export_tabi.mjs で書き出す）のまま。
+   名所と名所の間は、tools/plan_tabi.py が、進入路の延長でそのまま旋回に入るように引き直した物。ここで式を作らない
+   { step 1コマの秒, east・west 市の立つ側ごとの旅 { sec 一周の秒（終わりは始まりにつながる）, cues [始まりの秒, 名, 説明], cam [x, y, z, yaw, pitch] の並び } } */
+const W = 5; // 1コマの数の個数
 let D = null,
   P = null, // 旅のいま { d 旅, t 秒 }
   places = {};
 export async function load(p) {
   places = p;
   D = JSON.parse(new TextDecoder().decode(await gunzip('tabi.json.gz')));
-  for (const k of ['east', 'west']) gaze(D[k], D.step);
 }
-// 向きを、左右 yaw と上下 pitch に直す。名所の真上を過ぎる時に、今の版は0.3秒ほどでくるりと振り向く所が何か所かある。
-// そこだけ、前後の向きとならして、ゆっくり振り向かせる。ほかの所は書き出したまま
-const FAST = 1.05, // これより速い振り向き（ラジアン/秒）をならす
-  SOFT = 0.75; // ならす幅（秒）
-function gaze(d, step) {
-  const n = d.cam.length / 7,
-    f = new THREE.Vector3(),
-    q = new THREE.Quaternion();
-  d.yaw = new Float32Array(n);
-  d.pitch = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    f.set(0, 0, -1).applyQuaternion(q.fromArray(d.cam, i * 7 + 3));
-    const y = Math.atan2(-f.x, -f.z),
-      was = i ? d.yaw[i - 1] : y;
-    d.yaw[i] = was + Math.atan2(Math.sin(y - was), Math.cos(y - was));
-    d.pitch[i] = Math.asin(max(-1, min(1, f.y)));
-  }
-  const near = (sec, i, fn) => {
-      let s = 0,
-        w = 0;
-      for (let k = -Math.ceil((sec * 3) / step); k <= (sec * 3) / step; k++) {
-        const g = Math.exp(-0.5 * ((k * step) / sec) ** 2);
-        (s += g * fn(max(0, min(n - 1, i + k)))), (w += g);
-      }
-      return s / w;
-    },
-    quick = Float32Array.from(d.yaw, (y, i) => (i && hypot((y - d.yaw[i - 1]) * Math.cos(d.pitch[i]), d.pitch[i] - d.pitch[i - 1]) / step > FAST ? 1 : 0)),
-    much = Float32Array.from(quick, (_, i) => { // ならす強さ。急な所のまわり数秒で、なめらかに入って抜ける
-      let m = 0;
-      for (let k = -30; k <= 30; k++) if (quick[i + k]) m = max(m, 1 - Math.abs(k * step) / 3);
-      return min(1, m * 1.6) ** 2 * (3 - 2 * min(1, m * 1.6));
-    }),
-    [y, p] = [d.yaw, d.pitch].map((a) => Float32Array.from(a, (v, i) => (much[i] ? v + (near(SOFT, i, (k) => a[k]) - v) * much[i] : v)));
-  (d.yaw = y), (d.pitch = p);
-}
-const Q = [0, 1, 2, 3].map(() => new THREE.Vector3()),
-  A = new THREE.Vector3(),
-  G = { yaw: 0, pitch: 0 };
-// t 秒の、目の場所（A）と見る向き（G）。前後2コマも使ってなめらかにつなぐ
+const A = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+// t 秒の、目の場所と向き（A）。前後2コマも使ってなめらかにつなぐ
 function pose(d, t) {
-  const c = d.cam,
-    n = c.length / 7,
-    f = min(t / D.step, n - 1.001),
+  const n = d.cam.length / W,
+    f = t / D.step,
     i = Math.floor(f),
     u = f - i;
-  const at = (k) => max(0, min(n - 1, i + k - 1)),
-    join = (a, b, e, g) => b + 0.5 * u * (e - a + u * (2 * a - 5 * b + 4 * e - g + u * (3 * (b - e) + g - a)));
-  Q.forEach((v, k) => v.fromArray(c, at(k) * 7));
-  for (const k of ['x', 'y', 'z']) A[k] = join(...Q.map((v) => v[k]));
-  for (const k of ['yaw', 'pitch']) G[k] = join(...[0, 1, 2, 3].map((m) => d[k][at(m)]));
+  Object.keys(A).forEach((k, m) => {
+    let [a, b, e, g] = [-1, 0, 1, 2].map((q) => d.cam[((i + q + n) % n) * W + m]);
+    if (k === 'yaw') [a, e, g] = [a, e, g].map((v) => b + Math.atan2(Math.sin(v - b), Math.cos(v - b)));
+    A[k] = b + 0.5 * u * (e - a + u * (2 * a - 5 * b + 4 * e - g + u * (3 * (b - e) + g - a)));
+  });
 }
 const cueAt = (d, t) => d.cues.findLast((c) => c[0] <= t);
 const ui = document.createElement('div');
@@ -140,16 +102,15 @@ export function tick(dt, eye) {
   goBtn.hidden = !!P || !eye.fly || !D;
   if (!P) return;
   if (!eye.tour || !eye.fly) return end(); // 場所のボタンなどで、よそへ行った
-  const { d } = P,
-    since = P.t - cueAt(d, P.t)[0];
-  P.t += dt * (P.d.cues[0][1] === cueAt(d, P.t)[1] && since < 3 ? 0.12 + 0.88 * (since / 3) : 1); // 高い全景から羅城門へ下り始める時だけ、ゆっくり動き出す
+  const { d } = P;
+  P.t += dt;
   if (P.t >= d.sec) {
-    P.t = d.loop + (P.t - d.sec); // 今の版と同じに、一周したら続けて回る
+    P.t -= d.sec; // 一周したら、続けて回る
     if (!P.laps++) bus.emit('deed', { k: 'tour' }), bus.emit('note', { t: '空から、都をひと巡りした。' });
   }
   pose(d, P.t);
   const g = Y(A.x, A.z);
-  Object.assign(eye, { x: A.x, z: A.z, y: g, up: A.y - g, yaw: G.yaw, pitch: G.pitch, fov: d.fov });
+  Object.assign(eye, { x: A.x, z: A.z, y: g, up: A.y - g, yaw: A.yaw, pitch: A.pitch, fov: d.fov });
   caption(cueAt(d, P.t));
 }
 export const info = () => P && { t: +P.t.toFixed(1), sec: P.d.sec, name: cueAt(P.d, P.t)[1] };

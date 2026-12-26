@@ -1,5 +1,5 @@
 // 空の旅のカメラ：今の版の「都をめぐる」（heianDroneTour）を1コマずつ進めて、目の場所・見る先・画角をそのまま書き出す
-// 使い方: node tools/export_tabi.mjs <今の版のフォルダ> <next-src/data>  → data/tabi.json.gz
+// 使い方: node tools/export_tabi.mjs <今の版のフォルダ> <next-src/data>  → tabi.json.gz（このあと tools/plan_tabi.py で道筋を引き、data/tabi.json.gz にする）
 import http from 'node:http';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
