@@ -6,6 +6,7 @@ import * as yane from '../world/yane.js';
 import { eye, view } from './controls.js';
 import * as omakase from './omakase.js';
 import * as talk from '../story/talk.js';
+import * as hoshi from '../environment/hoshi.js';
 /* 指した所へ歩く：地面を押すと、そこへ歩いていく。歩いている間にもう一度押すと走る（今の版の heianClickRoute）
    まっすぐ行ける所は自分で歩き、途中に壁がある遠い所は、道をさがす仕組み（omakase.js）に渡す。自分で動けば、そこで終わる */
 const WALK = 4.2,
@@ -73,6 +74,7 @@ function shine(p) {
     if (!q || q.bad || e.button || !cam || hypot(e.clientX - q.x, e.clientY - q.y) > 9 || performance.now() - q.t > 380 || busy()) return;
     const p = ground(e.clientX, e.clientY);
     if (p) to(p, !!G);
+    else hoshi.point(e.clientX, e.clientY, cam); // 空：星の名
   });
 }
 export function tick(dt) {

@@ -8,7 +8,7 @@ import * as yane from '../world/yane.js';
 import * as talk from '../story/talk.js';
 import * as voices from '../story/voices.js';
 import * as sugata from './sugata.js';
-import { footing, STEP } from './tobu.js';
+import { footing, slope, STEP } from './tobu.js';
 /* 土蜘蛛の脚：壁に向かって進み続けると、壁を登る。軒の下では軒裏を伝って縁へ出て、屋根へ上がる。屋根の上は歩ける
    屋根の縁から出ると、糸にぶら下がって降りる。「跳ぶ」で、低い塀や縁側は飛び越える
    速さは今の版の HEIAN_ROBOT_TUNE.spider（登り 5.8m/秒、糸 8m/秒）。町の人は、怖がって道を空ける（HEIAN_SPIDER_FEAR） */
@@ -313,14 +313,8 @@ export function tilt(eye, yaw) {
   if (C?.m === 'drop') return { p: 1.33, r: 0, up: 0.9 };
   if (C?.m === 'air') return { p: -C.vy * 0.03, r: 0 };
   const y = C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z),
-    g = (a, b) => (C ? footing(eye.x + a, eye.z + b, C.y)[0] : Y(eye.x + a, eye.z + b) + (wallAt(eye.x + a, eye.z + b) ? y - Y(eye.x, eye.z) : floorAt(eye.x + a, eye.z + b))),
-    D = 0.9,
-    fx = sin(yaw),
-    fz = cos(yaw),
-    lim = (v) => (abs(v) > 1.4 ? 0 : v), // 段や縁では傾けない
-    f = lim(g(fx * D, fz * D) - g(-fx * D, -fz * D)) / (2 * D),
-    r = lim(g(fz * D, -fx * D) - g(-fz * D, fx * D)) / (2 * D);
-  return { p: -Math.atan(f), r: Math.atan(r) };
+    g = (a, b) => (C ? footing(eye.x + a, eye.z + b, C.y)[0] : Y(eye.x + a, eye.z + b) + (wallAt(eye.x + a, eye.z + b) ? y - Y(eye.x, eye.z) : floorAt(eye.x + a, eye.z + b)));
+  return slope(yaw, y, g, C ? undefined : 0.6); // 地面では、石段で傾かないように
 }
 // 町の人が怖がる：声を上げる。脇へよけるのは、素材「人」の頂点シェーダーと body.js の aside()（U.uKumo）
 const said = new Map();
@@ -354,4 +348,5 @@ function scare(eye) {
 }
 // 検査用：その場所の [壁か水か, 地面, 屋根の上, 軒裏]
 export const probe = (x, z) => [openAt(x, z) ? '水' : wallAt(x, z) ? '壁' : '', ground(x, z).toFixed(1), yane.top(x, z)?.toFixed(1), yane.under(x, z)?.toFixed(1)].join(',');
+export const _put = (eye, y) => ((C = { m: 'air', y, vy: 0, d: null, s: y }), (eye.y = y)); // 検査用：その高さに置く
 export const info = () => ({ C: C && { m: C.m, y: +C.y.toFixed(2), h: C.h && +C.h.toFixed(2), d: C.d }, best: +best.toFixed(1), said: said.size });

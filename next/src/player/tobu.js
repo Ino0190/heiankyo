@@ -12,7 +12,8 @@ import * as sugata from './sugata.js';
    飛んでいる間と屋根の上にいる間は eye.y（足の高さ）を決め、eye.step に歩き方を渡す（player/controls.js） */
 const R = { dv: 7.2, g: 6, fall: -4.5, vmax: 8, speed: 1.4, cost: 0.1, charge: 0.16, delay: 0.6, low: 0.22, after: 0.12, acc: 12, burn: 0.3, puff: 0.42, vy: 1.5 },
   TALL = 2.3, // 頭がぶつかる高さ
-  STEP = 0.75;
+  STEP = 0.75,
+  LIFT = 9; // 行く手の物をよけて上がる速さ(m/秒)
 export { under as footing, STEP }; // 土蜘蛛（noboru.js）も使う
 // 飛ぶ姿を見た町の人の言葉（今の版の HEIAN_MARU_FLY_SAY）
 const SAY = {
@@ -95,6 +96,23 @@ function under(x, z, y) {
   }
   return [Y(x, z) + (wallAt(x, z) ? 0 : floorAt(x, z)), false];
 }
+// 足もとの面の傾き。体の向き yaw から見た { p 前後, r 左右 }（ラジアン。体の回し方に合わせた符号）。h(dx, dz)＝まわりの面の高さ、y＝足もとの高さ
+// 前後左右を測り、軒の端や棟のように段や折れ目のある側は使わずに、続いている側だけで決める（鞠の童と土蜘蛛 noboru.js が使う）
+export function slope(yaw, y, h, MOST = 1.75) { // MOST＝これより急なら（1.75＝約60度）、面の続きではなく段とみなす
+  const D = 0.55,
+    fx = Math.sin(yaw),
+    fz = Math.cos(yaw),
+    run = (x, z) => {
+      const a = (h(x * D, z * D) - y) / D,
+        b = (y - h(-x * D, -z * D)) / D,
+        A_ = abs(a) < MOST,
+        B_ = abs(b) < MOST;
+      return A_ && B_ ? (a + b) / 2 : A_ ? a : B_ ? b : 0;
+    };
+  return { p: -Math.atan(run(fx, fz)), r: Math.atan(run(fz, -fx)) };
+}
+// 鞠の童が屋根に立つ時の傾き
+export const tilt = (eye, yaw) => (A?.on && A.roof ? slope(yaw, A.y, (x, z) => under(eye.x + x, eye.z + z, A.y)[0]) : { p: 0, r: 0 });
 const R0 = 0.3;
 const clear = (x, z, y) => {
   for (const [a, b] of [[0, 0], [R0, 0], [-R0, 0], [0, R0], [0, -R0]]) if (yane.solid(x + a, z + b, y + STEP, y + TALL)) return false;
@@ -104,12 +122,16 @@ const clear = (x, z, y) => {
 function step(eye, dx, dz) {
   const s = A.on ? 1 : R.speed,
     n = Math.ceil((hypot(dx, dz) * s) / 0.25) || 1,
+    air = !A.on,
     stuck = !clear(eye.x, eye.z, A.y);
+  A.lift = null;
   for (let i = 0; i < n; i++) {
     const x = eye.x + (dx * s) / n,
       z = eye.z + (dz * s) / n,
       ok = (a, b) => stuck || clear(a, b, A.y);
     if (ok(x, z)) (eye.x = x), (eye.z = z);
+    else if (air && rise(eye, x, z)) break; // 飛んでいる間は、ぶつかっても止まらない。上へよけて、越えたらそのまま進む
+    else if (air) (eye.x = x), (eye.z = z); // 軒がかぶさって上がれない所は、通り抜ける
     else if (ok(x, eye.z)) eye.x = x;
     else if (ok(eye.x, z)) eye.z = z;
     else break;
@@ -119,6 +141,15 @@ function step(eye, dx, dz) {
       else A.y = g;
     }
   }
+}
+// 行く手の塀・壁・屋根の上まで、よける高さを決める。頭の上に軒がかぶさっている時は上がれないので、false（横へすべる）
+function rise(eye, x, z) {
+  let t = -1e9;
+  for (const [a, b] of [[0, 0], [R0, 0], [-R0, 0], [0, R0], [0, -R0]]) if (yane.solid(x + a, z + b, A.y + STEP, A.y + TALL)) t = max(t, yane.top(x + a, z + b) ?? -1e9);
+  const u = yane.under(eye.x, eye.z);
+  if (t < -1e8 || (u != null && u > A.y + 1 && u < t + TALL)) return false;
+  A.lift = t + 0.15;
+  return true;
 }
 function land(eye) {
   bus.emit('sfx', { k: 'mari.ochiru', v: min(1, abs(A.vy) / 4.5) });
@@ -153,7 +184,8 @@ export function tick(dt, eye) {
       if (A.vy < R.vy) A.vy = min(R.vy, A.vy + (R.acc + R.g) * dt);
       if ((huff -= dt) < 0) (huff = R.puff), bus.emit('sfx', { k: 'mari.iki' });
     }
-    A.vy = max(R.fall, A.vy - R.g * dt);
+    if (A.lift != null && A.y < A.lift) A.vy = max(A.vy, min(LIFT, 2 + (A.lift - A.y) * 6)); // 息は使わない
+    else A.vy = max(R.fall, A.vy - R.g * dt);
     let y = A.y + A.vy * dt;
     const u = yane.under(eye.x, eye.z);
     if (A.vy > 0 && u != null && A.y + 1.9 < u && y + TALL > u) (y = max(A.y, u - TALL)), (A.vy = 0); // 軒裏・天井に頭がつく
@@ -202,4 +234,5 @@ function saw(eye) {
   said.next = T + 0.8;
   talk.bubble(p, t);
 }
+export const _put = (y) => A && ((A.y = A.s = y), (A.vy = 0), (A.on = false)); // 検査用：その高さに置く
 export const info = () => ({ A: A && { y: +A.y.toFixed(2), h: +A.h.toFixed(2), vy: +A.vy.toFixed(2), on: A.on, roof: A.roof }, fuel: +fuel.toFixed(2), top: +top.toFixed(1), said: said && said.n });

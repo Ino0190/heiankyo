@@ -23,6 +23,7 @@ import * as light from './environment/light.js';
 import * as clock from './environment/clock.js';
 import * as season from './environment/season.js';
 import * as rain from './environment/rain.js';
+import * as hoshi from './environment/hoshi.js';
 import * as controls from './player/controls.js';
 import { floorAt, move } from './world/solid.js';
 import './environment/sky.js';
@@ -87,6 +88,7 @@ import * as yane from './world/yane.js';
 import * as utsusu from './story/utsusu.js';
 import * as yields from './people/yield.js';
 import * as hyakki from './story/hyakki.js';
+import * as kehai from './story/kehai.js';
 import * as niage from './story/niage.js';
 import * as hentsugi from './story/hentsugi.js';
 import * as tsukai from './story/tsukai.js';
@@ -206,6 +208,7 @@ const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿', '�
 let MEGURI = null; // 部屋の中にいる間も動かす仕事
 tick.every('時計', 0, (f) => clock.tick(f.dt));
 tick.every('雨', 250, () => rain.tick());
+tick.every('星', 0, (f) => hoshi.tick(f.dt, f.cam));
 tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom));
 tick.every('軒先の瓦', 0, (f) => eaves.tick(f.cam.position)); // 目が4m動いたときだけ詰め直す（eaves.js）
 tick.every('暮らしの小物', 250, (f) => props.tick(f.cam.position));
@@ -234,6 +237,7 @@ tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // �
 tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
 tick.every('荷舟', 0, (f) => fune.tick(f.now, f.dt, f.eye), told);
 tick.every('百鬼夜行', 0, (f) => hyakki.tick(f.dt, f.eye, f.cam), told);
+tick.every('気配', 0, (f) => kehai.tick(f.dt, f.eye, f.cam), told);
 tick.every('落ちている物', 0, (f) => hiroi.tick(f.now, f.eye, f.cam), told);
 tick.every('空の旅', 0, (f) => tabi.tick(f.dt, f.eye), told);
 tick.every('浮く', 0, (f) => uku.tick(f.dt, f.eye), told);
@@ -250,7 +254,7 @@ tick.every('指した所へ', 0, (f) => yubi.tick(f.dt), told);
 tick.every('手ほどき', 0, (f) => tehodoki.tick(f.dt, f.eye, f.cam), told);
 tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
-tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru)); // しぐさ・飛ぶ所のあと
+tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru, tobu.tilt)); // しぐさ・飛ぶ所のあと
 tick.every('市の高札', 500, (f) => fuda.tick(f.eye), told);
 tick.every('町の出来事', 0, (f) => dekigoto.tick(f.dt, f.eye), told);
 tick.every('続きから', 1000, (f) => tsuzuki.tick(f.now));
@@ -267,6 +271,7 @@ tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
 await eigo.load();
 await Promise.all([terrain.load(), clock.load(), water.load()]);
+await hoshi.load();
 season.settle(); // その日の草木の様子
 U.uTreeNear.value = TREES.near;
 U.uWillowNear.value = TREES.willow;
@@ -342,6 +347,8 @@ window.heian = {
   hiroi,
   tsuite,
   utsusu,
+  hoshi,
+  kehai,
   tabi,
   uku,
   hentsugi,

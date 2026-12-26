@@ -79,10 +79,17 @@ export function setDay(d) {
   bus.emit('day', { day });
   changed(true);
 }
-// 年の日の植物の様子（今の版の heianPlantState。季節の木は season.js）
-// その日に降るか（雪・夕立も）。雨の御卜（story/uranai.js）の答え合わせ
+// 月の満ち欠け（0＝朔・0.5＝望）。その月が29日か30日かで割る（今の版の heianLunarPhase と同じ）
+export const moonAge = (d) => {
+  const dom = row(d).dom;
+  let k = 1;
+  while (k < 31 && floor(d) + k <= C.days.length && row(d + k).dom !== 1) k++;
+  return (dom - 1) / (floor(d) + k > C.days.length ? 30 : dom + k - 1);
+};
 export const monthOf = (d) => row(d).month;
+// その日に降るか（雪・夕立も）。雨の御卜（story/uranai.js）の答え合わせ
 export const rained = (d) => row(d).w === 'rain' || row(d).yudachi;
+// 年の日の植物の様子（今の版の heianPlantState。季節の木は season.js）
 export const plants = (doy) => C.plants[clamp(floor(doy), 1, C.plants.length) - 1];
 // いまの都：{ day, hour, weather, ...その日の暦 }
 export const now = () => ({ day, hour, weather, ...row(day) });

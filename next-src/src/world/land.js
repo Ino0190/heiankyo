@@ -60,8 +60,9 @@ export async function load() {
       AV_WS: AVENUE.willowStep,
     },
     paint = PAINT.replace(/AV_\w+/g, (k) => num[k].toFixed(3)),
-    m0 = dress(new THREE.MeshLambertMaterial(), { paint }),
+    m0 = dress(new THREE.MeshLambertMaterial(), { paint, see: false }),
     cut = dress(new THREE.MeshLambertMaterial(), {
+      see: false,
       paint: HOLE.replace('HOLES', water.holes.length).replace('DITCH_NEAR', LOD.ditch.toFixed(1)) + paint + HOLE_FAR,
       fhead: `uniform vec4 uHole[${water.holes.length}];`,
       uni: { uHole: { value: water.holes.map((h) => new THREE.Vector4(...h)) } },

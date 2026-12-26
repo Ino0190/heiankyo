@@ -14,7 +14,7 @@ _F, _U, _Z = ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_uint), ctyp
 _fn = _ms.lib.meshopt_simplify; _fn.restype = _Z; _fn.argtypes = [_U, _U, _Z, _F, _Z, _Z, _Z, ctypes.c_float, ctypes.c_uint, _F]
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
-EXP, OUT = sys.argv[1], sys.argv[2]
+EXP, OUT = sys.argv[1], sys.argv[2]; HOME = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../data')
 TILE = 240.0           # 近・中のタイル(m)
 FAR = 960.0            # 遠のタイル(m)
 ERR = {1: .04, 2: .40}    # 中・遠で許す形のずれ(m)。曲がった屋根の三角形を減らすのに使う
@@ -74,6 +74,9 @@ def thickness(P):
     for a in range(3): np.minimum.at(lo, t, P[:, a]); np.maximum.at(hi, t, P[:, a])
     return (hi - lo)[t]
 
+def pieces(P): # つながった部品の番号（三角形ごと）と、部品の数
+    q = np.round(P.reshape(-1, 3) * 20).astype(np.int64); _, inv = np.unique(q[:, 0] * 73856093 ^ q[:, 1] * 19349663 ^ q[:, 2] * 83492791, return_inverse=True); inv = inv.reshape(-1, 3); n = inv.max() + 1
+    m, lab = connected_components(coo_matrix((np.ones(len(inv) * 2), (np.r_[inv[:, 0], inv[:, 1]], np.r_[inv[:, 1], inv[:, 2]])), shape=(n, n)), directed=False); return lab[inv[:, 0]], m
 def crease(f, P, cos=.76): # 40度より緩い角はなめらかに、きつい角は折れたままに
     n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); L = np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; d = np.repeat(n / L, 3, 0); a = np.repeat(n, 3, 0); g = f.reshape(-1); o = np.argsort(g, kind='stable'); g, d, a = g[o], d[o], a[o]; s = a.copy()
     for k in range(1, 14):
@@ -83,6 +86,24 @@ def crease(f, P, cos=.76): # 40度より緩い角はなめらかに、きつい�
 def thin(P, err): # 形のずれを err（元の単位）以内に保って、三角形を減らす
     u, inv = np.unique(np.round(P.reshape(-1, 3), 3).astype('f4'), axis=0, return_inverse=True); src = np.ascontiguousarray(inv.reshape(-1).astype('u4')); dst = np.empty_like(src); u = np.ascontiguousarray(u)
     k = mo.simplify(dst, src, u, target_index_count=0, target_error=err, options=mo.SIMPLIFY_ERROR_ABSOLUTE); return u[dst[:k]].reshape(-1, 3, 3).astype(float)
+# ---- 柱の足もと。都の地面は水平でないので、短い柱は宙に浮く。立つ床が無い柱は、実際の地面まで伸ばす（井内さん 2026-12-26）
+# 床があるかは、前に焼いた歩ける床の表（data/w_*.gz。bake_land.py）で見る。表がまだ無い時は伸ばさず、bake_land.py のあとにもう一度焼く
+FLOORS = {}; feet = [0, 0]
+def floors(x, z): # その点の床の高さ（地面から。通れない所は nan）
+    out = np.full(len(x), np.nan); a = np.floor(x / TILE).astype(int); b = np.floor(z / TILE).astype(int)
+    for u, v in set(zip(a.tolist(), b.tolist())):
+        if (u, v) not in FLOORS: f = f'{HOME}/w_{u}_{v}.gz'; FLOORS[u, v] = np.frombuffer(gzip.open(f).read(), 'u1').reshape(480, 480) if os.path.exists(f) else None
+        m = (a == u) & (b == v); w = FLOORS[u, v]
+        if w is not None: q = w[((z[m] - v * TILE) * 2).astype(int).clip(0, 479), ((x[m] - u * TILE) * 2).astype(int).clip(0, 479)].astype(float); q[q == 255] = np.nan; out[m] = q * .015
+        else: out[m] = 0
+    return out
+def plant(P, lab, m): # P: (置く数, 三角形, 3, 3)、lab: 三角形ごとの部品の番号
+    I, T = P.shape[:2]; g = (np.arange(I)[:, None] * m + lab[None]).reshape(-1); V = P.reshape(-1, 3, 3); k = I * m; lo = np.full((k, 3), 1e9); hi = -lo
+    for a in range(3): np.minimum.at(lo[:, a], g, V[:, :, a].min(1)); np.maximum.at(hi[:, a], g, V[:, :, a].max(1))
+    d = hi - lo; c = (lo + hi) / 2; h = np.full(k, 9.); ok = (d[:, 0] < 1.1) & (d[:, 2] < 1.1) & (d[:, 0] > .08) & (d[:, 2] > .08) & (d[:, 1] > 1.2) & (d[:, 1] < 30); h[ok] = lo[ok, 1] - ground(c[ok, 0], c[ok, 2]); ok &= (h > .04) & (h < 1.3); i = np.flatnonzero(ok)
+    if not len(i): return P
+    near = np.stack([floors(c[i, 0] + x, c[i, 2] + z) for x in (-.9, -.5, 0, .5, .9) for z in (-.9, -.5, 0, .5, .9)]); ok[i[(abs(near - h[i]) < .13).any(0)]] = False # その高さに床か基壇があれば、立っている
+    feet[0] += len(i); feet[1] += int(ok.sum()); low = ok[g][:, None] & (V[:, :, 1] < lo[g, 1][:, None] + .07); q = V[low]; V[low, 1] = ground(q[:, 0], q[:, 2]) - .06; return V.reshape(P.shape)
 stats = collections.Counter(); solids = []; water = []
 def run(kind):
     H = json.load(open(f'{EXP}/{kind}.json')); B = np.memmap(f'{EXP}/{kind}.bin', np.uint8, 'r'); G = {h['id']: h for h in H if h['k'] == 'g'}
@@ -97,8 +118,8 @@ def run(kind):
             if kind == 'kizoku' and c is None and len(p) > 3000: # 邸の檜皮葺き。平らな所まで細かく分かれているので、形が 1cm より変わらない範囲で三角形を減らす
                 was = len(p); p = thin(p, .1); n = None; print('  減らした', m['name'], was, '→', len(p))
                 n = crease(roof.weld(p), p).reshape(-1, 3, 3)
-            cache[m['g']] = (p, n, c, thickness(p) if len(p) else None)
-        p, n, c, dims = cache[m['g']]
+            cache[m['g']] = (p, n, c, thickness(p) if len(p) else None, pieces(p) if len(p) and kind != 'bojo' else None)
+        p, n, c, dims, piece = cache[m['g']]
         if not len(p): continue
         sf, col = surface(m['name'], m['tex'], m['col'] or 0); base = lin(hexrgb(col if col is not None else (m['col'] if m['col'] is not None else 0xffffff)))
         W = np.array(m['mw']).reshape(4, 4).T; cnt = m.get('count', 0); IM = f4(m['im']).reshape(-1, 4, 4).transpose(0, 2, 1) if cnt else np.eye(4)[None]
@@ -109,6 +130,7 @@ def run(kind):
         for s in range(0, len(M), 4000):
             Q = M[s:s + 4000]; R = Q[:, :3, :3]; P = (np.einsum('iab,tvb->itva', R, p) + Q[:, None, None, :3, 3]) / 10; Ni = np.linalg.inv(R).transpose(0, 2, 1); N = np.einsum('iab,tvb->itva', Ni, n); N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9
             flip = np.linalg.det(R) < 0; P[flip] = P[flip][:, :, ::-1]; N[flip] = N[flip][:, :, ::-1]
+            if piece is not None and sf != S['瓦']: P = plant(P, *piece)
             C = (base * IC[s:s + 4000])[:, None, None] * (c[None] if c is not None else 1.0); C = np.broadcast_to(C, P.shape); C8 = np.round(srgb(C) * 255)
             th = np.sort(dims[None] * np.linalg.norm(R, axis=1)[:, None] / 10, -1).reshape(-1, 3) # 部品の寸法 × 置くときの倍率
             P, N, C8 = (a.reshape(-1, 3, 3) for a in (P, N, C8)); sv = np.full(len(P), sf)
@@ -154,6 +176,7 @@ for kind in ('shisetsu', 'kizoku'):
 print('斜めに継ぐ角', {k: len(v) for k, v in CORN.items()})
 for k in ('shisetsu', 'jutaku', 'kizoku', 'bojo'): run(k); print(k, dict(stats), flush=True)
 
+print('地面から浮いていた柱', feet[0], '　床に立っていないので伸ばした', feet[1])
 # ---- 棟・鴟尾・鬼瓦。全部の施設の部品が出そろってから、端の納まりを決める
 def add(lod, q, c, sf, flat=False, dark=None):
     n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); g = np.linalg.norm(n, axis=1); ok = g > 1e-9; q = q[ok]; N = np.repeat((n[ok] / g[ok][:, None])[:, None], 3, 1) if flat else crease(roof.weld(q), q).reshape(-1, 3, 3); C = np.array(clay(c), float) * np.ones(q.shape)

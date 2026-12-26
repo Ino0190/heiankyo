@@ -12,9 +12,13 @@ export const U = {
   uGy: 0,
   uFire: 0,
   uNight: 0,
+  uMoon: new THREE.Vector4(0, -1, 0, 0), // 月の向きと、見える濃さ（hoshi.js）
+  uMoonS: new THREE.Vector3(1, 0, 0), // 月の面で、日に照らされている側の向き
+  uMoonF: -1, // 満ち欠け（1＝新月・-1＝満月）
   uKage: null, // 遠い建物の影の地図（kage.js）
   uKageM: new THREE.Matrix4(), // 都の位置 → その地図の上の位置
   uKageT: 0, // 1升の長さ(m)。0＝まだ無い
+  uSee: new THREE.Vector4(), // うしろから見る時の、体の場所と、透かす強さ（player/sugata.js）
   uFar: 0,
   uSlope: 0,
   uSmoke: 0,
@@ -64,7 +68,14 @@ if (!LEAN.includes('2.2')) throw new Error('three.js の影の書き方が変わ
 if (!LIGHTS.includes('bothKage')) throw new Error('three.js の影の書き方が変わっています。air.js の LIGHTS を合わせてください');
 // 素材1つに、空気・動きを着せる。新しい物を足すときも、これを通すだけ
 // uni＝この素材だけが持つ uniform（季節の木の PLANT[種類] など）
-export function dress(m, { head = '', fhead = '', move = '', paint = '', tile = false, uni = null } = {}) {
+// うしろの目と体の間にある物を、細かい網の目に抜いて透かす。目のすぐそばの物と、目から体への太い筒の中の物が対象。影はそのまま残る
+const SEE = `
+uniform vec4 uSee;
+void seeThrough(vec3 w){if(uSee.w<=0.)return;vec3 e=cameraPosition,a=uSee.xyz-e,p=w-e;float L=length(a);a/=L;float t=dot(p,a);if(t>L-.55)return;
+  float r=length(p-a*t),wide=mix(3.6,1.6,smoothstep(.35,1.,t/L)),k=1.-smoothstep(wide*.72,wide,r);k=max(k,1.-smoothstep(1.4,2.6,length(p)));k*=smoothstep(L-.55,L-1.1,t)*uSee.w;
+  if(k<=0.)return;float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));if(n<k*1.02)discard;}
+`;
+export function dress(m, { head = '', fhead = '', move = '', paint = '', tile = false, uni = null, see = true } = {}) {
   m.onBeforeCompile = (s) => {
     const lit = s.fragmentShader.includes('#include <lights_fragment_begin>');
     if (lit) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS).replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>' + KAGE);
@@ -99,11 +110,11 @@ vW=(modelMatrix*w4).xyz;vL=position;vM=aM;vQ=uv;vI=I;vH=${tile ? 'aH*.01' : 'P.y
       .replace(
         '#include <common>',
         `#include <common>
-varying vec3 vW,vL;varying float vM,vI,vH;varying vec2 vQ;${AIR}${fhead}`,
+varying vec3 vW,vL;varying float vM,vI,vH;varying vec2 vQ;${AIR}${see ? SEE : ''}${fhead}`,
       )
       .replace(
         '#include <normal_fragment_maps>',
-        `vec3 wn=inverseTransformDirection(normal,viewMatrix),glow=vec3(0.);vec3 C=diffuseColor.rgb;${paint}
+        `${see ? 'seeThrough(vW);' : ''}vec3 wn=inverseTransformDirection(normal,viewMatrix),glow=vec3(0.);vec3 C=diffuseColor.rgb;${paint}
 diffuseColor.rgb=C;normal=normalize((viewMatrix*vec4(wn,0.)).xyz);`,
       )
       .replace(
@@ -113,7 +124,7 @@ diffuseColor.rgb=C;normal=normalize((viewMatrix*vec4(wn,0.)).xyz);`,
       );
   };
   m.userData.shadow = head && move ? shadowOf(head, move, uni) : null;
-  m.customProgramCacheKey = () => head + fhead + move + paint + tile;
+  m.customProgramCacheKey = () => head + fhead + move + paint + tile + see;
   return m;
 }
 // 影の地図に描くときの素材。頂点シェーダーで動く物（歩く人・牛車）は、これが無いと影だけ元の場所に残る

@@ -94,3 +94,17 @@ for name, w in OPEN.items():
             else: run.append([z0, z1])
         covers += [[x0 - w - .3, x1 + w + .3, *q] for q in run]
 json.dump({'holes': np.round(holes, 2).tolist(), 'covers': np.round(covers, 2).tolist()}, open(f'{OUT}/water.json', 'w'), separators=(',', ':')); print('溝の口', len(holes), '道が渡る所', len(covers))
+# ---- 木の根元の高さ：邸の庭は、水平な庭の地面が坂の上に載っている。木（data/trees/trees.json.gz）の y に、地面から庭までの高さを入れる（treeshapes.js が足す）
+# 1.0m より高い所（縁・橋・屋根の下）は庭ではないので 0 のまま
+W = {}
+def niwa(x, z):
+    a, b = int(np.floor(x / 240)), int(np.floor(z / 240)); p = f'{OUT}/w_{a}_{b}.gz'
+    if (a, b) not in W: W[a, b] = np.frombuffer(gzip.open(p).read(), 'u1').reshape(480, 480) if os.path.exists(p) else np.zeros((480, 480), 'u1')
+    q = W[a, b][min(int((z - b * 240) * 2), 479), min(int((x - a * 240) * 2), 479)] * .015; return round(q, 3) if .05 < q < 1 else 0
+f = f'{OUT}/trees/trees.json.gz'; R = json.loads(gzip.open(f).read()); up = 0
+for l in R['lists']:
+    I = l['inst']
+    for i in range(0, len(I), 7): I[i + 1] = niwa(I[i], I[i + 2]); up += I[i + 1] > 0
+open(f, 'wb').write(gzip.compress(json.dumps(R, ensure_ascii=False, separators=(',', ':')).encode(), 8, mtime=0))
+f = f'{OUT}/trees.gz'; t = np.frombuffer(gzip.open(f).read(), '<f4').reshape(-1, 4).copy(); t[:, 3] = np.floor(t[:, 3]) + [niwa(float(x), float(z)) / 2 for x, z in t[:, :2]]; save('trees.gz', t.tobytes()) # 遠い木と茂み：種類の小数に、高さの半分
+print('庭の高さに植えた木の部品', up, '　遠い木と茂み', int((t[:, 3] % 1 > 0).sum()))

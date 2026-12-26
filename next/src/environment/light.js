@@ -6,6 +6,7 @@ import { snow } from './rain.js';
 import { U } from './air.js';
 import { scene } from '../presentation/scatter.js';
 import { snap } from './kage.js';
+import { moon, settle as tenkyu } from './hoshi.js';
 /* 時刻と天気 → 太陽・空・霞・炊煙の強さ。色は台帳の HOURS だけで決まる。
    いつ何時かは clock.js が知らせる（hour・weather）。ここは知らせを受けて描き方を合わせるだけ */
 export const sun = new THREE.DirectionalLight(0xffffff, 1),
@@ -43,6 +44,7 @@ export const settle = () => {
   U.uWet.value = w === 'rain' && !clock.now().snow ? 1 : 0;
   U.uSnowG.value = w === 'rain' && clock.now().snow ? 1 : 0;
   snow.value = clock.now().snow ? 1 : 0;
+  tenkyu();
   setHour(last.h);
 };
 function setHour(h) {
@@ -60,13 +62,19 @@ function setHour(h) {
     alt = 0.82 * cos(H),
     night = clamp((0.02 - alt) / 0.16, 0, 1); // 春分ごろの京都。夜は月の向き
   if (alt > -0.02) U.uSun.value.set(-sin(H), max(alt, 0.02), 0.57 * cos(H) + 0.02).normalize();
-  else U.uSun.value.set(-0.35, 0.62, 0.7).normalize();
+  else {
+    // 夜は月の向き。月が細いか低い時は、月のある側の高い空からの弱い光にする（今の版と同じ考え方）
+    const m = moon.dir,
+      f = hypot(m.x, m.z) || 1,
+      k = clamp((moon.light - 0.085) / 0.12, 0, 1);
+    U.uSun.value.set(lerp((m.x / f) * 0.64, m.x, k), lerp(0.76, max(m.y, 0.2), k), lerp((m.z / f) * 0.64, m.z, k)).normalize();
+  }
   mix(1, U.uZen.value);
   mix(2, U.uHaze.value);
   U.uHaze.value.lerp(U.uZen.value, 0.3 * clamp(alt / 0.45, 0, 1)).multiplyScalar(lerp(0.94, 1, night)); // 霞に空の青みを混ぜ、少し暗くする（地平の色だけだと土ぼこりのように見えた）
   mix(3, U.uSunC.value);
   sun.color.copy(U.uSunC.value);
-  sun.intensity = num(4) * (abs(alt + 0.02) < 0.02 ? 0.25 : 1) * lerp(1, 0.07, cloud); // 曇り・雨は日差しが弱い（雨は影がほとんど出ない）
+  sun.intensity = num(4) * (abs(alt + 0.02) < 0.02 ? 0.25 : 1) * lerp(1, 0.07, cloud) * (alt > -0.02 ? 1 : lerp(0.55, 1.25, moon.light)); // 夜は月の明るさしだい。曇り・雨は日差しが弱い（雨は影がほとんど出ない）
   U.uDens.value = num(6) * lerp(0.6, 1, night) * lerp(1, 2.6, cloud); // 雨の日は遠くが煙る
   U.uCloud.value = cloud;
   { const g = U.uHaze.value, l = g.r * 0.3 + g.g * 0.59 + g.b * 0.11; g.lerp(col(0xffffff).multiplyScalar(l * 0.92), cloud * 0.7); } // 霞の色を灰色へ
