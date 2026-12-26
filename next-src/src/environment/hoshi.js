@@ -261,4 +261,6 @@ export function tick(dt, cam) {
   tag.style.opacity = on ? k : 0;
   if (on) tag.style.transform = `translate(${clamp((V.x * 0.5 + 0.5) * innerWidth, 90, innerWidth - 90)}px,${clamp((0.5 - V.y * 0.5) * innerHeight, 70, innerHeight - 120)}px) translate(-50%,26px)`;
 }
+// いま高さ9度より上に見えている星官と星の名（story/hito.js の星の話）
+export const visible = () => names.filter((e) => V.copy(e.v).transformDirection(spin).y > 0.15).map((e) => e.n);
 export const info = () => ({ lamp: +UNI.uLamp.value.toFixed(2), moon: { ...moon, dir: moon.dir.toArray().map((v) => +v.toFixed(3)) }, planets: planets.map((p) => [p.n, ...V.copy(p.v).transformDirection(spin).toArray().map((v) => +v.toFixed(2))]), stars: sky?.geometry.attributes.position.count, who: who?.n, shown, at: (n) => names.find((e) => e.n === n)?.v.clone().transformDirection(spin).toArray() });

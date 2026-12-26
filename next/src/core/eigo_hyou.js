@@ -299,6 +299,25 @@ export default String.raw`
 都を建てています	Building the capital
 都を建てています　{}％	Building the capital　{}%
 描画 {}回　三角形 {}万　{}fps　起動 {}秒	{} draws　{}0k triangles　{} fps　start {} s
+年表	Timeline
+楼へ上る	Climb the gate
+下りる	Climb down
+動画	Video
+録画する	Record
+録画を止める	Stop recording
+録った動画	Recorded video
+朱雀門へ移る	Go to Suzakumon
+ここより内は内裏。門籍に名のない者は通さん	Beyond here is the Inner Palace. No one passes unless their name is on the gate list
+宮城の門とは違う。内裏の門は、門籍に名のある者しか通れん	This is not like the outer gates. Only those on the gate list may pass the gates of the Inner Palace
+用向きがあるなら、口添えのできる方を連れて参れ	If you have business here, bring someone who can vouch for you
+町で人の頼みを聞き、名を知られれば、いずれ門籍に載ろう	Help people in town and make your name known, and one day it will be on the list
+この先は後宮にございます。お許しのない方は、お通しできませぬ	Beyond here are the consorts’ quarters. I cannot let anyone through without leave
+どなたのお使いですか。お名のない方は、ここまでに	Whose errand are you on? Those without a name on the list may come no farther
+町で頼みごとを聞くと、口添えで門籍に名が載る。大学寮（朱雀門の南東）の学生・文麻呂が、内裏の奥へ届けたい文を抱えている	Help people in town and someone may vouch for you, putting your name on the gate list. Fumimaro, a student at the Daigaku-ryo (southeast of Suzakumon), has a letter he wants carried deep into the Inner Palace
+文麻呂の頼みの続き。口添えのできる人を、大学寮の門のあたりで探そう	More of Fumimaro’s errand. Look around the gate of the Daigaku-ryo for someone who can vouch for you
+内裏の衛士	Inner Palace guard
+後宮の女官	Court lady of the rear palace
+{}の楼上へ上がった。{}	Climbed up to the top of {}. {}
 楼上	Gate top
 大路	Avenue
 空	Sky

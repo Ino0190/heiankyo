@@ -8,6 +8,7 @@ import * as bus from '../core/bus.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 import { $ } from '../core/core.js';
+import * as clock from '../environment/clock.js';
 /* 置き物の場面（今の版の HEIAN_LINES.setpieces）。牛車の話専用にせず、この形のデータなら何でも動かす。
    { q, at:{x,z,rot}, near, parts:[{id,kind,dx,dz,…}], stages:{値:{部品:{dx,dz,tilt,sink}}|'別の値'|{hide}}, acts:[…], cues:[…] }
    長さは今の版と同じ 0.1m 単位なので 10 で割る。知らない kind・on・sfx は出さずに quest.note へ */
@@ -32,7 +33,10 @@ export function load(lines) {
   pending = Object.entries(L.setpieces || {}).map(([id, s]) => ({ id, ...s }));
 }
 // 段：値そのもの → 文字なら別の値の段 → 無ければ値以下でいちばん近い段
+// onlyBindBefore＝使命を受ける前の、主を待つ間（辰の刻の半ば〜申の刻の終わり）だけ出る場面。今の版の heianUseBindBefore と同じ
+const early = () => quest.get('shimei') < 1 && clock.now().hour >= 8.5 && clock.now().hour < 17;
 function stageOf(sp, v) {
+  if (sp.onlyBindBefore && !early()) return { hide: true };
   const S = sp.stages || {};
   let s = S[v];
   for (let i = 0; typeof s === 'string' && i < 5; i++) s = S[s];
@@ -95,9 +99,10 @@ function apply(s, k) {
     s.gaveNoted = true;
   }
   for (const [id, o] of Object.entries(s.P)) {
-    o.m.visible = !hide;
-    if (o.p.kind === 'person') bus.emit(hide ? 'scene.free' : 'scene.take', { who: o.p.who }); // 場面にいる間は、いつもの場所にもう1人出さない（people/cast.js）
-    if (hide) continue;
+    const hid = hide || !!st[id]?.hide; // 段によっては、部品や人を1つだけ引っ込める
+    o.m.visible = !hid;
+    if (o.p.kind === 'person') bus.emit(hid ? 'scene.free' : 'scene.take', { who: o.p.who }); // 場面にいる間は、いつもの場所にもう1人出さない（people/cast.js）
+    if (hid) continue;
     const t = { dx: o.p.dx || 0, dz: o.p.dz || 0, tilt: [0, 0, 0], sink: 0, ...(st[id] || {}) },
       c = o.cur;
     c.dx += (t.dx - c.dx) * k;
@@ -157,8 +162,8 @@ export function tick(now, dt, eye) {
   for (let i = pending.length - 1; i >= 0; i--) {
     const sp = pending[i];
     // 組む前（遠く）でも、場面の段が出ている間は、場面の人をいつもの場所に出さない（犬丸が朱雀門前で泥の話をしないように）
-    const hide = !!stageOf(sp, quest.get(sp.q)).hide;
-    for (const p of sp.parts || []) if (p.kind === 'person') bus.emit(hide ? 'scene.free' : 'scene.take', { who: p.who });
+    const st = stageOf(sp, quest.get(sp.q));
+    for (const p of sp.parts || []) if (p.kind === 'person') bus.emit(st.hide || st[p.id]?.hide ? 'scene.free' : 'scene.take', { who: p.who });
     if (!sp.at || !sp.q) {
       pending.splice(i, 1);
       continue;

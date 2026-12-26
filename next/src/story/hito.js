@@ -1,3 +1,4 @@
+import * as sora from '../environment/hoshi.js';
 import * as eigo from '../core/eigo.js';
 import { sin, cos, PI, hypot, floor } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -134,17 +135,14 @@ function rumor(p) {
   }
   return '噂か…近ごろは静かなもんだ';
 }
-// 星：いま高さ9度より上にある星の話だけをする。[赤経（時）, 赤緯（度）] は900年頃のおよその値
-const STAR = { 北斗: 0, 北極星: 0, 帝: 0, 房宿: [15.1, -25], 心宿: [15.5, -25], 尾宿: [15.9, -33], 箕宿: [17.2, -30], 斗宿: [17.8, -27], 織女: [18, 38], 河鼓: [18.9, 7], 天津: [19.9, 43], 室宿: [22.1, 9], 壁宿: [23.2, 9], 牛宿: [19.4, -17], 参宿: [4.7, -3], 弧矢: [6.3, -28], 南河: [6.7, 7], 北河: [6.6, 33], 井宿: [5.5, 23], 鬼宿: [7.6, 21], 軒轅: [9.2, 17], 軫宿: [11.3, -12], 角宿一: [12.5, -5], 大角: [13.4, 25], 貫索: [14.8, 31], 虚宿: [20.6, -10], 危宿: [21.2, -5], 北落師門: [22, -35], 昴: [2.7, 20], 畢宿五: [3.7, 14], 五車二: [4, 45], 天狼: [5.9, -16], 觜宿一: [4.6, 9], 星宿一: [8.6, -4], 翼宿一: [9.9, -12], 五帝座一: [10.9, 20] };
+// 星：いま空に見えている星の話だけをする（environment/hoshi.js）
 function hoshi() {
-  const D = L.hoshiDay || [],
-    { day, hour } = clock.now();
+  const D = L.hoshiDay || [];
   if (U.uNight.value < 0.5) return rnd([D[0], D[3]]);
   if (clock.word('rain') || clock.word('snow')) return D[2];
   if (!clock.word('clear')) return D[1];
-  const lst = hour + ((day + 37 - 265) / 365.25) * 24, // 通しの1日目は、いまの暦で2月のはじめ
-    up = ([ra, de]) => sin((35 * PI) / 180) * sin((de * PI) / 180) + cos((35 * PI) / 180) * cos((de * PI) / 180) * cos(((lst - ra) * PI) / 12) > 0.15,
-    ls = Object.entries(L.hoshiLore || {}).flatMap(([n, o]) => (STAR[n] === 0 || (STAR[n] && up(STAR[n])) ? o.t || [] : []));
+  const up = new Set(sora.visible()),
+    ls = Object.entries(L.hoshiLore || {}).flatMap(([n, o]) => (up.has(n) ? o.t || [] : []));
   return ls.length ? fresh(ls) : D[1];
 }
 const WOMAN = /^(北の方|姫君|女房|乳母|女|売り子|塩売り|介添えの女|母)$/;
