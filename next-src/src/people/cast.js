@@ -16,6 +16,8 @@ bus.on('talk.start', ({ id, setpiece }) => { if (!setpiece) Object.assign(hold, 
 bus.on('talk.end', () => Object.assign(hold, { id: null, at: null }));
 bus.on('scene.take', ({ who }) => away.add(who));
 bus.on('scene.free', ({ who }) => away.delete(who));
+// 予定より先に決まる立ち方。id → f(時) → { x, z, yaw, job:[しぐさ, 沈む深さ, 道具] }（story/hibi.js）。null なら予定のまま
+export const stands = new Map();
 export const near = []; // いま描いている人：{ p=人のデータ, now=いま, d=カメラからの距離 }。近い順。話しかける・声を出す・よける、はここから選ぶ
 export async function load() {
   world = await (await fetch('data/people.json')).json();
@@ -46,6 +48,8 @@ export function tick(cam, hour, on) {
     if (away.has(p.id)) continue;
     const now = whereAt(p, hour, on, world);
     if (!now || now.hidden) continue;
+    Object.assign(now, stands.get(p.id)?.(hour));
+    if (now.hidden) continue;
     if (hold.id === p.id) {
       if (hold.at) Object.assign(now, hold.at);
       else {
@@ -54,6 +58,7 @@ export function tick(cam, hour, on) {
         Object.assign(now, hold.at);
       }
       now.walking = false;
+      now.job = null; // 話している間は、手を止めて立つ
       now.yaw = Math.atan2(cam.x - now.x, cam.z - now.z);
     } // 話し終えたら hold.id を null にし、予定の場所へ戻す
     const y = standY(now.x, now.z),
@@ -64,15 +69,16 @@ export function tick(cam, hour, on) {
       i = m.count++,
       g = m.geometry.attributes,
       face = now.yaw ?? (d < 4 ? Math.atan2(cam.x - now.x, cam.z - now.z) : p.seed * 6.28); // 近くへ来た人には向く
-    M.compose(P.set(now.x, y, now.z), Q.setFromAxisAngle(UP, face), S.setScalar(p.size));
+    M.compose(P.set(now.x, y - (now.job?.[1] || 0), now.z), Q.setFromAxisAngle(UP, face), S.setScalar(p.size));
     m.setMatrixAt(i, M);
     g.iW.setXYZW(i, now.walking ? world.speed : 0, 1, p.seed, 1);
+    g.iW2.setX(i, now.job?.[0] || 0);
     g.iC.setXYZW(i, p.tint.r, p.tint.g, p.tint.b, 3);
   }
   near.sort((a, b) => a.d - b.d);
   for (const look in meshes)
     for (const m of meshes[look]) {
       m.visible = m.count > 0;
-      m.instanceMatrix.needsUpdate = m.geometry.attributes.iW.needsUpdate = m.geometry.attributes.iC.needsUpdate = true;
+      m.instanceMatrix.needsUpdate = m.geometry.attributes.iW.needsUpdate = m.geometry.attributes.iC.needsUpdate = m.geometry.attributes.iW2.needsUpdate = true;
     }
 }

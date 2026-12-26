@@ -7,6 +7,7 @@ import { bodies, childShape, standY } from '../people/body.js';
 import { col } from '../core/core.js';
 import { move } from '../world/solid.js';
 import * as quest from './quest.js';
+import * as hama from './hama.js';
 import * as talk from './talk.js';
 import * as tako from './tako.js';
 import * as fune from './fune.js';
@@ -187,8 +188,8 @@ function speak(asked) {
   }
   if (ph === 'toji') return open('temple', [['先へ行こう', () => (go(NEXT.toji), (follow = true))]]);
   if (ph === 'rajomon') {
-    const hama = quest.cond('hama:here') === true && JSON.parse(localStorage.getItem('heian2-yado') || '{}').slept > 0;
-    return open('gate', [['帰ろう', () => (go(NEXT.rajomon), (follow = true))]], hama ? [['流れ者', '……都の外か。道は、ずっと続いとるよ']] : []);
+    const near = quest.cond('hama:here') === true && hama.info().nights > 0;
+    return open('gate', [['帰ろう', () => (go(NEXT.rajomon), (follow = true))]], near ? [[hama.label(), '……都の外か。道は、ずっと続いとるよ']] : []);
   }
   if (ph === 'tired') return open('tired', [['（隣に座って休む）', () => (go('shoulder'), offer())]]);
   if (ph === 'pier') return open('pier', [['舟に乗る', boat]]);

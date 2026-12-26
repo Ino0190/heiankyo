@@ -22,6 +22,6 @@ export async function load() {
   for (const f of window.HEIAN_CONTENT_FILES || []) await script(f);
   if (!window.HEIAN_LINES?.dialogs) throw new Error('HEIAN_LINES が読めませんでした（' + failed.join('、') + '）');
   if (en) await script('heian-lines-en.js');
-  lend(window.HEIAN_LINES, window.HEIAN_LINES_EN);
+  lend(window.HEIAN_LINES, window.HEIAN_LINES_EN, window.HEIAN_HIROTARI_STORY);
   return { L: window.HEIAN_LINES, P: window.HEIAN_PEOPLE || {} };
 }

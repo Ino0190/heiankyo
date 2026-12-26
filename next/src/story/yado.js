@@ -137,6 +137,7 @@ talk.offer((p) => {
         node: { t: H.offer(p), c: [['お願いする', () => take(id, p)], ['ほかの話', '$start'], ['また今度', '$end']] },
       };
 });
+export const waker = {}; // 部屋 → 朝にねじを巻いてくれた人の名を返す関数（hama.js）。無ければ、下の wake に書いた人
 const take = (id, p) => lend(id, HOMES[id].door(p));
 export function lend(id, door) {
   S.at[id] = door;
@@ -503,10 +504,12 @@ export async function rest() {
     await wait(3000);
     await line(H.dawn || '……夜のうちに、だれかが背中の鍵を回している。キリ、キリ、キリ……');
     bus.emit('sfx', { k: 'neji' });
+    bus.emit('yado.sleep', { id: I.id });
     await wait(3400);
     if (clock.now().hour >= WAKE) clock.setDay(clock.now().day + 1);
     clock.setHour(WAKE);
-    const [who, t] = H.wake[S.slept++ % H.wake.length];
+    const [w, t] = H.wake[S.slept++ % H.wake.length],
+      who = waker[I.id]?.() || w;
     save();
     await line(`${who}「${t}」`);
     await wait(3600);

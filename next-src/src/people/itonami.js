@@ -21,8 +21,9 @@ const DRAW = 65,
 const JOB = {
   talk: [4, 0], play: [0, 0], wash: [1, 0.3, 'tub'], well: [3, 0, 'pail'], gaze: [0, 0], groom: [6, 0], sweep: [2, 0, 'broom'], cook: [1, 0.26, 0, 1], drill: [5, 0, 'spear'], drillLead: [4, 0], meal: [6, 0.42, 'bowl', 1],
   unload: [7, 0, 'sack'], commute: [0, 0], kid: [0, 0], potter: [6, 0.4, 0, 1], stack: [6, 0], saw: [6, 0], hammer: [3, 0.26, 'mallet'], carry: [7, 0, 'sack'], raft: [6, 0], paper: [1, 0], dry: [1, 0], herb: [1, 0.3], wait: [0, 0], sit: [0, 0.42],
-  weave: [6, 0.42, 0, 1], sew: [6, 0.42, 0, 1], riceCarry: [7, 0, 'sack'], 'carry-timber': [7, 0, 'beam'], 'carry-sake': [7, 0, 'sack'], 'carry-leaf': [7, 0, 'sack'], sakeStir: [6, 0, 0, 1], gateClerk: [6, 0], messenger: [0, 0],
+  weave: [6, 0.42, 0, 1], sew: [6, 0.42, 0, 1], riceCarry: [7, 0, 'sack'], 'carry-timber': [7, 0, 'beam'], 'carry-sake': [7, 0, 'sack'], 'carry-leaf': [7, 0, 'sack'], sakeStir: [6, 0, 0, 1], gateClerk: [6, 0], messenger: [0, 0], chop: [3, 0, 'axe'],
 };
+export const jobOf = (role) => JOB[role] || DESK;
 const DESK = [6, 0.42, 'desk', 1]; // 役所の書き物・読み物・薬など、ほかの仕事はみな手もとの仕事
 let D = null,
   list = [],
@@ -268,6 +269,16 @@ export function tick(now, eye) {
     }
   for (const k in tools) (tools[k].visible = tools[k].count > 0), (tools[k].instanceMatrix.needsUpdate = true);
 }
+// 槌や斧を振る右の手のひら [前へ, 高さ, 柄の傾き]。腕を a だけ上げてから、体ごと b だけ前へ折った先（腕の先より少し手前）
+export function palm(w) {
+  const q = (w * 0.62) % 1,
+    e = (t) => t * t * (3 - 2 * t),
+    a = q < 0.6 ? 0.7 + 1.6 * e(q / 0.6) : 2.3 - 1.6 * e(min(1, (q - 0.6) / 0.16)),
+    b = 0.3 - 0.09 * a,
+    ay = 0.97 - 0.6 - ARM * cos(a),
+    az = ARM * sin(a);
+  return [ay * sin(b) + az * cos(b), 0.6 + ay * cos(b) - az * sin(b), PI / 2 - a + b];
+}
 // 道具。体と同じ式（materials.js の w）で、手もとに置く
 function hold(o, x, y, z, face, T) {
   const m = tools[o.J[2]];
@@ -286,15 +297,9 @@ function hold(o, x, y, z, face, T) {
     const a = max(0, sin(w * 1.7)) ** 2;
     (f = 0.75 + 0.28 * a), (r = -0.12), (up = 0.95), (rx = -0.06);
   } else if (o.J[2] === 'mallet') {
-    const q = (w * 0.62) % 1,
-      e = (t) => t * t * (3 - 2 * t),
-      a = q < 0.6 ? 0.7 + 1.6 * e(q / 0.6) : 2.3 - 1.6 * e(min(1, (q - 0.6) / 0.16));
-    // 腕を a だけ上げてから、体ごと b だけ前へ折った先の、手のひら（腕の先より少し手前）
-    const b = 0.3 - 0.09 * a,
-      ay = 0.97 - 0.6 - ARM * cos(a),
-      az = ARM * sin(a),
-      k = 0.94 + o.seed * 0.1;
-    (f = (ay * sin(b) + az * cos(b)) * k), (r = -0.3 * k), (up = (0.6 + ay * cos(b) - az * sin(b)) * k - o.J[1]), (rx = PI / 2 - a + b);
+    const k = 0.94 + o.seed * 0.1;
+    [f, up, rx] = palm(w);
+    (f *= k), (r = -0.3 * k), (up = up * k - o.J[1]);
   } else if (o.J[2] === 'sack' || o.J[2] === 'beam') (f = o.J[2] === 'beam' ? 0.1 : -0.02), (r = -0.2), (up = 1.33), (ry = o.J[2] === 'beam' ? 0 : 0.25);
   else if (o.J[2] === 'desk') f = 0.56;
   else if (o.J[2] === 'bowl') (f = 0.36), (up = 0.36);
