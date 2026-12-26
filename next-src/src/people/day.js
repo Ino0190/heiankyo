@@ -10,7 +10,8 @@ export function whereAt(p, hour, on, world) {
   const h = ((hour % 24) + 24) % 24,
     now = step(p, h, on);
   if (!now) return null;
-  const rest = (s, hidden) => ({ x: p.spots[s][0], z: p.spots[s][1], yaw: null, walking: false, hidden, doing: now[3], place: now[4] });
+  const to = shifts(p, now[4], on),
+    rest = (s, hidden) => ({ x: p.spots[s][0] * (to ? -1 : 1), z: p.spots[s][1], yaw: null, walking: false, hidden, doing: now[3], place: to ? other[now[4]] : now[4] });
   // 次の段の始まり。そこへ着くように、道のりのぶん早く出る
   let end = now[1];
   for (const d of p.plan)
@@ -29,6 +30,10 @@ export function whereAt(p, hour, on, world) {
   }
   return rest(now[2], !!now[5]);
 }
+// 市の日に合わせて、開いている方の市へ移る売り手（今の版の marketFollow）。東西の市は朱雀大路をはさんで左右に同じ作りなので、同じ店の位置の反対側へ
+export const follow = new Set();
+const other = { eastMarket: 'westMarket', westMarket: 'eastMarket' };
+const shifts = (p, place, on) => other[place] && follow.has(p.id) && p.spots.length < 2 && on(place === 'eastMarket' ? 'west' : 'east') === true;
 const left = (h, t) => (((t - h) % 24) + 24) % 24,
   memo = new WeakMap(),
   length = (r) => {

@@ -446,7 +446,7 @@ function torch(i, t, [mx, mz], now) {
 }
 // ── 話しかけられる人 ── 部品の名前から役を決める（役の分け方は今の版と同じ）。台詞は voices.js と talk.js が選ぶ
 const ROLE = [[/^随兵|^騎手/, '検非違使', '検非違使'], [/^牛飼童/, '牛飼童', '牛飼童'], [/^従者/, '従者', '従者'], [/^行商/, '行商', '行商'], [/^人夫/, '人夫', '人夫'], [/^見物/, '庶民', '町の人']];
-const NAMES = { toramaru: '虎丸', takemitsu: '武光' };
+const NAMES = { toramaru: '虎丸', takemitsu: '武光', kacho_takamori: '鷹守' };
 function folkOf(t) {
   if (t.folk) return t.folk;
   const out = [];
@@ -465,6 +465,7 @@ function folkOf(t) {
       body: { x: -1e6, z: -1e6, troupe: t }, // 話している間は、一行ごと止まる
       get waiting() { return t.form === 'parked'; },
       master: !!t.gyoretsu,
+      lord: t.gyoretsu?.name,
       biro: !!t.biro,
     });
   });

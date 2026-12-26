@@ -1,6 +1,7 @@
 import { sin, min, hypot } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as talk from './talk.js';
+import * as quest from './quest.js';
 import { kind } from '../core/yobina.js';
 /* 浮いて走る：鉄の童の足の裏から風を吹き、地面から少し浮いて、歩くより速く進む（今の版のホバー）。門や塀は、歩く時と同じに通れない */
 const LIFT = 0.42;
@@ -11,6 +12,7 @@ let on = false,
   hum = 0,
   last = null;
 export const active = () => on;
+quest.word('hover', active);
 export function toggle(eye) {
   on = !on && !!eye?.walk && !eye.room && !eye.ride;
   bus.emit('sfx', { k: kind() === 'kumo' ? (on ? 'kumo.on' : 'kumo.ochiru') : on ? 'uku.on' : 'uku.off' });

@@ -3,6 +3,7 @@ import { oxcart } from '../people/people.js';
 import { scene } from '../presentation/scatter.js';
 import { figure, placeMesh, typeOf } from '../people/figure.js';
 import { bodies, standY } from '../people/body.js';
+import * as cast from '../people/cast.js';
 import * as bus from '../core/bus.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
@@ -113,7 +114,10 @@ function apply(s, k) {
   }
 }
 const speak = (s, say) => {
-  const o = s.P[say.who];
+  const o = s.P[say.who]?.m.visible && s.P[say.who],
+    n = !o && cast.near.find((q) => q.p.id === say.who); // 場面を離れたあとは、近くにいる本人が言う
+  if (n) return talk.bubble({ pos: () => new THREE.Vector3(n.now.x, n.y, n.now.z) }, say.t);
+  if (!o && s.P[say.who]) return;
   const p = o && { pos: () => o.m.userData.pos, hidden: () => !o.m.visible };
   if (p) talk.bubble(p, say.t);
   else quest.note('置き物に居ない話し手', say.who);
@@ -143,6 +147,9 @@ export function actSpot(q) {
     p = o.m.userData.pos;
   return { x: p.x + (cos(r) * off[0] + sin(r) * off[2]) * D, z: p.z + (-sin(r) * off[0] + cos(r) * off[2]) * D };
 }
+// そばで、しぐさをした時のきっかけ（act:fue＝笛を吹いた）
+const done = new Set();
+bus.on('deed', ({ k }) => done.add('act:' + k));
 export function cue(on) {
   for (const s of live) for (const c of s.sp.cues || []) if (c.on === on && c.say && qIn(c.q, quest.get(s.sp.q))) speak(s, c.say);
 }
@@ -174,11 +181,13 @@ export function tick(now, dt, eye) {
       if (hypot(ax - eye.x, az - eye.z) < (x.r || 20) * D) actNow = { s, x };
     }
     s.sp.cues?.forEach((c, ci) => {
-      if (c.on !== 'near') {
-        if (!s['n' + ci] && !/^lesson:/.test(c.on)) quest.note('きっかけ on', c.on), (s['n' + ci] = 1);
+      const did = /^act:/.test(c.on) && done.has(c.on);
+      if (c.on !== 'near' && !did) {
+        if (!s['n' + ci] && !/^(lesson|act):/.test(c.on)) quest.note('きっかけ on', c.on), (s['n' + ci] = 1);
         return;
       }
       if (d > (c.r || 300) * D || !qIn(c.q, v)) return;
+      if (did && c.say && !s.P[c.say.who]?.m.visible && !cast.near.some((q) => q.p.id === c.say.who && q.d < 35)) return; // 言う人がそばにいる時だけ
       const key = s.sp.q + '#' + ci;
       if (c.once === 'save' ? cueSaved[key] : c.once ? s.cueAt[ci] : now < (s.cueAt[ci] || 0)) return;
       s.cueAt[ci] = c.once ? 1 : now + (c.every || 60) * 1000;
@@ -187,6 +196,7 @@ export function tick(now, dt, eye) {
       if (c.say) speak(s, c.say);
     });
   }
+  done.clear();
   act.hidden = !actNow || talk.isOpen();
   if (actNow) act.textContent = actNow.x.label;
 }

@@ -169,13 +169,21 @@ function hitAt(tx, ty, tz, dx, dy) {
 // ── 稽古している舎人 ──
 let team = null,
   site = null;
+// 会話「射させてもらえる？」の答え（今の版の @archeryStart）
+quest.made('@archeryStart', (p) => {
+  if (!site || !within()) return '今は稽古の刻ではない。また来い';
+  setTimeout(() => {
+    if (talk.partner() === p) talk.close();
+    enter();
+  }, 1100);
+  return 'よし、射る所に立て。三本だ。風を見て狙えよ';
+});
 function crew() {
-  const L = { 近衛舎人: post.lines('archer', '近衛舎人'), 兵衛: post.lines('archer', '兵衛') };
   team = [-2, -1, 1, 2].map((lane, i) => {
     const o = { lane, ph: i * 2.3, robe: [0x24405f, 0x8f2f2a, 0x2f5a44, 0x5b2a55][i] };
     o.p = post.make({
       type: '官', name: '舎人', robe: o.robe, i,
-      open: () => talk.begin(o.p, { id: 'yumi', title: who(site), start: 's', nodes: { s: { t: L[who(site)], c: [['射てみたい', () => enter()], ['またな', '$end']] } } }),
+      open: () => talk.begin(o.p, { ...post.dialog('archery-guard'), title: who(site) }),
     });
     return o;
   });

@@ -34,7 +34,8 @@ let D = null,
 export async function load() {
   const d = JSON.parse(new TextDecoder().decode(await gunzip('itonami.json.gz')));
   const names = Object.keys(d.roles);
-  list = d.list.map(([r, x, z, face, y, f, c, shift, who, hours, mv, say], i) => {
+  const away = names.indexOf('riceCarry'); // 米を運ぶ人は、動いて運ぶ（story/hakobu.js）
+  list = d.list.filter((q) => q[0] !== away).map(([r, x, z, face, y, f, c, shift, who, hours, mv, say], i) => {
     const role = names[r],
       J = JOB[role] || DESK,
       kid = !!(f & 2),

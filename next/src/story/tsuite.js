@@ -31,8 +31,8 @@ function look(eye) {
 export const on = () => !!F;
 export const seen = () => list; // いま近くにいる、ついていける物（player/omakase.js）
 export const can = () => list[0]?.name || null;
-export function start(eye) {
-  const o = look(eye)[0];
+export function start(eye, who) {
+  const o = who || look(eye)[0]; // who＝話して決めた相手（hakobu.js）
   if (!o) return false;
   F = { ...o, x: eye.x, z: eye.z, yaw: eye.yaw, free: 9, stuck: 0, went: 0 };
   bus.emit('notice', { t: o.name + 'についていく' });

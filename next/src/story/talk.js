@@ -64,7 +64,7 @@ const pick = (t) => (Array.isArray(t) ? t[Math.floor(Math.random() * t.length)] 
 function start(p) {
   if (!p || !L) return;
   if (p.open) return p.open(); // 会話の始め方を自分で持つ相手（waka.js）
-  let d = p.dialog ? L.dialogs.find((q) => q.id === p.dialog) : p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
+  let d = p.spot ? quest.dialogForSpot(L, p.spot, hourNow()) : p.dialog ? L.dialogs.find((q) => q.id === p.dialog) : p.id ? quest.dialogFor(L, p.id, { hour: hourNow() }, p.setpiece) : null;
   if (!d && !p.setpiece && (p.hid || !p.id)) {
     d = p.plain ? null : quest.dialogForOther(L, { hid: p.hid, who: other.roles(p.who), tags: p.tags, key: p.key, life: p.life }, hourNow());
     if (!d && !p.plain) d = town.chat?.(p) || null;
@@ -126,16 +126,20 @@ function show(id) {
     b.onclick = () => (go === '$end' ? close() : go?.make ? show(go.make()) : typeof go === 'function' ? (close(), go()) : show(go === '$start' ? d.start || 's' : go));
     cs.append(b);
   };
-  const plus = id === (d.start || 's') && !d.only ? offers.map((f) => f(p)).filter(Boolean).map((o) => [o.label, o.node]) : []; // only＝よその選択肢を足さない会話（店・独楽など）
+  const plus = id === (d.start || 's') && !d.only && !d.noExtra ? offers.map((f) => f(p)).filter(Boolean).map((o) => [o.label, o.node]) : []; // only＝よその選択肢を足さない会話（店・独楽など）
   // 足す選択肢は、「ほかの話」や別れの前に入れる
   const base = n.c || [],
+    out = new Set(), // 同じ言葉で同じ先へ行く選択肢は、1つだけ出す
     back = base.findIndex((c) => c[0] === 'ほかの話'),
     cut = back >= 0 ? back : Math.max(base.length - 1, 0);
-  for (const c of [...base.slice(0, cut), ...(n.more?.() || []), ...((!d.only && town.more?.(d, id, p)) || []), ...plus, ...base.slice(cut)]) {
+  for (const c of [...base.slice(0, cut), ...(n.more?.() || []), ...((!d.only && !d.noExtra && town.more?.(d, id, p)) || []), ...plus, ...base.slice(cut)]) {
     if (c[2]?.if != null) {
       const ok = quest.cond(c[2].if, { hour: hourNow(), who: p.id });
       if (ok !== true) continue;
     }
+    const same = c[0] + '→' + c[1];
+    if (typeof c[1] === 'string' && out.has(same)) continue;
+    out.add(same);
     if (typeof c[1] === 'string' && c[1][0] !== '$' && !d.nodes[c[1]]) {
       quest.note('行き先の無い選択肢', d.id + '→' + c[1]);
       continue;
@@ -165,13 +169,14 @@ export const hush = () => {
 };
 // 吹き出し：人の頭の上に出す。同時に TALK.bubbles まで、TALK.bubbleSec 秒で消える
 const live = [];
-export function bubble(p, text) {
+export function bubble(p, text, name) {
   const old = live.findIndex((b) => b.p === p); // 同じ人の前の言葉は、消してから
   if (old >= 0) live.splice(old, 1)[0].el.remove();
   if (live.length >= TALK.bubbles) live.shift().el.remove();
   const el = document.createElement('div');
   el.className = 'bubble';
   el.textContent = call(text);
+  if (name) el.prepend(Object.assign(document.createElement('b'), { textContent: name }));
   bubbles.append(el);
   live.push({ p, el, w: el.offsetWidth / 2 + 6, until: performance.now() + TALK.bubbleSec * 1000 });
 }
@@ -196,17 +201,17 @@ export function tick(now, eye, cam) {
       for (const p of f()) {
         if (p.hidden?.()) continue;
         const q = p.pos(),
-          d = hypot(q.x - eye.x, q.z - eye.z);
+          d = hypot(q.x - eye.x, q.z - eye.z) - (p.r || 0); // r＝広い所そのものが相手の時の、その広さ（kikimimi.js）
         if (d < bd) (best = p), (bd = d);
       }
       if (best) break;
     }
   if (best !== near) {
     near = best;
-    btn.textContent = near ? (near.verb || '話す') + '　' + near.name : '';
+    btn.textContent = near ? near.label || (near.verb || '話す') + '　' + near.name : ''; // label＝場所が相手の時の、することの言葉
   }
   btn.hidden = !near || !!open || !L;
-  if (open && open.p.pos().distanceTo(V.set(at.x, open.p.pos().y, at.z)) > TALK.reach * 2.5) close(); // 離れたら閉じる
+  if (open && open.p.pos().distanceTo(V.set(at.x, open.p.pos().y, at.z)) > TALK.reach * 2.5 + (open.p.r || 0)) close(); // 離れたら閉じる
   for (let i = live.length - 1; i >= 0; i--) {
     const b = live[i];
     if (now > b.until || b.p.hidden?.()) {

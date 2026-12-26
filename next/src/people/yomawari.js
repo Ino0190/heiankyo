@@ -1,6 +1,9 @@
 import { sin, cos, abs, min, max, floor, hypot, clamp } from '../core/core.js';
 import * as talk from '../story/talk.js';
 import { wallAt } from '../world/solid.js';
+import * as quest from '../story/quest.js';
+import * as clock from '../environment/clock.js';
+import * as bus from '../core/bus.js';
 /* 火長の夜回り：日が暮れると、火長と衛士2人が松明を持って大路を回る。ときどき怪しい者を見つけて追い、問いただす
    道筋6つ・速さ・間合い・出てくる間隔・台詞は、今の版の HEIAN_PATROL のまま（0.1m単位を m に直した）。姿は検非違使の随兵の部品を借りる
    一行を描く・松明・話しかける・人に道を譲るのは street.js。ここは、どこを歩くかだけを決める */
@@ -68,6 +71,61 @@ export const TROUPES = [0, 1].flatMap((i) => {
     G = { name: '火長の夜回り', night: true, hours: [0, 24], v: 1, x: 0, z: 0, m: men, who: ['火長', '衛士', '衛士'], torches: [[0, 0], [0.7, -2.2]], i, sus, wait: null, move: patrol };
   return [G, sus];
 });
+// 頼みごとの見回り（今の版の L.town の patrol）：火長と衛士1人の後ろを、三人目としてついて歩く。曲がり角ごとに立ち止まり、
+// 話が進む（go の条件が満ちる）と次の角へ向かう。離れると立ち止まって呼ぶ。火長はこの間、いつもの夜回りには出ない
+const ORDER = { name: '頼みごとの見回り', night: true, hours: [0, 24], v: 1, x: 0, z: 0, m: [['随兵', 0, 0, { id: 'kacho_takamori' }], ['随兵', -7, 22, { ph: 1.3 }]], who: ['火長', '衛士'], torches: [[0, 0], [0.7, -2.2]], move: follow };
+TROUPES.push(ORDER);
+let jobs = [];
+export const load = (L) => (jobs = (L.town || []).filter((e) => e.patrol));
+const inHours = (r, h) => !r || (r[0] <= r[1] ? h >= r[0] && h < r[1] : h >= r[0] || h < r[1]);
+function follow(G, dt, eye, dark, turn) {
+  dt = min(dt, 0.1);
+  const h = clock.now().hour,
+    ok = (c) => !c || quest.cond(c, { hour: h }) === true,
+    e = jobs.find((q) => ok(q.showIf) && inHours(q.hours, h) && (G.job === q || ok(q.spawnIf))),
+    end = () => {
+      if (G.job) bus.emit('scene.free', { who: G.job.patrol.lead });
+      G.job = G.R = null;
+      return false;
+    };
+  if (!e || eye.fly || eye.room) return end();
+  const Q = e.patrol,
+    first = G.job !== e;
+  if (first) {
+    if (G.job) end();
+    G.job = e;
+    G.way = null;
+    G.R = route(false, ...Q.pts.map(([x, z]) => [x / 10, z / 10]));
+    bus.emit('scene.take', { who: Q.lead });
+  }
+  const { R } = G,
+    stops = Q.stops || [],
+    left = stops.findIndex((q) => !ok(q.go)),
+    k = left < 0 ? stops.length : left,
+    to = k < stops.length ? R.s[min(stops[k].at, R.s.length - 1)] : R.L;
+  if (first) Object.assign(G, { s: k ? R.s[min(stops[k - 1].at, R.s.length - 1)] : R.s[stops[0]?.at || 0], at: k - 1, line: 0, wait: 0, call: 0 });
+  const p = at(R, G.s),
+    d = hypot(p.x - eye.x, p.z - eye.z);
+  if (k >= stops.length && d > (Q.leave || 1500) / 10) return end();
+  if (G.s >= to - 0.1 && k < stops.length && G.at < k && d < (Q.hear || 450) / 10) (G.at = k), (G.line = 0), (G.wait = 0);
+  if (G.at === k && k < stops.length && (G.wait -= dt) <= 0 && stops[k].say?.[G.line]) {
+    const [who, t] = stops[k].say[G.line++];
+    say(G, who, t);
+    G.wait = 2.8;
+  }
+  let v = 0;
+  if (G.s < to - 0.1 && !G.hold) {
+    if (d > (Q.near || 600) / 10) {
+      if ((G.call -= dt) <= 0 && d < 250) say(G, 0, Q.lost), (G.call = 20);
+    } else v = Q.speed ? Q.speed / 10 : P.speed;
+  }
+  G.s = min(to, G.s + v * dt);
+  G.go += v * dt * 5.5;
+  const q = at(R, G.s);
+  (G.x = q.x), (G.z = q.z);
+  turn(G, G.hold || (v === 0 && d < 12) ? Math.atan2(eye.x - q.x, eye.z - q.z) : Math.atan2(q.dx, q.dz), dt);
+  return true;
+}
 const say = (t, k, text) => t.folk?.[k] && talk.bubble(t.folk[k], text);
 // 出発。こちらの向きの先90m から、向かってくる
 function place(G, eye) {
@@ -192,4 +250,6 @@ export const call = (eye, ev) => {
   if (ev) G.chaseAt = 0;
   return ok;
 };
-export const info = () => TROUPES.filter((t) => t.torches).map((t) => ({ R: t.R && ROUTES.indexOf(t.R), s: t.R && +t.s.toFixed(1), x: +t.x.toFixed(1), z: +t.z.toFixed(1), ev: t.ev?.ph, wait: t.wait && +t.wait.toFixed(1), sus: t.sus.on && [+t.sus.x.toFixed(1), +t.sus.z.toFixed(1)] }));
+export const leading = (id) => (ORDER.job?.patrol.lead === id ? { x: ORDER.x, z: ORDER.z } : null); // 見回りの先頭に立っている人の居場所
+export const order = () => ({ on: !!ORDER.job, s: ORDER.s, at: ORDER.at, x: ORDER.x, z: ORDER.z, seen: ORDER.seen, line: ORDER.line });
+export const info = () => TROUPES.filter((t) => t.sus).map((t) => ({ R: t.R && ROUTES.indexOf(t.R), s: t.R && +t.s.toFixed(1), x: +t.x.toFixed(1), z: +t.z.toFixed(1), ev: t.ev?.ph, wait: t.wait && +t.wait.toFixed(1), sus: t.sus.on && [+t.sus.x.toFixed(1), +t.sus.z.toFixed(1)] }));

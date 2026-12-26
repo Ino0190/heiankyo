@@ -158,6 +158,7 @@ export function word(w, place = null, d = day, h = hour) {
     case 'hideri': return x.drought >= 1;
     case 'ohideri': return x.drought >= 2;
     case 'yudachi': return x.yudachi && h >= 14 && h < 17.5;
+    case 'michiae': return (x.month === 6 || x.month === 12) && x.dom >= 26 && x.dom <= 28; // 道饗祭
     case 'nagaame': return x.wet >= 3;
     case 'ameagari': return x.after >= 2;
   }
