@@ -38,9 +38,9 @@ export const U = {
   uStop: new THREE.Vector4(1e9, 1e9, 0, -99), // 話していて引き止めている人（x・z＝形を置いた場所、z＝止めている秒、w＝向く方角）。people/body.js が書く
   uEye: new THREE.Vector3(), // 見ている目の位置（影の地図を描くときの cameraPosition は光の位置になるので、別に持つ）
   uWillowNear: 45, // 柳はここまで（TREES.willow）
-  uTreeNear: 70, // ここより近い桜・松・雑木は今の版の形（treeshapes.js）、遠いものは丸い塊（ledger.js の TREES.near と同じ値を main.js が入れる）
 };
 for (const k in U) U[k] = { value: U[k] };
+U.uSunV = { value: U.uSun.value }; // 頂点の側で使う日の向き（uSun と同じ物）
 export const AIR = `
 uniform float uT,uDens,uMist,uGy,uFire,uNight,uFar,uSlope,uCloud,uRain,uWet,uSnowG; uniform vec3 uSun,uSunC,uZen,uHaze;
 float h21(vec2 p){p=mod(p,289.);vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -63,7 +63,10 @@ float bothKage(float near,vec4 c,vec3 n){if(uKageT<=0.)return near;vec2 e=abs(c.
 `,
   LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/(\(\s*directLight\.visible && receiveShadow \) \? )(getShadow\( directionalShadowMap[^;]*?vDirectionalShadowCoord\[ i \] \))( : 1\.0;)/, '$1bothKage($2,vDirectionalShadowCoord[i],geometryNormal)$3');
 // 日がすれすれに当たる壁は、影の地図の升目が斜めの縞になって出る。立っている面だけ、面から離して見る（地面を離すと、足もとの影がずれる）
-const LEAN = THREE.ShaderChunk.shadowmap_vertex.replace('directionalLightShadows[ i ].shadowNormalBias', 'directionalLightShadows[ i ].shadowNormalBias * (1. + 2.2 * (1. - abs(shadowWorldNormal.y)))');
+// 屋根の面は、焼いたデータでは向きが裏返っている物がある（両面を描くので見た目には出ない）。ずらす向きは、面の向きではなく日の側にそろえる。裏返ったままだと屋根の内側へずれて、屋根が自分の影で真っ黒になった（井内さん 2026-12-27「四角い影」）
+const FACE = /(vec3 shadowWorldNormal = [^;]*;)/;
+if (!FACE.test(THREE.ShaderChunk.shadowmap_vertex)) throw new Error('three.js の影の書き方が変わっています。air.js の FACE を合わせてください');
+const LEAN = THREE.ShaderChunk.shadowmap_vertex.replace(FACE, '$1if(dot(shadowWorldNormal,uSunV)<0.)shadowWorldNormal=-shadowWorldNormal;').replace('directionalLightShadows[ i ].shadowNormalBias', 'directionalLightShadows[ i ].shadowNormalBias * (1. + 2.2 * (1. - abs(shadowWorldNormal.y)))');
 if (!LEAN.includes('2.2')) throw new Error('three.js の影の書き方が変わっています。air.js の LEAN を合わせてください');
 if (!LIGHTS.includes('bothKage')) throw new Error('three.js の影の書き方が変わっています。air.js の LIGHTS を合わせてください');
 // 素材1つに、空気・動きを着せる。新しい物を足すときも、これを通すだけ
@@ -85,7 +88,7 @@ export function dress(m, { head = '', fhead = '', move = '', paint = '', tile = 
       .replace(
         '#include <common>',
         `#include <common>
-attribute float aM;varying float vM;varying vec3 vW,vL;varying vec2 vQ;varying float vI,vH;uniform float uT;${tile ? 'attribute float aH;' : ''}${head}`,
+attribute float aM;varying float vM;varying vec3 vW,vL;varying vec2 vQ;varying float vI,vH;uniform float uT;uniform vec3 uSunV;${tile ? 'attribute float aH;' : ''}${head}`,
       )
       .replace(
         '#include <beginnormal_vertex>',

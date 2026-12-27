@@ -10,7 +10,8 @@ let on = false,
   t = 0,
   v = 0,
   hum = 0,
-  last = null;
+  last = null,
+  was = false;
 export const active = () => on;
 quest.word('hover', active);
 export function toggle(eye) {
@@ -18,21 +19,23 @@ export function toggle(eye) {
   bus.emit('sfx', { k: kind() === 'kumo' ? (on ? 'kumo.on' : 'kumo.ochiru') : on ? 'uku.on' : 'uku.off' });
 }
 export function tick(dt, eye) {
-  if (on && (!eye.walk || eye.room || eye.ride || talk.isOpen() || document.body.classList.contains('playing'))) on = false;
-  eye.hover = on;
-  if (!on && k < 0.001) {
+  if (!eye.walk || eye.room || eye.ride || talk.isOpen() || document.body.classList.contains('playing')) on = eye.rush = eye.rushTo = false;
+  const go = on || !!eye.rush || !!eye.rushTo; // rush＝棒を倒し続けた・Shift（controls.js）、rushTo＝指した所へ急ぐ（yubi.js）
+  if (go !== was) (was = go), on || bus.emit('sfx', { k: kind() === 'kumo' ? (go ? 'kumo.on' : 'kumo.ochiru') : go ? 'uku.on' : 'uku.off', v: 0.5 });
+  eye.hover = go;
+  if (!go && k < 0.001) {
     if (last) (last = null), (eye.lift = 0), eye.walk && (eye.fov = 58);
     return;
   }
   dt = min(dt, 0.1);
   t += dt;
-  k += ((on ? 1 : 0) - k) * min(1, dt * 4);
+  k += ((go ? 1 : 0) - k) * min(1, dt * 4);
   const wheel = kind() === 'kumo'; // 土蜘蛛は浮かず、六輪で突っ走る
   const now = last ? hypot(eye.x - last[0], eye.z - last[1]) / Math.max(dt, 0.001) : 0;
   last = [eye.x, eye.z];
   v += (min(1, now / (wheel ? 25 : 12)) - v) * min(1, dt * 3);
   eye.lift = wheel ? 0 : k * (LIFT + sin(t * 2.1) * 0.035 + sin(t * 3.7) * 0.015);
   if (eye.walk && !eye.room) eye.fov = 58 + (wheel ? 14 : 9) * v * k; // 速い時は、少し広く見える
-  if (on && (hum -= dt) < 0) (hum = 0.32), bus.emit('sfx', { k: wheel ? 'kumo.hashiru' : 'uku', v: 0.35 + v * 0.65 });
+  if (go && (hum -= dt) < 0) (hum = 0.32), bus.emit('sfx', { k: wheel ? 'kumo.hashiru' : 'uku', v: 0.35 + v * 0.65 });
 }
 export const info = () => ({ on, k: +k.toFixed(2), v: +v.toFixed(2) });

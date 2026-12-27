@@ -12,9 +12,9 @@ C=pow(C,vec3(2.2)); // タイルの色は画面の色（sRGB）で入ってい�
 float px=max(fwidth(Q.x),1e-5),py=max(fwidth(Q.y),1e-5);float g1=fbm(vW.xz*.9+vW.y*.7);
 if(M>.5&&M<1.5){
 if(wn.y<-.2){float k=1.-smoothstep(.25,.8,px/.30);C=vec3(.20,.085,.05)*mix(.6,.30+.7*step(.42,fract(Q.x/.30)),k);} // 裏＝垂木と野地板
-else{float u=Q.x/.30,a=fract(u)-.5,q=a/.29,m=abs(q),k=1.-smoothstep(.20,.66,px/.30),up=1.-smoothstep(.94,1.02,m); // 丸瓦の列と、その間の平瓦の谷
+else{float u=Q.x/.30,a=fract(u)-.5,q=a/.29,m=abs(q),k=1.-smoothstep(.12,.42,px/.30),up=1.-smoothstep(.94,1.02,m); // 丸瓦の列と、その間の平瓦の谷
 float lean=mix((abs(a)-.5)*-2.2*sign(a)*-1.,q*1.25,up),foot=mix(.42+.45*smoothstep(1.,1.55,m),.98-.40*q*q*q*q,up);
-float ky=1.-smoothstep(.10,.40,py/.36),jr=fract(Q.y/.36),jf=fract(Q.y/.18);float row=mix(.72+.28*smoothstep(0.,.35,jf),.78+.22*smoothstep(0.,.05,min(jr,1.-jr)),up);
+float ky=1.-smoothstep(.06,.22,py/.36),jr=fract(Q.y/.36),jf=fract(Q.y/.18);float row=mix(.72+.28*smoothstep(0.,.35,jf),.78+.22*smoothstep(0.,.05,min(jr,1.-jr)),up);
 C*=mix(.74,foot,k)*mix(.95,row,k*ky);C*=.91+.18*mix(.5,h21(vec2(floor(u),floor(Q.y/.36))),k*ky);C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);
 wn=normalize(wn+ax*lean*k);}}
 else if(M<2.5&&M>1.5){float k=1.-smoothstep(.3,1.,py/.12);C*=.72+.55*g1;C*=mix(1.,.82+.3*fract(Q.y/.12),k);}
@@ -44,7 +44,7 @@ else if(M>14.5){ // 庶民の長屋の壁（今の版の heianRowWallPatch と�
 else if(M>11.5){C=mix(C*.62*(.78+.5*g1),vec3(.105,.055,.035)*(.8+.4*g1),1.-smoothstep(${(EAVES.reach * 0.8).toFixed(1)},${(EAVES.reach * 0.96).toFixed(1)},length(vW-cameraPosition)));} // 茅負（軒の板）。瓦の端は eaves.js が置く。それが見えない遠さでは瓦の色
 else if(M>10.5){C*=.80+.45*g1;}
 else if(M>9.5){float v=abs(wn.y)<.6?1.:0.,k=v*(1.-smoothstep(.1,.5,px/.30));float j=fract(Q.x/.30+.5*mod(floor(Q.y/.08),2.));C*=(.80+.45*g1)*mix(1.,(.93+.12*h21(vec2(floor(Q.x/.30),floor(Q.y/.08))))*(.84+.16*smoothstep(0.,.05,min(j,1.-j))),k);} // 熨斗瓦の継ぎ目
-else if(M>8.5){C=mix(vec3(.40,.32,.215),vec3(.17,.21,.07),smoothstep(.4,.6,g1));}
+else if(M>8.5){C=mix(vec3(.38,.305,.20),vec3(.20,.21,.085),smoothstep(.35,.9,g1)*.3);}
 if(uNight>.05&&M>4.5&&M<5.5){float on=step(.70,h21(floor(vW.xz/9.)));vec2 q=vec2(fract(Q.x/9.)*9.-4.5,Q.y-1.2);glow+=vec3(1.,.46,.14)*on*uNight*exp(-dot(q,q)*.9)*.5;}`;
 // 瓦当の文様。軒丸瓦は蓮華文、軒平瓦は唐草文。高さで返し、影の向きに使う
 const CREST = `
@@ -54,7 +54,6 @@ float lotus(vec2 p){float r=length(p),a=atan(p.y,p.x),h=smoothstep(.86,.92,r);
 float vine(vec2 q){float x=abs(q.x-.5)*2.,y=q.y,h=1.-smoothstep(.08,.14,min(y,1.-y));float w=.5+.17*sin(x*9.4+.6);h+=.8*(1.-smoothstep(.05,.11,abs(y-w)));
   vec2 c=vec2(fract(x*1.5+.1)-.5,y-(.5-.10*sin(floor(x*1.5+.1)*3.14159+1.57)));float r=length(c*vec2(2.1,1.));h+=.8*(1.-smoothstep(.03,.08,abs(r-.20)));return min(h,1.);}`;
 export const base = (o) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o });
-const FAR_PAINT = `if(vM>8.5){vec3 v=normalize(cameraPosition-vW);float n=vn(vL.xz*7.+vL.y*5.)*.6+vn(vL.xy*13.)*.4,f=abs(dot(wn,v)),d=length(vW-cameraPosition);if(n>f*2.6+.2+smoothstep(80.,400.,d)*.5)discard;C*=.62+.75*n;C*=mix(.6,1.1,smoothstep(3.,7.5,vL.y));wn=normalize(wn+(n-.5)*.9);glow=C*uSunC*.10;}`;
 // 網代（今の版の heianCartTexture と同じ2本飛びの綾）
 export const AJIRO = 'vec2 t=vQ*8.,e=fract(t),c=floor(t);float k=1.-smoothstep(.3,1.,max(fwidth(t.x),fwidth(t.y)));float g=mod(c.x+c.y,4.)<2.?e.x:e.y;float b=g<.5?mix(.54,1.,g*2.):mix(1.,.59,g*2.-1.);float l=min(min(e.x,1.-e.x),min(e.y,1.-e.y));b*=mix(1.,.6,step(l,.0625));C*=mix(.78,b,k);';
 // 松明の光が体に当たる（人と、街路の一行）。昼は6本とも遠くに置いてあるので、何も足さない
@@ -65,9 +64,10 @@ export const MAT = {
   小物: dress(base()),
   // 丸瓦の列。iS=[軒からの距離, 線分の長さ]。36cm ごとの継ぎ目を描く
   丸瓦: dress(base(), {
-    head: 'attribute vec2 iS;varying float vR;',
+    head: 'attribute vec2 iS;varying float vR;uniform vec3 uEye;',
     fhead: 'varying float vR;',
-    move: 'I=iS.x+iS.y*P.z;vR=dot(instanceMatrix[3].xz,instanceMatrix[0].xz)/.30;',
+    // 描く距離の端では、少しずつ瓦の面から出てくる（一度に出ると、歩くたびに屋根の模様が動いて見えた）
+    move: 'float rk=1.-smoothstep('+(EAVES.reach*.62).toFixed(1)+','+(EAVES.reach-1).toFixed(1)+',distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye));P.xy*=vec2(.35+.65*rk,rk);P.y-=.05*(1.-rk);I=iS.x+iS.y*P.z;vR=dot(instanceMatrix[3].xz,instanceMatrix[0].xz)/.30;',
     paint: `float g1=fbm(vW.xz*.9+vW.y*.7),j=fract(vI/.36),k=1.-smoothstep(.05,.2,fwidth(vI));C*=.91+.18*mix(.5,h21(vec2(floor(vI/.36),floor(vR))),k);C*=mix(.96,.74+.24*smoothstep(0.,.05,min(j,1.-j)),k);C*=mix(.55,1.,smoothstep(-.01,.06,vL.y));C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);`,
   }),
   瓦当: dress(base({ side: 2 }), {
@@ -145,24 +145,4 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     s.fragmentShader = s.fragmentShader.replace('varying vec3 vW,vL;', 'varying vec3 vR;varying vec3 vW,vL;');
   };
 }
-// 遠くの丸い塊の季節（environment/season.js の PLANT）。葉の塊（aM>8.5）は、葉の量より大きい木から消し、色を季節へ寄せる
-const FAR_SEASON = `if(aM>8.5){if(fract(I*7.31)>=uPlantLeaf)P=vec3(0.);
-#ifdef USE_COLOR
-{float l=dot(vColor.rgb,vec3(.3,.59,.11));vColor.rgb=mix(vColor.rgb,uPlantC*max(l*1.6,.35),uPlantK)*uPlantTint;
-float a=clamp(uPlantAutumn*1.7-fract(I*3.7)*.7,0.,1.);vColor.rgb=mix(vColor.rgb,mix(vec3(1.,.6,.18),vec3(.9,.18,.09),uPlantRed)*max(l,.3)*2.4,a);}
-#endif
-}`;
-const farHead = 'uniform vec3 uEye;uniform float uTreeNear;' + 'uniform float uPlantLeaf,uPlantAutumn,uPlantRed,uPlantK;uniform vec3 uPlantTint,uPlantC;';
-// 桜・松・雑木の遠くの形。TREES.near より近い1本は形を潰して描かない（そこは treeshapes.js の今の版の形）。plant＝季節の種類（常緑は null）
-export function farTree(plant = null) {
-  const m = dress(base(), {
-    head: plant ? farHead : 'uniform vec3 uEye;uniform float uTreeNear;',
-    move: `if(distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye)<uTreeNear)P=vec3(0.);${plant ? FAR_SEASON : ''}if(aM>8.5)P+=normal*.05*sin(uT*1.3+P.y*2.+instanceMatrix[3].x);`,
-    paint: FAR_PAINT,
-    uni: plant ? PLANT[plant] : null,
-  });
-  m.userData.depth = m.userData.shadow; // 近くで潰した丸い塊は、影も落とさない
-  return m;
-}
-MAT.遠木 = farTree();
 MAT.柳.userData.depth = MAT.柳.userData.shadow;

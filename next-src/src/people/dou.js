@@ -29,7 +29,7 @@ const num = (v) => (+v).toFixed(5),
       else {
         const Pt = [[A[0], A[1]], [A[2], A[3]], [K[0], K[1]], [E[0], E[1]]],
           seg = (a, b) => `mix(${num(a[1])},${num(b[1])},clamp((p.z-(${num(a[0])}))/(${num(b[0] - a[0])}),0.,1.))`;
-        out += `{float y=p.z<${num(Pt[1][0])}?${seg(Pt[0], Pt[1])}:p.z<${num(Pt[2][0])}?${seg(Pt[1], Pt[2])}:${seg(Pt[2], Pt[3])};s=${b.tone === 'split' ? `min(y-p.y,p.z-(${num(E[2])}))` : `max(min(y-p.y,(p.z-(${num(E[2])}))*.96-(p.y-40.)*.27),p.z-(${num(y)}-.22*(46.-p.y)-.005*p.x*p.x))`};}`;
+        out += `{float y=p.z<${num(Pt[1][0])}?${seg(Pt[0], Pt[1])}:p.z<${num(Pt[2][0])}?${seg(Pt[1], Pt[2])}:${seg(Pt[2], Pt[3])};s=-(${b.tone === 'split' ? `min(y-p.y,p.z-(${num(E[2])}))` : `max(min(y-p.y,(p.z-(${num(E[2])}))*.96-(p.y-40.)*.27),p.z-(${num(y)}-.22*(46.-p.y)-.005*p.x*p.x))`});}`; // 体と腹は、上が黄土・下が生成り（縞とは表裏が逆）
       }
     });
     return out + `float w=max(fwidth(s),1e-4);C=mix(${v3(0xece4d0)},${v3(0xebb446)},smoothstep(-w,w,s));}`;

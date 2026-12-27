@@ -1,13 +1,13 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import { AVENUE, TREES } from '../core/ledger.js';
-import { willow, crown, tuft, bush } from './plants.js';
-import { MAT, farTree } from '../presentation/materials.js';
+import { willow, tuft } from './plants.js';
+import { MAT } from '../presentation/materials.js';
 import { scatter } from '../presentation/scatter.js';
 import { openAt } from './water.js';
 import { Y } from './terrain.js';
-/* 草木：場所・高さ・種類は data/trees.gz（今の版の配置のまま）。柳・藪・草は新しい土台の形。
-   桜・松・雑木は、TREES.near より近い1本だけ treeshapes.js が今の版の形（葉の板）で描き、ここの丸い塊はそこで潰す（MAT.遠木） */
+/* 草木：場所・高さ・種類は data/trees.gz（今の版の配置のまま）。ここが描くのは、遠くの柳と草。桜・松・雑木・藪は treeshapes.js が今の版の形で描く */
+export let yabu = []; // 藪・低い茂みの場所。形は treeshapes.js が葉の板で描く
 export async function load() {
   const b = await gunzip('trees.gz'),
     t = new Float32Array(b.buffer, 0, b.length / 4),
@@ -18,12 +18,6 @@ export async function load() {
       up = (t[i + 3] - k) * 2;
     kinds[k].push({ x: t[i], z: t[i + 1], y: Y(t[i], t[i + 1]) + up, s: t[i + 2] / H[k], r: hash(t[i], t[i + 1]) * 6.28 });
   }
-  const T = (hue, tall) => [
-    [crown(2, 7, hue, tall), 60],
-    [crown(1, 6, hue, tall), 420],
-    [crown(0, 3, hue, tall), TREES.dot],
-    [crown(-1, 3, hue, tall), 1e9],
-  ];
   scatter(
     kinds[0],
     [
@@ -35,33 +29,7 @@ export async function load() {
     MAT.柳,
     { cell: 93, wide: 600, join: 1800 },
   );
-  scatter(
-    kinds[1],
-    T((t) => col(0xf0c4cc).lerp(col(0xfbe9e6), t)),
-    farTree('sakura'), // 花・葉桜・紅葉（environment/season.js）
-    { cell: 300, wide: 900, join: 1800 },
-  );
-  scatter(
-    kinds[2],
-    T((t) => col(0x2f4c2c).lerp(col(0x47633a), t), true),
-    MAT.遠木, // 松は季節で変えない
-    { cell: 300, wide: 700, join: 2100 },
-  );
-  scatter(
-    kinds[3],
-    T((t) => col(0x55722f).lerp(col(0x7f9444), t)),
-    farTree('deciduous'),
-    { cell: 300, wide: 700, join: 2100 },
-  );
-  scatter(
-    kinds[4],
-    [
-      [bush(1, 3), 160],
-      [bush(0, 1), 1500],
-    ],
-    MAT.木,
-    { cell: 300, wide: 700 },
-  );
+  yabu = kinds[4];
   const grass = [];
   for (let i = 0; i < 15000; i++) {
     const s = i % 2 ? 1 : -1,

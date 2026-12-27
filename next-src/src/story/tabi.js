@@ -7,7 +7,8 @@ import { Y } from '../world/terrain.js';
    カメラの道筋と向きは data/tabi.json.gz をそのまま再生する。行き先・高さ・説明は、今の版の「都をめぐる」（tools/export_tabi.mjs で書き出す）のまま。
    名所と名所の間は、tools/plan_tabi.py が、進入路の延長でそのまま旋回に入るように引き直した物。ここで式を作らない
    { step 1コマの秒, east・west 市の立つ側ごとの旅 { sec 一周の秒（終わりは始まりにつながる）, cues [始まりの秒, 名, 説明], cam [x, y, z, yaw, pitch] の並び } } */
-const W = 5; // 1コマの数の個数
+const W = 5, // 1コマの数の個数
+  PACE = { go: 2.2, look: 1.5, gate: 1.2 }; // 道筋を何倍の速さで進むか
 let D = null,
   P = null, // 旅のいま { d 旅, t 秒 }
   places = {};
@@ -103,7 +104,11 @@ export function tick(dt, eye) {
   if (!P) return;
   if (!eye.tour || !eye.fly) return end(); // 場所のボタンなどで、よそへ行った
   const { d } = P;
-  P.t += dt;
+  // 名所の間は速く、名所のまわりはゆっくり（井内さん 2026-12-27「空から巡るスピードが遅い」）。速さは急に替えない
+  const name = cueAt(d, P.t)[1],
+    want = /応天門/.test(name) ? PACE.gate : /へ$/.test(name) ? PACE.go : PACE.look; // 門をくぐる所は向きが大きく変わるので、急がない
+  P.v = (P.v ?? 1) + (want - (P.v ?? 1)) * Math.min(1, dt * 0.7);
+  P.t += dt * P.v;
   if (P.t >= d.sec) {
     P.t -= d.sec; // 一周したら、続けて回る
     if (!P.laps++) bus.emit('deed', { k: 'tour' }), bus.emit('note', { t: '空から、都をひと巡りした。' });

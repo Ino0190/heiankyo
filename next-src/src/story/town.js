@@ -116,3 +116,6 @@ export const whereIs = (hid) => {
   return o.find((q) => present(q, h)) || null;
 };
 export const info = () => ({ people: all.length, on: all.filter((o) => o.on).map((o) => o.name) });
+
+// 遠目の一覧（people/toome.js）
+export const far = (h) => all.filter((o) => present(o, h)).map((o) => ({ x: o.x, z: o.z, yaw: o.data.face || 0, look: o.data.female ? '女' : kindOf(o.who), tint: (o.tint ??= col(o.data.robe ?? 0x6b6a45)), s: o.data.child ? 0.75 : 1 }));

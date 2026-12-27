@@ -165,7 +165,7 @@ css.textContent = '#omakase{position:fixed;left:50%;transform:translateX(-50%);t
 css.textContent += '#omakase.one{pointer-events:auto;display:flex;gap:10px;align-items:center;padding:4px 4px 4px 16px}#omakase.one button{background:var(--red)}#omakase.one[hidden]{display:none}';
 document.head.append(css);
 document.body.append(tag);
-const GAIT = [['歩く', 2.6], ['急ぐ', 6], ['駆ける', 13]]; // 地図で選んだ所へ歩く時の速さ（m/秒）
+const GAIT = [['歩く', 4.2], ['急ぐ', 8], ['駆ける', 14]]; // 地図で選んだ所へ歩く時の速さ（m/秒）
 const show = () => {
   tag.hidden = !O;
   tag.classList.toggle('one', !!O?.one);
@@ -181,6 +181,7 @@ const show = () => {
   tag.textContent = !O.to ? 'おまかせ散歩' : O.phase === 'watch' ? `おまかせ散歩　${O.sight.name}を眺めている` : O.phase === 'stay' ? `おまかせ散歩　${n}でひと休み` : `おまかせ散歩　${n}へ`;
 };
 export const on = () => !!O;
+export const gait = () => O?.fast || 0;
 export const one = () => !!O?.one; // 地図で選んだ所へ歩いているか
 export async function toggle(eye) {
   if (O) return stop();
@@ -199,10 +200,10 @@ export function stop(why) {
   if (why) bus.emit('notice', { t: why });
 }
 // 地図（story/chizu.js）で選んだ所へ歩く。着いたら終わる
-export function to(eye, p) {
+export function to(eye, p, fast = 0) {
   stop();
   tsuite.stop();
-  O = { one: true, fast: 0, phase: 'find', recent: [], watched: new Set(), seen: [], heard: null, sightAt: 0, t: 0, x: eye.x, z: eye.z, free: 9, yaw: eye.yaw, legs: 0, went: 0 };
+  O = { one: true, fast: min(fast, GAIT.length - 1), phase: 'find', recent: [], watched: new Set(), seen: [], heard: null, sightAt: 0, t: 0, x: eye.x, z: eye.z, free: 9, yaw: eye.yaw, legs: 0, went: 0 };
   O.to = p;
   show();
   next(eye, p);

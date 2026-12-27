@@ -83,3 +83,13 @@ export function tick(cam, hour, on) {
       m.instanceMatrix.needsUpdate = m.geometry.attributes.iW.needsUpdate = m.geometry.attributes.iC.needsUpdate = m.geometry.attributes.iW2.needsUpdate = true;
     }
 }
+
+// 遠目の一覧（toome.js）
+export const far = (hour, on) =>
+  world.people.flatMap((p) => {
+    if (away.has(p.id)) return [];
+    const now = whereAt(p, hour, on, world);
+    if (!now || now.hidden) return [];
+    Object.assign(now, stands.get(p.id)?.(hour));
+    return now.hidden ? [] : [{ x: now.x, z: now.z, yaw: now.yaw ?? p.seed * 6.28, look: p.look, tint: p.tint, s: p.size, sink: now.job?.[1] }];
+  });

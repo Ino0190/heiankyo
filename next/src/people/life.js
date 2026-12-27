@@ -45,7 +45,8 @@ const overWater = (o) => {
 };
 export const carts = []; // 朱雀大路の牛車（読むだけ。environment/sound.js が車輪の音に使う）
 export const crowd = { 官: [], 庶: [], 女: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
-export function load() {
+export async function load() {
+  const smoke = await (await fetch('data/kemuri.json')).json();
   const add = (i, x, z, r, len, lane, slow) => {
       const t = i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
         k = robe(t, hash(i, 3)), // 衣の色・形は body.js（名前のある人・場面の人と同じ）
@@ -124,16 +125,11 @@ export function load() {
     { cell: 300, reach: 60 },
   );
   // 朱雀大路の端のかがり火は置かない（当時の大路に並べて焚く火はなかった。井内さん 2026-12-23）
-  const sm = [];
-  for (let i = 0; i < 900 && sm.length < 150; i++) {
-    const x = (hash(i, 41) - 0.5) * 4400,
-      z = 760 + hash(i, 42) * 3700;
-    if (abs(x) > 60 && !isRoad(x, z)) sm.push({ x, z, up: 3 });
-  }
+  const sm = smoke.map(([x, z]) => ({ x, z, up: 3 })); // 煮炊きをする家からだけ（data/kemuri.json。tools/bake_kemuri.py）
   card(
     sm,
-    16,
-    44,
+    11,
+    34,
     `if(uSmoke<.02)discard;float y=q.y,x=(q.x-.5)*2.-sin(y*3.+uT*.12+s*6.)*.22*y-y*y*.35;float n=fbm(vec2(x*2.4+s*40.,y*3.2-uT*.16));float a=smoothstep(.24+y*.5,0.,abs(x))*smoothstep(0.,.05,y)*(1.-smoothstep(.3,1.,y))*smoothstep(.22,.7,n+.18);gl_FragColor=vec4(air(uHaze*.75+uSunC*.05,vW),a*.55*uSmoke);`,
   ).renderOrder = 4;
   {
@@ -149,7 +145,7 @@ export function load() {
       new THREE.ShaderMaterial({
         side: 2,
         uniforms: U,
-        vertexShader: `uniform float uT;attribute vec3 h;varying float l;void main(){vec3 b=vec3(44.,11.,44.),c=h*b+vec3(uT*1.3,-uT*(.5+h.x*.4),uT*.5+sin(uT+h.y*20.)*.7);c=mod(c-cameraPosition,b)-b*.5;float a=uT*(2.+h.z*2.)+h.x*30.;vec3 p=position*.028;p=vec3(p.x*cos(a),p.y,p.x*sin(a));p.yz=mat2(cos(a*.7),sin(a*.7),-sin(a*.7),cos(a*.7))*p.yz;l=.75+.25*sin(a);gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+c+p,1.);}`,
+        vertexShader: `uniform float uT,uGy;attribute vec3 h;varying float l;void main(){vec3 b=vec3(44.,11.,44.),c=h*b+vec3(uT*1.3,-uT*(.5+h.x*.4),uT*.5+sin(uT+h.y*20.)*.7);c=mod(c-cameraPosition,b)-b*.5;float a=uT*(2.+h.z*2.)+h.x*30.;vec3 p=position*.028;p=vec3(p.x*cos(a),p.y,p.x*sin(a));p.yz=mat2(cos(a*.7),sin(a*.7),-sin(a*.7),cos(a*.7))*p.yz;l=.75+.25*sin(a);p*=1.-smoothstep(7.,12.,cameraPosition.y+c.y-uGy); /* 花びらは桜の高さまで。空では舞わせない（井内さん 2026-12-27） */gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+c+p,1.);}`,
         fragmentShader: `uniform vec3 uSunC,uZen;uniform float uNight;varying float l;void main(){gl_FragColor=vec4(vec3(1.,.80,.84)*(uSunC*.7+uZen*.5)*l*mix(1.,.25,uNight),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
       }),
     );

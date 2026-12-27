@@ -9,6 +9,7 @@ import * as talk from '../story/talk.js';
 import * as voices from '../story/voices.js';
 import * as sugata from './sugata.js';
 import * as rou from './rou.js';
+import * as leap from './leap.js';
 import { footing, slope, STEP } from './tobu.js';
 /* 土蜘蛛の脚：壁に向かって進み続けると、壁を登る。軒の下では軒裏を伝って縁へ出て、屋根へ上がる。屋根の上は歩ける
    屋根の縁から出ると、糸にぶら下がって降りる。「跳ぶ」で、低い塀や縁側は飛び越える
@@ -29,6 +30,7 @@ let C = null, // 地面にいない間 { m: 'wall' | 'eave' | 'roof' | 'drop' | 
   best = 0,
   told = 0;
 export const state = () => C;
+const way = leap.pace();
 const can = () => eyeNow && !rou.on() && sugata.kumo() && eyeNow.walk && !eyeNow.room && !eyeNow.ride && !talk.isOpen() && !document.body.matches('.playing,.riding,.indoors');
 
 const ui = document.createElement('div');
@@ -47,9 +49,20 @@ export function jump() {
   const eye = eyeNow;
   if (!yane.ready(eye.x, eye.z)) return;
   if (C?.m === 'wall') return (C.m = 'drop'), rope(); // 壁では、糸で降りる
-  C = { m: 'air', y: C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z), vy: JUMP, d: null, s: C?.s };
+  C = { m: 'air', y: C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z), vy: JUMP, d: null, s: C?.s, slide: way.push() }; // 動いている間は、その向きへ跳ぶ
   bus.emit('sfx', { k: 'kumo.haneru' });
 }
+// 指した所へ跳ぶ（yubi.js）
+export function jumpTo(eye, p) {
+  eyeNow = eye;
+  if (!can() || (C && C.m !== 'roof')) return false;
+  const y = footY(eye);
+  if (!yane.ready(p.x, p.z) || !leap.reach(eye, y, p)) return false;
+  C = { m: 'air', y, vy: 0, d: null, s: C?.s, leap: leap.plan(eye, y, p) };
+  bus.emit('sfx', { k: 'kumo.haneru' });
+  return true;
+}
+export const footY = (eye) => (C ? C.y : ground(eye.x, eye.z));
 const clear = (x, z, y) => {
   for (const [a, b] of [[0, 0], [0.32, 0], [-0.32, 0], [0, 0.32], [0, -0.32]]) if (yane.solid(x + a, z + b, y + STEP, y + TALL)) return false;
   return true;
@@ -167,7 +180,8 @@ function climb(eye, dx, dz) {
 }
 export function step(eye, dx, dz) {
   if (C && (C.m === 'wall' || C.m === 'eave')) return climb(eye, dx, dz);
-  if (C?.hop) return;
+  if (C?.hop || C?.leap) return;
+  if (C?.m === 'air') C.fed = true;
   const want = hypot(dx, dz),
     x0 = eye.x,
     z0 = eye.z;
@@ -241,6 +255,7 @@ export function tick(dt, eye) {
   eyeNow = eye;
   DT = dt = min(dt, 0.1);
   T += dt;
+  way.tick(eye, dt);
   const ok = can();
   btn.hidden = !ok;
   if (!sugata.kumo() || !eye.walk || eye.room || eye.ride || rou.on()) {
@@ -258,7 +273,23 @@ export function tick(dt, eye) {
   scare(eye);
   if (thread) thread.visible = false;
   if (!C) return;
-  if (C.m === 'air') {
+  if (C.leap) {
+    const end = leap.along(C.leap, dt, eye);
+    C.y = C.leap.now;
+    C.vy = C.leap.vy;
+    if (end) {
+      const [g, roof] = footing(eye.x, eye.z, C.y + 0.3);
+      bus.emit('sfx', { k: 'kumo.ochiru', v: 0.6 });
+      if (!roof) return off(eye);
+      Object.assign(C, { leap: null, m: 'roof', y: g, vy: 0 });
+    }
+  } else if (C.m === 'air') {
+    if (!C.fed && C.slide) {
+      const x = eye.x + C.slide[0] * dt,
+        z = eye.z + C.slide[1] * dt;
+      if (clear(x, z, C.y)) (eye.x = x), (eye.z = z);
+    }
+    C.fed = false;
     C.vy -= G * dt;
     let y = C.y + C.vy * dt;
     if (C.hop?.[2] > 0) {

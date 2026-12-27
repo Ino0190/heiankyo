@@ -352,6 +352,12 @@ export default String.raw`
 都へ	To the capital
 メニュー	Menu
 画質	Picture quality
+町の声	Voices in town
+出さない	Off
+控えめ	Few
+にぎやか	Many
+見回す向き	Look direction
+逆	Reversed
 軽量	Light
 標準	Standard
 高画質	High

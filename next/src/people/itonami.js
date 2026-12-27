@@ -374,3 +374,12 @@ export const all = () => list; // 家をまとめるのに使う（story/machi.j
 export const byKey = (k) => (/^i\d+$/.test(k) ? list[+k.slice(1)] : null);
 export const info = () => ({ all: list.length, shown: shown.length, jobs: shown.reduce((m, o) => ((m[o.role] = (m[o.role] || 0) + 1), m), {}) });
 export const find = (role) => list.filter((o) => o.role === role).map((o) => [o.x, o.z, o.face, o.h]);
+
+// 遠目の一覧（toome.js）
+export function* far(h, eye) {
+  const rain = clock.on('rain') === true || clock.on('snow') === true;
+  for (const list of cell.values()) {
+    if (abs(list[0].x - eye.x) > 960 || abs(list[0].z - eye.z) > 960) continue;
+    for (const o of list) if (works(o, h, rain)) yield { x: o.x, z: o.z, yaw: o.face, look: { 童: '庶', 房: '女' }[o.type[0]] || o.type, tint: robeOf(o), s: (o.kid ? 0.72 : 0.94) + o.seed * 0.1, sink: o.J[1] };
+  }
+}

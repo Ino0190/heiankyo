@@ -269,7 +269,7 @@ export function tick(dt, eye, cam) {
   eyeNow = eye;
   const h = clock.now().hour,
     d = hypot(eye.x - CX, eye.z - CZ),
-    on = d < DRAW && h >= HOURS[0] && h < HOURS[1];
+    on = d < (eye.fly || eye.y != null ? 700 : DRAW) && h >= HOURS[0] && h < HOURS[1];
   if (!on || (J && !eye.walk)) {
     if (J) leave();
     if (P) for (const p of P) p.m.visible = false;

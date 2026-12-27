@@ -9,8 +9,8 @@ export const M4 = new THREE.Matrix4(),
   V = new THREE.Vector3(),
   V2 = new THREE.Vector3(),
   UP = new THREE.Vector3(0, 1, 0);
-// levels: [[形, この距離まで, 素材(省略可)], …]。区画ごとに、画面での大きさに見合う形を1つだけ描く。o.c=[r,g,b] があれば1つずつの色（今の版の木の色むら）
-export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 0, wide = 400, real = false, join = 0 } = {}) {
+// levels: [[形, この距離まで, 素材(省略可)], …]。形が null の段は描かない（近い所を、ほかの並びが受け持つ時）。each＝いつも1本ずつの距離で段を分ける。区画ごとに、画面での大きさに見合う形を1つだけ描く。o.c=[r,g,b] があれば1つずつの色（今の版の木の色むら）
+export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 0, wide = 400, real = false, join = 0, each = false } = {}) {
   const map = new Map();
   for (const o of list) {
     const c = abs(o.x) < 175 ? cell : max(cell, wide),
@@ -18,7 +18,8 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
     map.has(k) ? map.get(k).push(o) : map.set(k, [o]);
   }
   const made = [],
-    geos = levels.map((l) => (l[0].geo ? l[0].geo() : l[0]));
+    geos = levels.map((l) => (l[0]?.geo ? l[0].geo() : l[0])),
+    first = geos.findIndex(Boolean);
   for (const os of map.values()) {
     const mx = new THREE.InstancedBufferAttribute(new Float32Array(os.length * 16), 16),
       w = os[0].walk && new Float32Array(os.length * 4),
@@ -38,6 +39,7 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       }
     });
     const ms = geos.map((g0, li) => {
+      if (!g0) return { count: 0, visible: false }; // 描かない段
       let g = g0;
       if (w) {
         g = g0.clone();
@@ -60,11 +62,16 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       scene.add(m);
       return m;
     });
-    const k = { ms, far: levels.map((l) => l[1]), c: ms[0].boundingSphere.center, r: ms[0].boundingSphere.radius, real, shadow };
+    const k = { ms, far: levels.map((l) => l[1]), c: ms[first].boundingSphere.center, r: ms[first].boundingSphere.radius, real, shadow };
     // 広い区画（木）は、区画の中でも1本ずつの距離で段を分ける。区画ごとに1つだと、700m四方の木がみな、いちばん細かい形になる
-    if (!w && !ic && !real && ms.length > 1 && k.r > 150) {
+    if (each || (!w && !ic && !real && ms.length > 1 && k.r > 150)) {
       k.each = mx.array;
-      ms.forEach((m) => (m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(mx.array.length), 16)).setUsage(THREE.DynamicDrawUsage));
+      k.tint = ic?.array;
+      for (const m of ms) {
+        if (!m.isMesh) continue;
+        m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(mx.array.length), 16).setUsage(THREE.DynamicDrawUsage);
+        if (ic) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(ic.array.length), 3).setUsage(THREE.DynamicDrawUsage);
+      }
     }
     made.push(k);
   }
@@ -88,6 +95,11 @@ function gather(made, geo, mat, size) {
     for (const f of from) a.set(f, n), (n += f.length);
     const m = new THREE.InstancedMesh(geo, mat, n / 16);
     m.instanceMatrix = new THREE.InstancedBufferAttribute(a, 16);
+    if (ks[0].tint) {
+      const c = new Float32Array((n / 16) * 3);
+      ks.reduce((o, k) => (c.set(k.tint, o), o + k.tint.length), 0);
+      m.instanceColor = new THREE.InstancedBufferAttribute(c, 3);
+    }
     m.castShadow = false; // 足もとの影の地図の外にしか無い
     m.receiveShadow = true;
     m.matrixAutoUpdate = false;
@@ -105,16 +117,18 @@ const farOff = (k, cam, z) => (k.each ? k.r + k.far.at(-2) / z < cam.position.di
 // half＝足もとの影の地図の、幅の半分(m)。地図に届かない段の形には、影を落とさせない
 export function pickLevels(cam, half = 1e9) {
   const z = Math.tan((cam.fov * PI) / 360) / 0.466;
+  if (REF.distanceToSquared(cam.position) >= 64 || abs(zoomed / z - 1) >= 0.04) REF.copy(cam.position), (zoomed = z), turn++;
   for (const b of BIG) b.m.visible = b.on = b.ks.every((k) => !k.off && farOff(k, cam, z));
   for (const k of CHUNKS) {
     if (k.big?.on) {
       for (const m of k.ms) m.visible = false;
       continue;
     }
-    if (k.shadow) k.ms.forEach((m, i) => (m.castShadow = !i || k.far[i - 1] / z < half * 2.3 + 60));
-    const d = away(k, cam, z);
+    const d = away(k, cam, z),
+      edge = half * 2.3 + 60; // ここより遠い影は、地図に入らない
+    if (k.shadow) k.ms.forEach((m, i) => (m.castShadow = d < edge && (!i || k.far[i - 1] / z < edge)));
     if (k.each) {
-      deal(k, cam.position, z, d);
+      deal(k, REF, zoomed, d);
       continue;
     }
     let hit = false;
@@ -124,15 +138,17 @@ export function pickLevels(cam, half = 1e9) {
     });
   }
 }
-// 1本ずつ、距離に見合う段へ配る。目が8m動くか、寄り具合が変わった時だけ配り直す
+// 1本ずつ、距離に見合う段へ配る。目が8m動くか、寄り具合が変わった時だけ、どの並びも同じ所（REF）から測って配り直す（別々に測ると、近い並びと遠い並びの境目で木が消えたり重なったりする）
+const REF = new THREE.Vector3(1e9, 0, 0);
+let zoomed = 1,
+  turn = 0;
 function deal(k, eye, z, d) {
   const last = k.ms.length - 1,
     on = !k.off && d < k.far[last],
-    mid = k.r + k.far[last - 1] / z < eye.distanceTo(k.c); // 区画ごと遠い時は、いちばん簡単な形だけ
+    mid = k.far[last] >= 1e9 && k.r + k.far[last - 1] / z < eye.distanceTo(k.c); // 区画ごと遠い時は、いちばん簡単な形だけ
   if (!on) return k.ms.forEach((m) => (m.visible = false));
-  if (!(k.at && ((mid && k.mid) || (!mid && !k.mid && k.at.distanceToSquared(eye) < 64 && abs(k.z / z - 1) < 0.04)))) {
-    (k.at ??= new THREE.Vector3()).copy(eye);
-    k.z = z;
+  if (!(k.turn != null && ((mid && k.mid) || k.turn === turn))) {
+    k.turn = turn;
     k.mid = mid;
     const A = k.each,
       n = k.ms.map(() => 0);
@@ -141,15 +157,21 @@ function deal(k, eye, z, d) {
       if (!mid) {
         const r = hypot(A[i + 12] - eye.x, A[i + 13] - eye.y, A[i + 14] - eye.z) * z;
         for (l = 0; l < last && r >= k.far[l]; ) l++;
+        if (r >= k.far[l]) continue;
       }
+      if (!k.ms[l].isMesh) continue;
+      if (k.tint) k.ms[l].instanceColor.array.set(k.tint.subarray((i / 16) * 3, (i / 16) * 3 + 3), n[l] * 3);
       k.ms[l].instanceMatrix.array.set(A.subarray(i, i + 16), n[l]++ * 16);
     }
     k.ms.forEach((m, l) => {
+      if (!m.isMesh) return;
       m.count = n[l];
-      const a = m.instanceMatrix;
-      a.clearUpdateRanges?.();
-      a.addUpdateRange?.(0, n[l] * 16);
-      a.needsUpdate = true;
+      for (const a of [m.instanceMatrix, m.instanceColor]) {
+        if (!a || !n[l]) continue;
+        a.clearUpdateRanges?.();
+        a.addUpdateRange?.(0, n[l] * a.itemSize);
+        a.needsUpdate = true;
+      }
     });
   }
   k.ms.forEach((m) => (m.visible = m.count > 0));

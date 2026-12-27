@@ -16,14 +16,15 @@ const far = new Map(),
   cells = new Map();
 for (const w of workers)
   w.onmessage = ({ data }) => {
-    waiting.get(data.name)(data);
-    waiting.delete(data.name);
+    waiting.get(data.id)(data);
+    waiting.delete(data.id);
   };
 const read = (name) =>
   new Promise(async (ok) => {
-    waiting.set(name, ok);
+    const id = turn++; // 読んでいる途中の区画を、離れてまた近づいて読み直すことがあるので、名前ではなく番号で受け取る
+    waiting.set(id, ok);
     const buf = await bytes(`${name}.bin.gz`);
-    workers[turn++ % workers.length].postMessage({ name, buf }, [buf]);
+    workers[id % workers.length].postMessage({ id, name, buf }, [buf]);
   });
 async function mesh(name) {
   const d = await read(name),

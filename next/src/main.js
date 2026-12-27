@@ -1,7 +1,7 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from './core/core.js';
 import { $ } from './core/core.js';
 import * as eigo from './core/eigo.js';
-import { GATE_N, GATE_S, TREES } from './core/ledger.js';
+import { GATE_N, GATE_S, TREES, PERSON } from './core/ledger.js';
 import { U } from './environment/air.js';
 import { scene, pickLevels } from './presentation/scatter.js';
 import * as terrain from './world/terrain.js';
@@ -30,6 +30,7 @@ import './environment/sky.js';
 import * as models from './presentation/models.js';
 import * as treeshapes from './world/treeshapes.js';
 import * as cast from './people/cast.js';
+import * as toome from './people/toome.js';
 import * as legacy from './story/legacy.js';
 import * as quest from './story/quest.js';
 import * as talk from './story/talk.js';
@@ -175,6 +176,7 @@ export function frame(now, still) {
   cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up - (eye.dip || 0) + (eye.lift || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
   cam.rotation.set(eye.pitch + (eye.nod || 0), eye.yaw, 0, 'YXZ');
   cam.fov = lerp(eye.fov * (cam.aspect < 1 && !eye.tour ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
+  cam.near = far ? max(0.5, min(12, eye.up * 0.02)) : sugata.out() && !eye.room ? 0.4 : 0.15; // 高い空ほど手前を省く。省かないと、遠くの面の前後が見分けられず、屋根の下の朱い梁が瓦の上に出た（井内さん 2026-12-27「瓦屋根があかい」）
   if (eye.room) yado.camera(cam);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
@@ -229,6 +231,7 @@ tick.every('使命の始まり', 500, (f) => monban.tick(f.eye), told);
 tick.every('引き止めている人', 0, (f) => body.tick(f.dt));
 tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now().hour, (c) => clock.on(c))); // 予定の条件（東市の日・雨…）は clock.js が答える
 tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
+tick.every('遠目の人', 500, (f) => toome.tick(f.eye, f.cam.position), told);
 tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
 tick.every('羅城門の下の男', 1000, (f) => hama.tick(f.eye), told);
 tick.every('日をまたぐ話', 250, (f) => hibi.tick(f.now, f.eye, f.cam), told);
@@ -289,7 +292,6 @@ await eigo.load();
 await Promise.all([terrain.load(), clock.load(), water.load()]);
 await hoshi.load();
 season.settle(); // その日の草木の様子
-U.uTreeNear.value = TREES.near;
 U.uWillowNear.value = TREES.willow;
 U.uSlope.value = (terrain.Y(0, GATE_S) - terrain.Y(0, GATE_N)) / (GATE_S - GATE_N);
 await models.load(); // 今の版から書き出した形（牛車・人）。人の形は cast.js が読む前にそろえておく
@@ -304,13 +306,17 @@ await Promise.all([
   props.load(),
   tiles.load((p) => say(`都を建てています　${round(p * 100)}％`)),
 ]);
-life.load();
+treeshapes.bushes(green.yabu);
+await life.load();
 await street.load(); // 町の声が人の一覧を読む前に、市の人を足しておく
 ikimono.load().catch((e) => console.error('生き物を読めません', e));
 mon.load().catch((e) => console.error('門の扉を読めません', e));
 ushi.load().catch((e) => console.error('牛を読めません', e));
 uma.load().catch((e) => console.error('馬寮の馬を読めません', e));
 kagari.load();
+toome.add({ d: PERSON.reach, high: true }, (h) => cast.far(h, (c) => clock.on(c)));
+toome.add((e) => (e.fly || (e.up || 0) >= 6 ? 0 : 65), itonami.far); // 65＝itonami.js の DRAW
+toome.add(160, town.far); // 160＝town.js の DRAW
 hata.load().catch((e) => console.error('旗を読めません', e));
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）
