@@ -10,12 +10,13 @@ import * as tobu from './tobu.js';
 import * as noboru from './noboru.js';
 import * as rou from './rou.js';
 import * as leap from './leap.js';
+import * as hashira from './hashira.js';
 import * as talk from '../story/talk.js';
 import * as hoshi from '../environment/hoshi.js';
 /* 指した所へ行く：地面を押すと、そこへ向かう。向かっている間にもう一度押すたびに、歩く → 走る → 浮いて走る → もっと速く、と加速する
    途中に壁・建物・川がある時は、姿ごとのやり方で越えていく（井内さん 2026-12-27）
      鉄の童　＝地上を行く。まっすぐ行けなければ、道をさがす仕組み（omakase.js）でまわり道をする。行けない所なら、いちばん近い所まで
-     鞠の童　＝行く手にある物の高さを先に見て、飛び上がって越え、越えたら降りる（tobu.js の fly）
+     鞠の童　＝行く手にある物を、背のロケットで放物線を描いて越える（hop）。屋根へも、屋根から屋根へも放物線。同じ屋根の上は歩くか走る
      土蜘蛛　＝塀・屋根・川の向こうへ跳び移っていく。跳んで届かない高い壁は、脚で登る（noboru.js）
    屋根を押すと、三つの姿とも屋根へ跳び乗る。空中で押すと、その向きへ進む（空を押しても、向きとして受け取る）。自分で動けば、そこで終わる */
 const GEAR = [4.2, 8, 12, 20], // 押すたびの速さ（m/秒）
@@ -23,14 +24,15 @@ const GEAR = [4.2, 8, 12, 20], // 押すたびの速さ（m/秒）
   FAR = 160, // ここまでは、壁や屋根も指せる(m)
   END = 500; // 地面だけなら、ここまで指せる
 let cam = null,
-  G = null, // { x, z, y と roof（屋根の時）, gear, v いまの速さ, via 先に降りる所, route 道をたどっている間, dir 向きだけ }
-  at = null; // 光る印
+  G = null; // { x, z, y と roof（屋根の時）, gear, v いまの速さ, via 先に降りる所, route 道をたどっている間, dir 向きだけ }
 const kumo = () => sugata.kumo(),
   legs = () => (kumo() ? noboru : tobu);
 export const cam_ = (c) => (cam = c);
 export const going = () => !!G;
+let last = { gear: -1, t: -1e9 }; // 着いてすぐ次を押した時も、速さの段を続ける
 export const stop = () => {
   const r = G?.route;
+  if (G) last = { gear: G.gear, t: performance.now(), x: eye.x, z: eye.z };
   G = null;
   eye.rushTo = false;
   if (r && omakase.one()) omakase.stop();
@@ -88,18 +90,10 @@ export function to(p, fast = 0) {
   stop();
   if (omakase.on()) omakase.stop();
   if (!eye.room && !p.dir) shine(p), yane.warm(p.x, p.z, 1);
+  if (!eye.room && aloft()) legs().loosen(); // 弧の途中でも、押した向きへ替える
   G = { x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z), roof: !!p.roof, dir: !!p.dir, gear, v, px: null, yaw: eye.yaw, free: !!eye.room, near: p.near || 0.35, best: 1e9, still: 0 };
 }
-function shine(p) {
-  if (!at) {
-    at = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.55, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    at.renderOrder = 6;
-    scene.add(at);
-  }
-  at.position.set(p.x, (p.roof ? p.y + 0.12 : Y(p.x, p.z) + floorAt(p.x, p.z) + 0.06), p.z);
-  at.userData.t = 0;
-  at.visible = true;
-}
+const shine = (p) => hashira.show(p.x, p.roof ? p.y + 0.06 : ground(p.x, p.z), p.z);
 {
   const c = document.getElementById('view');
   let d = null;
@@ -111,7 +105,8 @@ function shine(p) {
     if (!q || q.bad || e.button || !cam || hypot(e.clientX - q.x, e.clientY - q.y) > 9 || performance.now() - q.t > 450 || busy()) return;
     let p = pick(e.clientX, e.clientY);
     if (!p && !eye.room && aloft()) p = { x: eye.x + (D.x / hypot(D.x, D.z)) * 60, z: eye.z + (D.z / hypot(D.x, D.z)) * 60, dir: true }; // 空中で空を押した：その向きへ
-    if (p) to(p, G ? (G.route ? Math.max(G.gear, omakase.gait()) : G.gear) + 1 : omakase.one() ? omakase.gait() + 1 : 0);
+    // 押すたびに一段ずつ速くなり、四回目がいちばん速い。そのあとは、行き先だけが替わる
+    if (p) to(p, G ? (G.route ? Math.max(G.gear, omakase.gait()) : G.gear) + 1 : omakase.one() ? omakase.gait() + 1 : performance.now() - last.t < 1500 && hypot(eye.x - last.x, eye.z - last.z) < 3 ? last.gear + 1 : 0);
     else hoshi.point(e.clientX, e.clientY, cam); // 空：星の名
   });
 }
@@ -147,20 +142,49 @@ function openSide(p) {
   }
   return null;
 }
-// ── 鞠の童：行く手 L メートルにある物を越える高さ。何も無ければ null
-function over(ux, uz, L, T) {
-  let h = null;
-  const need = (v) => (h = Math.max(h ?? -1e9, v));
-  for (let r = 0; r <= L; r += 0.4)
+// ── 鞠の童：r0 メートル先にふさぐ物がある時（r0 が無ければ、行き先 T まで）の、越えていく弧。無ければ null
+const SKY = { long: 55, high: 16 }, // 1回の弧で進む、いちばん長い距離と、いちばん高い所(m)
+  IRON = { long: 30, high: 10, arc: { g: 20, fast: 20, up: 0.8, wait: 0.08 } }; // 鉄の童：歩いて行く道が無い時だけ、塀を跳び越える。重いので低く速い
+const might = () => (sugata.kind() === 'mari' ? SKY : IRON);
+// 長さ len の弧の、途中の物の上にあける高さ。踏み切る所と降りる所の近くでは、少なくてよい
+const room = (tops, len) => tops.filter(([q]) => q > 0.4 && q < len - 0.6).map(([q, h]) => [q / len, h + 0.7 * min(1, q / 2, (len - q) / 2.5)]);
+function hop(ux, uz, r0, y, T, d) {
+  const { long: LONG, high: HIGH, arc } = might(),
+    tops = [], // [進んだ長さ, 越える高さ]
+    far = min(d, LONG);
+  let best = null,
+    open = 0;
+  const at = (r) => [eye.x + ux * r, eye.z + uz * r],
+    tryOn = (p, r) => {
+      const L = leap.arc(eye, y, p, room(tops, r), arc),
+        cost = L.h + (p === T ? -4 : 0) + r * 0.05;
+      if (L.h <= HIGH && (!best || cost < best.cost)) best = { L, cost };
+    };
+  for (let r = 0.5; r < far; r += 0.4) {
+    let h = null,
+      free = true;
     for (const s of SIDE) {
       const x = eye.x + ux * r - uz * s,
-        z = eye.z + uz * r + ux * s;
-      if (!shut(x, z, 2.3)) continue;
-      const t = yane.top(x, z);
-      need(t != null ? t + 0.9 : Y(x, z) + 1.6); // 屋根や塀の上 ／ 川や溝の上
+        z = eye.z + uz * r + ux * s,
+        t = yane.top(x, z);
+      if (t != null) h = Math.max(h ?? -1e9, t);
+      if (t != null || wallAt(x, z)) free = false;
     }
-  if (T.roof && L > 0.5) need(T.y + 0.9);
-  return h;
+    if (h != null) tops.push([r, h]);
+    open = free ? open + 0.4 : 0;
+    if (r0 == null || r < r0 || best?.L.to === T) continue;
+    const [x, z] = at(r);
+    if (open >= 1.2) tryOn({ x, z, y: ground(x, z) }, r);
+    if (best && r > r0 + 14 && best.L.h < 7) break; // 近くに降りられる所があった
+  }
+  if (d <= LONG && !G.via) tryOn(T, d);
+  else if (d <= LONG && G.via) tryOn(G.via, d);
+  if (best) return best.L;
+  // 降りられる地面が無い：屋根の上へ
+  const p = r0 != null && perch(ux, uz, r0, y, T, d);
+  if (!p) return null;
+  const q = hypot(p.x - eye.x, p.z - eye.z);
+  return leap.arc(eye, y, p, room(tops, q), arc);
 }
 // ── 土蜘蛛：r0 メートル先の壁・川・軒の切れ目を越えて、降り立つ所。[どこ] か null
 function perch(ux, uz, r0, y, T, d) {
@@ -190,12 +214,7 @@ function edge(ux, uz, L, y) {
   return null;
 }
 export function tick(dt) {
-  if (at?.visible) {
-    const t = (at.userData.t += dt);
-    at.material.opacity = Math.max(0, 0.9 - t * 0.7);
-    at.scale.setScalar(1 + t * 0.6);
-    if (t > 1.3) at.visible = false;
-  }
+  hashira.tick(dt, !!G);
   if (!G) return;
   if (busy()) return stop();
   dt = min(dt, 0.1);
@@ -217,7 +236,7 @@ export function tick(dt) {
       if (why === 'moved' || why === null) return stop();
       if (why !== 'air') {
         G.tries = (G.tries || 0) + 1;
-        if (!(G.roof && tobu.jumpTo(eye, G)) && (why === 'none' || G.tries > 1 || first(...dirTo(G), hypot(G.x - eye.x, G.z - eye.z) - 0.4) != null)) return stop();
+        if (!(G.roof && tobu.jumpTo(eye, G)) && (why === 'none' || G.tries > 1 || first(...dirTo(G), hypot(G.x - eye.x, G.z - eye.z) - 0.4) != null)) (G.over = true), (G.best = 1e9); // 歩いて行ける道が無い：まっすぐ向かって、塀を跳び越える
       }
     }
   }
@@ -226,7 +245,7 @@ export function tick(dt) {
   if (G.dir && !up) return stop(); // 向きだけを指した時は、降りたら終わり
   const flying = K === 'kumo' ? !!noboru.state()?.leap || !!noboru.state()?.hop : tobu.leaping();
   if (flying) return look(G, dt, 1.8);
-  if (K !== 'tin' && !G.seen && hypot(G.x - eye.x, G.z - eye.z) < 60 && yane.ready(G.x, G.z)) (G.seen = true), (G.via = openSide(G));
+  if ((K !== 'tin' || G.over) && !G.seen && hypot(G.x - eye.x, G.z - eye.z) < 60 && yane.ready(G.x, G.z)) (G.seen = true), (G.via = openSide(G));
   const T = G.via || G,
     d = hypot(T.x - eye.x, T.z - eye.z),
     [ux, uz] = dirTo(T),
@@ -248,7 +267,7 @@ export function tick(dt) {
   // 進めているか
   if (d < G.best - 0.25 || grab) (G.best = min(G.best, d)), (G.still = 0);
   else G.still += dt;
-  if (K === 'tin') {
+  if (K === 'tin' && !G.over) {
     if (!up) {
       if (G.roof && !(onTop && roofWay(G)) && tobu.jumpTo(eye, G)) return;
       if (onTop && G.still > 0.6 && tobu.jumpTo(eye, G)) return void (G.still = 0);
@@ -256,7 +275,7 @@ export function tick(dt) {
       if (!onTop && G.scan <= 0) {
         G.scan = 0.35;
         if (G.still > 0.5 || first(ux, uz, d - 0.4) != null) {
-          if ((G.tries || 0) > 2) return stop();
+          if ((G.tries || 0) > 2) return void (G.over = true);
           G.route = true;
           G.still = 0;
           G.best = 1e9;
@@ -265,11 +284,15 @@ export function tick(dt) {
         }
       }
     }
-  } else if (K === 'mari') {
-    if (!(onTop && T.roof && roofWay(T)) && !G.low) {
-      if (T.roof && !up && tobu.jumpTo(eye, T)) return;
-      const h = G.still > 1.2 ? y + 3 : over(ux, uz, min(d, 5 + G.v * 2.4), T);
-      if (h != null) tobu.fly(eye, h);
+  } else if (K !== 'kumo') {
+    if (!up && !G.low && !(onTop && T.roof && roofWay(T))) {
+      const L = 3 + G.v * 0.45,
+        r = onTop ? edge(ux, uz, min(L, d), y) : first(ux, uz, min(L, d), 2.3),
+        go = r != null || (T.roof && d < 26) || G.still > 1.2;
+      if (go) {
+        const q = hop(ux, uz, r, y, T, d);
+        if (q && tobu.flyArc(eye, q)) return void (G.still = 0);
+      }
     }
   } else if (!up && !grab && !G.low) {
     const L = 2 + G.v * 0.4,

@@ -104,13 +104,28 @@ glow=vM>5.?C*.85:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.5
   const ix = (re) => H.bones.flatMap((b) => (re.test(b.name) ? [b.slot] : [])),
     mid = Array.from({ length: B }, () => [0, 0, 0]), // 部品の真ん中（動かす前。今の版の単位）
     cnt = new Float32Array(B),
+    low = (H.low = []), // 足のいちばん低い点（はねを小さくする時に使う）
     right = (re) => ix(re).find((i) => mid[i][0] > 0); // 扇を持つほうの手
   for (let i = 0; i < nv; i++) {
     const b = H.bones[part[i]].slot;
     cnt[b]++;
+    if (/^(足|つま先|踵|靴)/.test(H.bones[part[i]].name) && (!low[b] || pos[i * 3 + 1] < low[b][3])) low[b] = [...[0, 1, 2].map((c) => (pos[i * 3 + c] / 32767) * H.unit), pos[i * 3 + 1]];
     for (let c = 0; c < 3; c++) mid[b][c] += (pos[i * 3 + c] / 32767) * H.unit;
   }
   mid.forEach((q, i) => q.forEach((v, c) => (q[c] = v / max(1, cnt[i]))));
+  // 土蜘蛛の六本の脚：腿の付け根（車輪からいちばん遠い所）と膝。体を低くする時に使う
+  const legs = (H.wheels || []).map((w) => {
+      const thigh = ix(new RegExp('^' + w.key + '腿')),
+        far = [];
+      for (let i = 0; i < nv; i++) if (H.bones[part[i]].slot === thigh[0]) far.push([0, 1, 2].map((c) => (pos[i * 3 + c] / 32767) * H.unit));
+      far.sort((a, b) => Math.hypot(b[0] - w.p[0], b[2] - w.p[2]) - Math.hypot(a[0] - w.p[0], a[2] - w.p[2]));
+      const top = far.slice(0, max(1, floor(far.length * 0.08)));
+      return { thigh, shin: ix(new RegExp('^' + w.key + '(脛|膝)')), knee: ix(new RegExp('^' + w.key + '膝'))[0], wheel: ix(new RegExp('^' + w.key + '車輪'))[0], hip: [0, 1, 2].map((c) => top.reduce((s, q) => s + q[c], 0) / top.length), axle: w.p };
+    }),
+    onLeg = new Set((H.wheels || []).flatMap((w) => ix(new RegExp('^' + w.key + '(腿|脛|膝|車輪)'))));
+  steady(kind, H, fr, mid, ix);
+  if (kind === 'tin') brace(H, fr, mid);
+  mesh.add(outline(kind, H, g, uni, { pos, nor, idx, part }));
   return {
     kind, H, fr, now, tex, mesh, B,
     from: new Float32Array(B * 12), // 動きが替わる時の、替わる前の姿
@@ -120,11 +135,143 @@ glow=vM>5.?C*.85:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.5
     spin: 0, // 車輪の回り（player/sugata.js）
     wheels: (H.wheels || []).map((w) => ({ p: new THREE.Vector3(...w.p), d: new THREE.Vector3(...w.d).normalize(), at: ix(new RegExp('^' + w.key + '車輪')) })),
     mid,
-    part: kind === 'kumo' ? { head: ix(/^顔の球/)[0], eyes: ix(/^[右左]目\s/), eyesAll: ix(/^([右左]目|[右左](笑い|閉じ)目)\s/), mouth: ix(/^口\s/), palms: ix(/^[右左]掌/) } : {
+    legs,
+    trunk: mid.map((q, i) => (onLeg.has(i) ? 0 : q[2] < -4 ? 2 : 1)), // 1＝前の体、2＝腹、0＝脚
+    low: 0, // 速さで低く構える度合い
+    dip: 0, // 重さで沈む度合い
+    part: kind === 'kumo' ? { head: ix(/^顔の球/)[0], eyes: ix(/^[右左]目\s/), eyesAll: ix(/^([右左]目|[右左](笑い|閉じ)目)\s/), mouth: ix(/^口\s/), palms: ix(/^[右左]掌/), lens: ix(/^[右左]ライトのレンズ/), tail: ix(/^[右左]テールランプ/) } : {
       head: ix(/^頭\s/)[0], face: ix(/^顔パネル/)[0], torso: ix(/^胴\s/)[0], eyes: ix(/^目\s/), shut: ix(/^閉じ目/), smile: ix(/^笑い目/), mouth: ix(/^口スリット/), talk: ix(/^話す口/), lit: ix(/^(目|閉じ目|笑い目|ピンチ目|口スリット|話す口|困り口)\s/),
+      jets: ix(/^ロケット/), // 鞠の童の背の筒（左右）
       wrist: right(/^手首ブロック/), grip: [right(/^ジョー前/), right(/^中指/), right(/^薬指/)], palms: ix(/^ジョー前/),
     },
   };
+}
+// 歩きとスキップの上体を落ち着かせる：足は動かしたまま、胴の左右のゆれ・傾き・首ふり・はねを小さくする（井内さん 2026-12-27「徒歩、スキップ、走行でガタガタ揺らすのなし」）
+// 速く進むほどコマが速く回るので、元のゆれのままだと体が震えて見える
+const KEEP = 0.22; // 残すゆれ
+function steady(kind, H, fr, mid, ix) {
+  const S = H.slots * 12,
+    body = ix(kind === 'kumo' ? /^腹ポッド/ : /^胴\s/)[0],
+    head = kind === 'kumo' ? null : ix(/^頭\s/)[0],
+    p = new THREE.Vector3(),
+    q = new THREE.Vector3(),
+    M = new THREE.Matrix4(),
+    A = new THREE.Matrix4(),
+    cut = 1 - KEEP,
+    ang = (f, j, a, b) => Math.atan2(fr[f + j * 12 + a], fr[f + j * 12 + b]);
+  for (const name of ['walk', 'run']) {
+    const C = H.clips[name];
+    if (!C) continue;
+    const frames = Array.from({ length: C.n }, (_, i) => (C.at + i) * S),
+      ys = frames.map((f) => at3(fr.subarray(f, f + S), body, mid[body], p).y),
+      floorY = min(...ys);
+    // 頭といっしょに動く部品（顔・触角など）
+    const rel = (f, j) => get(fr, f + head * 12, new THREE.Matrix4()).invert().multiply(get(fr, f + j * 12, new THREE.Matrix4())).elements,
+      withHead = head == null ? [] : Array.from({ length: H.slots }, (_, j) => j).filter((j) => fr[frames[0] + j * 12] && [5, 11, 20].every((k) => rel(frames[0], j).every((v, i) => Math.abs(v - rel(frames[k % C.n], j)[i]) < 0.02)));
+    frames.forEach((f, n) => {
+      const all = (T) => {
+        for (let j = 0; j < H.slots; j++) if (fr[f + j * 12] || fr[f + j * 12 + 1] || fr[f + j * 12 + 2]) put(fr, f + j * 12, get(fr, f + j * 12, M).premultiply(T));
+      };
+      all(A.makeRotationZ(-ang(f, body, 4, 0) * cut));
+      if (kind === 'kumo') all(A.makeRotationY(-ang(f, body, 2, 10) * cut));
+      at3(fr.subarray(f, f + S), body, mid[body], p);
+      const hop = max(0, ys[n] - floorY); // はねた高さ。足が地面にめりこまない分だけ下げる
+      let low = 1e9;
+      for (let j = 0; j < H.slots; j++) if (H.low?.[j]) low = min(low, at3(fr.subarray(f, f + S), j, H.low[j], q).y);
+      all(A.makeTranslation(-p.x * cut, -min(hop * cut, low < 1e8 ? max(0, low) : 0), 0));
+      if (head == null) return;
+      at3(fr.subarray(f, f + S), head, [mid[head][0], mid[head][1] - 16, mid[head][2]], p); // 首の付け根
+      A.makeTranslation(p.x, p.y, p.z).multiply(W2.makeRotationZ(-ang(f, head, 4, 0) * cut)).multiply(W3.makeRotationY(-ang(f, head, 2, 10) * cut)).multiply(M.makeTranslation(-p.x, -p.y, -p.z));
+      const T = A.clone();
+      for (const j of withHead) put(fr, f + j * 12, get(fr, f + j * 12, M).premultiply(T));
+    });
+  }
+}
+// 鉄の童が浮いて走る構え：腰を落とし、膝を前へ出して足を開き、足の裏を地面へ向ける。上体の前への傾きと腕は今の版の HEIAN_HOVER_POSE のまま（井内さん 2026-12-27「ドムの様にしっかりと腰を入れて構えて姿勢を低く」）
+const BRACE = { down: 9, back: 17, lean: 0.12, foot: [27, 9.5, 23], knee: [33, 20, 40], step: 5, out: 0.22 }; // 体の単位。step＝左足を前、右足をうしろへずらす分
+function brace(H, fr, mid) {
+  const f = H.clips.hover.at * H.slots * 12,
+    M = new THREE.Matrix4(),
+    legs = new Set(),
+    of = (re, s) => H.bones.filter((b) => re.test(b.name) && Math.sign(mid[b.slot][0]) === s).map((b) => b.slot),
+    p = new THREE.Vector3();
+  for (const s of [1, -1]) {
+    const balls = of(/^脚玉/, s).sort((a, b) => mid[b][1] - mid[a][1]),
+      feet = of(/^(足|つま先)/, s),
+      top = at3(fr.subarray(f), balls[0], mid[balls[0]], p).clone(),
+      dz = -s * BRACE.step,
+      A = [top.x, top.y - BRACE.down, top.z],
+      K = [BRACE.knee[0] * s, BRACE.knee[1], BRACE.knee[2] + dz],
+      E = [BRACE.foot[0] * s, BRACE.foot[1], BRACE.foot[2] + dz];
+    balls.forEach((j, i) => {
+      const t = i / (balls.length - 1),
+        q = [0, 1, 2].map((c) => A[c] * (1 - t) ** 2 + 2 * K[c] * t * (1 - t) + E[c] * t * t - mid[j][c]);
+      put(fr, f + j * 12, M.makeTranslation(q[0], q[1], q[2] - BRACE.back));
+      legs.add(j);
+    });
+    const a = mid[balls.at(-1)];
+    for (const j of feet) {
+      put(fr, f + j * 12, M.makeTranslation(E[0], E[1], E[2] - BRACE.back).multiply(W2.makeRotationY(s * BRACE.out)).multiply(W3.makeTranslation(-a[0], -a[1], -a[2])));
+      legs.add(j);
+    }
+  }
+  const up = new THREE.Matrix4().makeTranslation(0, 30 - BRACE.down, 13 - BRACE.back).multiply(W2.makeRotationX(BRACE.lean)).multiply(W3.makeTranslation(0, -30, -13));
+  for (let j = 0; j < H.slots; j++) if (!legs.has(j) && (fr[f + j * 12] || fr[f + j * 12 + 1] || fr[f + j * 12 + 2])) put(fr, f + j * 12, get(fr, f + j * 12, M).premultiply(up));
+}
+// 体のまわりの黒い線：裏返した同じ形を、画面の上で 1.5 画素だけ太らせて、うしろに描く（色・太さ・除く部品は、今の版の tinRobotOutline のまま）
+const LINE = { px: 1.5, color: 1709072, no: { tin: /バネ|目|口|顔|メーター|リベット|^PC/, kumo: /目|口|線|グリル|排気|スリット|レンズ|ランプ|ボルト|穴|羽|ヒンジ|取っ手/ } };
+function outline(kind, H, g, uni, { pos, nor, idx, part }) {
+  const nv = part.length,
+    ok = H.bones.map((b) => !(LINE.no[kind] || LINE.no.tin).test(b.name)),
+    sum = new Map(),
+    keys = new Array(nv),
+    on = new Float32Array(nv * 3);
+  let v = 0;
+  H.bones.forEach((b, k) => {
+    const lo = [1e9, 1e9, 1e9],
+      hi = [-1e9, -1e9, -1e9];
+    for (let i = v; i < v + b.n; i++) for (let c = 0; c < 3; c++) (lo[c] = min(lo[c], pos[i * 3 + c])), (hi[c] = max(hi[c], pos[i * 3 + c]));
+    if ((max(...hi.map((h, c) => h - lo[c])) / 32767) * H.unit < 3) ok[k] = false; // 小さな部品には付けない
+    v += b.n;
+  });
+  // 同じ場所の点は、向きを平均する（角で線が切れないように）
+  for (let i = 0; i < nv; i++) {
+    const k = (keys[i] = part[i] + '_' + pos[i * 3] + '_' + pos[i * 3 + 1] + '_' + pos[i * 3 + 2]),
+      s = sum.get(k) || [0, 0, 0];
+    for (let c = 0; c < 3; c++) s[c] += nor[i * 3 + c];
+    sum.set(k, s);
+  }
+  for (let i = 0; i < nv; i++) {
+    const s = sum.get(keys[i]),
+      l = Math.hypot(...s) || 1;
+    for (let c = 0; c < 3; c++) on[i * 3 + c] = s[c] / l;
+  }
+  const tri = [];
+  for (let i = 0; i < idx.length; i += 3) if (ok[part[idx[i]]]) tri.push(idx[i], idx[i + 1], idx[i + 2]);
+  const h = new THREE.BufferGeometry();
+  for (const k of ['position', 'aB']) h.setAttribute(k, g.attributes[k]);
+  h.setAttribute('normal', new THREE.BufferAttribute(on, 3));
+  h.setIndex(new THREE.BufferAttribute(new Uint32Array(tri), 1));
+  const res = new THREE.Vector2(1, 1),
+    m = new THREE.ShaderMaterial({
+      uniforms: { ...uni, uRes: { value: res }, uPx: { value: 1.5 }, uC: { value: hex(LINE.color) } },
+      side: THREE.BackSide,
+      vertexShader: `attribute float aB;uniform highp sampler2D uPose;uniform float uUnit,uPx;uniform vec2 uRes;
+void main(){int b0=int(aB+.002)*3;float bu=max(0.,aB-float(b0/3));vec4 p4=vec4(position*uUnit,1.),r0=texelFetch(uPose,ivec2(b0,0),0),r1=texelFetch(uPose,ivec2(b0+1,0),0),r2=texelFetch(uPose,ivec2(b0+2,0),0);
+if(bu>.003){r0=mix(r0,texelFetch(uPose,ivec2(b0+3,0),0),bu);r1=mix(r1,texelFetch(uPose,ivec2(b0+4,0),0),bu);r2=mix(r2,texelFetch(uPose,ivec2(b0+5,0),0),bu);}
+vec3 n=normalize(vec3(dot(r0.xyz,normal),dot(r1.xyz,normal),dot(r2.xyz,normal))+vec3(0.,1e-5,0.)),P=vec3(dot(r0,p4),dot(r1,p4),dot(r2,p4))+n*.11;
+vec4 q=modelViewMatrix*vec4(P,1.);gl_Position=projectionMatrix*q;if(gl_Position.w>0.){vec4 e=projectionMatrix*(q+vec4(normalize(normalMatrix*n),0.)*(.05*max(.01,-q.z)));
+if(e.w>0.){vec2 d=(e.xy/e.w-gl_Position.xy/gl_Position.w)*uRes;float l=length(d);if(l>1e-4)gl_Position.xy+=d/l*uPx*2./uRes*gl_Position.w;}}}`,
+      fragmentShader: 'uniform vec3 uC;void main(){gl_FragColor=vec4(uC,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+    }),
+    line = new THREE.Mesh(h, m);
+  line.name = '外形線';
+  line.frustumCulled = false;
+  line.onBeforeRender = (r) => {
+    r.getDrawingBufferSize(res);
+    m.uniforms.uPx.value = LINE.px * r.getPixelRatio();
+  };
+  return line;
 }
 // 体を1コマ動かす。clip＝動きの名前、t＝その動きの中の秒（loop は何周目かの小数）。face＝{ smile, talk }
 export function pose(o, clip, t, dt, face = {}) {
@@ -147,6 +294,7 @@ export function pose(o, clip, t, dt, face = {}) {
     o.now[k] = w >= 1 ? v : o.from[k] * (1 - w) + v * w;
   }
   if (o.kind === 'kumo') {
+    crouch(o);
     wheels(o);
     wink(o, C, dt, face);
     o.tex.needsUpdate = true;
@@ -170,6 +318,41 @@ export function pose(o, clip, t, dt, face = {}) {
   if (face.smile) set(P.eyes, false), set(P.shut, false), set(P.smile, true);
   for (const j of P.lit) fwd(j, 1.9); // 顔の前の黒い板（今の版では半分すける）の、すぐ前に出して見せる
   o.tex.needsUpdate = true;
+}
+// 土蜘蛛の体を低くする：車輪は地面に置いたまま、体を下げ、腿と脛をそのぶん曲げる。腹は、うしろを下げる
+const V = Array.from({ length: 8 }, () => new THREE.Vector3()),
+  QQ = new THREE.Quaternion();
+const at3 = (a, j, p, out) => out.set(a[j * 12] * p[0] + a[j * 12 + 1] * p[1] + a[j * 12 + 2] * p[2] + a[j * 12 + 3], a[j * 12 + 4] * p[0] + a[j * 12 + 5] * p[1] + a[j * 12 + 6] * p[2] + a[j * 12 + 7], a[j * 12 + 8] * p[0] + a[j * 12 + 9] * p[1] + a[j * 12 + 10] * p[2] + a[j * 12 + 11]);
+function crouch(o) {
+  const down = min(4.2, 3.4 * o.low + 3.4 * o.dip);
+  if (down < 0.02) return;
+  const a = o.now,
+    turn = (from, to, p, q) => W1.makeTranslation(q.x, q.y, q.z).multiply(W2.makeRotationFromQuaternion(QQ.setFromUnitVectors(from, to))).multiply(W3.makeTranslation(-p.x, -p.y, -p.z)); // p のまわりに from→to へ回し、p を q へ移す
+  for (const L of o.legs) {
+    if (!L.thigh.length || L.knee == null) continue;
+    const [H0, K0, W0, H1, K1, e, u, v] = V;
+    at3(a, L.thigh[0], L.hip, H0);
+    at3(a, L.knee, o.mid[L.knee], K0);
+    at3(a, L.wheel, L.axle, W0);
+    H1.copy(H0).setY(H0.y - down);
+    const l1 = H0.distanceTo(K0),
+      l2 = K0.distanceTo(W0);
+    e.subVectors(W0, H1);
+    const d = min(e.length(), l1 + l2 - 0.01),
+      s = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    e.normalize();
+    u.subVectors(K0, H1).addScaledVector(e, -u.dot(e)).normalize();
+    K1.copy(H1).addScaledVector(e, s).addScaledVector(u, Math.sqrt(max(0, l1 * l1 - s * s)));
+    const A = new THREE.Matrix4().copy(turn(u.subVectors(K0, H0).normalize(), v.subVectors(K1, H1).normalize(), H0, H1));
+    const B = new THREE.Matrix4().copy(turn(u.subVectors(K0, W0).normalize(), v.subVectors(K1, W0).normalize(), W0, W0));
+    for (const j of L.thigh) put(a, j * 12, get(a, j * 12, W1).premultiply(A));
+    for (const j of L.shin) put(a, j * 12, get(a, j * 12, W1).premultiply(B));
+  }
+  const belly = new THREE.Matrix4().makeTranslation(0, 30 - down, -4).multiply(W2.makeRotationX(-0.15 * o.low - 0.05 * o.dip)).multiply(W3.makeTranslation(0, -30, 4));
+  o.trunk.forEach((k, j) => {
+    if (k === 1) a[j * 12 + 7] -= down;
+    else if (k === 2 && (a[j * 12] || a[j * 12 + 1] || a[j * 12 + 2])) put(a, j * 12, get(a, j * 12, W1).premultiply(belly));
+  });
 }
 // 土蜘蛛の車輪を、進んだぶんだけ回す
 const W1 = new THREE.Matrix4(),

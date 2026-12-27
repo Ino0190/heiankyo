@@ -98,28 +98,30 @@ export function jumpTo(eye, p) {
   const y = A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z);
   if (!can() || (A && !A.on) || !yane.ready(p.x, p.z) || !leap.reach(eye, y, p)) return false;
   rise0(eye, y);
-  A.leap = leap.plan(eye, y, p);
+  A.leap = sugata.mari() ? leap.arc(eye, y, p) : leap.plan(eye, y, p);
   A.on = false;
   bus.emit('sfx', { k: sugata.mari() ? 'mari.fuku' : 'uku.off' });
   return true;
 }
-// 指した所へ行く途中の、鞠の童の飛び方（yubi.js が毎コマ呼ぶ）：高さ h まで上がって、そこを保つ。呼ばれなくなると、ふわりと降りる。息は使わない
-export function fly(eye, h) {
+// 鞠の童：弧 L（leap.js の arc）に沿って跳ぶ
+export function flyArc(eye, L) {
   eyeNow = eye;
-  if (!can() || !sugata.mari() || !yane.ready(eye.x, eye.z)) return false;
-  const y = A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z);
-  if (!A || A.on) {
-    rise0(eye, y);
-    A.on = false;
-    A.leap = null;
-    A.vy = max(A.vy, 3);
-    A.go = way.push();
-    bus.emit('sfx', { k: 'mari.fuku' });
-    bus.emit('deed', { k: 'tobu' });
-  }
-  A.auto = h;
+  if (!can() || (A && !A.on)) return false;
+  rise0(eye, L.y);
+  A.leap = L;
+  A.on = false;
+  bus.emit('sfx', { k: sugata.mari() ? 'mari.fuku' : 'uku.off' });
+  bus.emit('deed', { k: 'tobu' });
   return true;
 }
+// 弧の途中で、行き先を替える（空中で画面を押した時）
+export function loosen() {
+  if (!A?.leap) return;
+  const q = leap.loose(A.leap);
+  Object.assign(A, { leap: null, vy: q.vy, go: q.go });
+}
+// 背のロケットの炎の強さ（0〜1）：上がる間は強く、降りる間は細く
+export const thrust = () => (!A || A.on ? 0 : A.vy > 0 || held ? 1 : 0.45);
 export const footY = () => (A ? A.y : null);
 export const leaping = () => !!A?.leap;
 export const onRoof = () => !!(A?.on && A.roof);
@@ -155,7 +157,7 @@ export function slope(yaw, y, h, MOST = 1.75) { // MOST＝これより急なら�
     };
   return { p: -Math.atan(run(fx, fz)), r: Math.atan(run(fz, -fx)) };
 }
-// 鞠の童が屋根に立つ時の傾き
+// 屋根に立つ時の傾き（鉄の童）。鞠の童は、屋根でもまっすぐ立つ（player/sugata.js。井内さん 2026-12-27）
 export const tilt = (eye, yaw) => (A?.on && A.roof ? slope(yaw, A.y, (x, z) => under(eye.x + x, eye.z + z, A.y)[0]) : { p: 0, r: 0 });
 const R0 = 0.3;
 const clear = (x, z, y) => {
@@ -243,10 +245,8 @@ export function tick(dt, eye) {
       if (A.vy < R.vy) A.vy = min(R.vy, A.vy + (R.acc + R.g) * dt);
       if ((huff -= dt) < 0) (huff = R.puff), bus.emit('sfx', { k: 'mari.iki' });
     }
-    if (A.auto != null && A.lift == null) A.vy += (max(-5, min(LIFT, (A.auto - A.y) * 2.6)) - A.vy) * min(1, dt * 7);
-    else if (A.lift != null && A.y < A.lift) A.vy = max(A.vy, min(LIFT, 2 + (A.lift - A.y) * 6)); // 息は使わない
+    if (A.lift != null && A.y < A.lift) A.vy = max(A.vy, min(LIFT, 2 + (A.lift - A.y) * 6)); // 息は使わない
     else A.vy = max(P().fall, A.vy - P().g * dt);
-    A.auto = null;
     let y = A.y + A.vy * dt;
     const u = yane.under(eye.x, eye.z);
     if (A.vy > 0 && u != null && A.y + 1.9 < u && y + TALL > u) (y = max(A.y, u - TALL)), (A.vy = 0); // 軒裏・天井に頭がつく

@@ -4,6 +4,7 @@ import * as tehodoki from './tehodoki.js';
 import * as meguri from '../story/meguri.js';
 import * as talk from '../story/talk.js';
 import * as controls from '../player/controls.js';
+import * as hoshi from '../environment/hoshi.js';
 import * as rokuga from './rokuga.js';
 /* ☰ の窓：画質・劇画の見た目・見どころめぐり・練習（今の版の ☰ の品書きのうち、こちらに無かった物） */
 const KEY = 'heian2-gashitsu';
@@ -58,6 +59,8 @@ function draw() {
     el('h3', '見た目'),
     row([['ふつう', !G.on, set({ on: false })], ['劇画', G.on, set({ on: true })]]),
     ...(G.on ? [row(gekiga.LINES.map(([t], i) => ['線 ' + t, G.line === i + 1, set({ line: i + 1 })])), row(gekiga.TONES.map((t, i) => [t, G.tone === i, set({ tone: i })]))] : []),
+    el('h3', '夜空'),
+    row([['星だけ', !hoshi.seiza(), () => (hoshi.setSeiza(false), draw())], ['星座も出す', hoshi.seiza(), () => (hoshi.setSeiza(true), draw())]]),
     el('h3', '町の声'),
     row(Object.entries(talk.VOICES).map(([k, v]) => [v.ja, k === talk.voice().k, () => (talk.setVoice(k), draw())])),
     el('h3', '見回す向き'),

@@ -32,6 +32,8 @@ export const U = {
   uYako: new THREE.Vector4(0, 0, 0, 0), // 百鬼夜行（x・z＝列の真ん中の場所、z＝この内の通行人は隠れる距離、w＝1 通っている）。story/hyakki.js が書く
   uCar: Array.from({ length: 4 }, () => new THREE.Vector4(1e9, 1e9, 0, 0)), // 近くを行く牛車と荷車（x・z＝場所の x・z、z・w＝進む向き）。people/yield.js が書き、歩く人が道を譲る
   uHi: Array.from({ length: 6 }, () => new THREE.Vector4(0, -1e6, 0, 0)), // 近い松明6本（炎の場所と、明るさ）。street.js が書き、人と牛車の体を照らす
+  uHeadA: Array.from({ length: 2 }, () => new THREE.Vector4()), // 土蜘蛛の前照灯（場所と、明るさ）。player/tomoshi.js が書く
+  uHeadD: Array.from({ length: 2 }, () => new THREE.Vector3(0, 0, 1)), // その向き
   uHalt: Array.from({ length: 4 }, () => new THREE.Vector4()), // 朱雀大路の牛車16台が、土蜘蛛を恐れて止まっていた秒（4台ずつ。people/yield.js が書く）
   uPace: Array.from({ length: 4 }, () => new THREE.Vector4(1, 1, 1, 1)), // その牛車の歩み（1 歩く〜0 止まる）
   uBeat: 0, // 踊りの拍（1＝手足が左右1回）
@@ -78,6 +80,16 @@ void seeThrough(vec3 w){if(uSee.w<=0.)return;vec3 e=cameraPosition,a=uSee.xyz-e,
   float r=length(p-a*t),wide=mix(3.6,1.6,smoothstep(.35,1.,t/L)),k=1.-smoothstep(wide*.72,wide,r);k=max(k,1.-smoothstep(1.4,2.6,length(p)));k*=smoothstep(L-.55,L-1.1,t)*uSee.w;
   if(k<=0.)return;float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));if(n<k*1.02)discard;}
 `;
+// 土蜘蛛の二つの前照灯：車の前照灯のように、横に広く、上は途中で切れる明かり。どの素材も、その場で照らされる
+const HEADS = `
+uniform vec4 uHeadA[2];uniform vec3 uHeadD[2];
+vec3 heads(vec3 p,vec3 n,vec3 c){vec3 s=vec3(0.);if(uHeadA[0].w<=0.)return s;
+  for(int i=0;i<2;i++){vec3 v=p-uHeadA[i].xyz,D=uHeadD[i];float d=length(v);if(d>75.||d<.05)continue;v/=d;float f=dot(v,D);if(f<.2)continue;
+    vec3 r=normalize(vec3(-D.z,0.,D.x));float a=dot(v,r)/f,u=(v.y-D.y)/f;
+    float w=exp(-a*a/.036)+.22*exp(-a*a/.25),h=(1.-smoothstep(.05,.2,u))*exp(-pow(max(0.,-u)/.42,2.));
+    s+=vec3(1.,.90,.70)*w*h*uHeadA[i].w*pow(max(dot(n,-v),0.),.5)*(1.-smoothstep(30.,75.,d))*5.5/(1.+d*d*.012);}
+  return s*(c*.95+.012);}
+`;
 export function dress(m, { head = '', fhead = '', move = '', paint = '', tile = false, uni = null, see = true } = {}) {
   m.onBeforeCompile = (s) => {
     const lit = s.fragmentShader.includes('#include <lights_fragment_begin>');
@@ -113,7 +125,7 @@ vW=(modelMatrix*w4).xyz;vL=position;vM=aM;vQ=uv;vI=I;vH=${tile ? 'aH*.01' : 'P.y
       .replace(
         '#include <common>',
         `#include <common>
-varying vec3 vW,vL;varying float vM,vI,vH;varying vec2 vQ;${AIR}${see ? SEE : ''}${fhead}`,
+varying vec3 vW,vL;varying float vM,vI,vH;varying vec2 vQ;${AIR}${HEADS}${see ? SEE : ''}${fhead}`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -122,7 +134,7 @@ diffuseColor.rgb=C;normal=normalize((viewMatrix*vec4(wn,0.)).xyz);`,
       )
       .replace(
         '#include <opaque_fragment>',
-        `outgoingLight+=glow;outgoingLight=air(outgoingLight,vW);
+        `outgoingLight+=glow+heads(vW,wn,diffuseColor.rgb);outgoingLight=air(outgoingLight,vW);
 #include <opaque_fragment>`,
       );
   };
