@@ -85,6 +85,7 @@ import * as kao from './story/kao.js';
 import * as odou from './story/odou.js';
 import * as mon from './world/mon.js';
 import * as ushi from './world/ushi.js';
+import * as uma from './world/uma.js';
 import * as fuda from './story/fuda.js';
 import * as dekigoto from './story/dekigoto.js';
 import * as tsuzuki from './ui/tsuzuki.js';
@@ -242,6 +243,7 @@ tick.every('宿', 0, (f) => yado.tick(f.now, f.dt), told);
 tick.every('お堂', 0, (f) => odou.tick(f.now, f.dt, f.eye), told);
 tick.every('夜の門', 500, (f) => mon.tick(f.eye));
 tick.every('動く牛', 0, (f) => ushi.tick(f.now, f.dt, f.eye));
+tick.every('馬寮の馬', 0, (f) => uma.tick(f.dt, f.eye));
 tick.every('町の営み', 0, (f) => itonami.tick(f.now, f.eye), told);
 tick.every('町の声', 0, (f) => voices.tick(f.now, f.eye, f.cam), told); // 「話す相手」より先（出した吹き出しを同じコマで置く）
 tick.every('凧', 0, (f) => tako.tick(f.now, f.dt, f.eye), told);
@@ -307,6 +309,7 @@ await street.load(); // 町の声が人の一覧を読む前に、市の人を�
 ikimono.load().catch((e) => console.error('生き物を読めません', e));
 mon.load().catch((e) => console.error('門の扉を読めません', e));
 ushi.load().catch((e) => console.error('牛を読めません', e));
+uma.load().catch((e) => console.error('馬寮の馬を読めません', e));
 kagari.load();
 hata.load().catch((e) => console.error('旗を読めません', e));
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
@@ -394,6 +397,7 @@ window.heian = {
   odou,
   mon,
   ushi,
+  uma,
   dekigoto,
   kyou,
   yomawari,

@@ -16,13 +16,13 @@ const DRAW = 65,
   NEAR = 17, // 今の版の姿で見せる距離
   CAP = 56, // 同時に描く人
   ARM = 0.35, // 近くの姿の、腕の付け根から手のひらまで
-  KINDS = ['女', '庶', '官', '童', '房0', '房1', '房2', '房3']; // 房＝後宮の女官（重ねの色ごと）
+  KINDS = ['女', '庶', '官', '童', '僧', '房0', '房1', '房2', '房3']; // 房＝後宮の女官（重ねの色ごと）
 // 仕事 → [しぐさの番号, 座る・しゃがむ深さ(m), 道具, 雨でも外にいる]
 const JOB = {
   talk: [4, 0], play: [0, 0], wash: [1, 0.3, 'tub'], well: [3, 0, 'pail'], gaze: [0, 0], groom: [6, 0], sweep: [2, 0, 'broom'], cook: [1, 0.26, 0, 1], drill: [5, 0, 'spear'], drillLead: [4, 0], meal: [6, 0.42, 'bowl', 1],
   unload: [7, 0, 'sack'], commute: [0, 0], kid: [0, 0], potter: [6, 0.4, 0, 1], stack: [6, 0], saw: [6, 0], hammer: [3, 0.26, 'mallet'], carry: [7, 0, 'sack'], raft: [6, 0], paper: [1, 0], dry: [1, 0], herb: [1, 0.3], wait: [0, 0], sit: [0, 0.42],
   weave: [6, 0.42, 0, 1], sew: [6, 0.42, 0, 1], riceCarry: [7, 0, 'sack'], 'carry-timber': [7, 0, 'beam'], 'carry-sake': [7, 0, 'sack'], 'carry-leaf': [7, 0, 'sack'], sakeStir: [6, 0, 0, 1], gateClerk: [6, 0], messenger: [0, 0], chop: [3, 0, 'axe'],
-  guard: [0, 0, 'hoko', 1], court0: [0, 0, 0, 1], court1: [0, 0, 0, 1], court2: [0, 0, 0, 1], court3: [0, 0, 0, 1],
+  guard: [0, 0, 'yumi', 1], tatsu: [0, 0], yuku: [0, 0], court0: [0, 0, 0, 1], court1: [0, 0, 0, 1], court2: [0, 0, 0, 1], court3: [0, 0, 0, 1],
 };
 export const jobOf = (role) => JOB[role] || DESK;
 const DESK = [6, 0.42, 'desk', 1]; // 役所の書き物・読み物・薬など、ほかの仕事はみな手もとの仕事
@@ -35,8 +35,10 @@ let D = null,
   nextPick = 0;
 // 重ねの色 [表着, 中, 裳]（今の版の layerColors）
 const KASANE = [[9390701, 12750198, 14267533], [5860176, 9016172, 12691565], [7034491, 10319249, 13673101], [5401976, 7967904, 12365454]];
-// 門と陣に立つ衛士36人と、後宮の渡廊を行き来する女官8人（data/shirushi.json）。町の営みの名簿の後ろに足す
-function miyabito(d, { eji, nyokan }) {
+// 役ごとの、外にいる時刻。門の衛士は夜も立つ
+const HOURS = { 僧: [4, 19], 馬部: [5, 19], 庶民: [5, 20] };
+// 門と陣に立つ衛士36人、後宮の渡廊を行き来する女官8人、役所の門前の史生・馬寮の馬部・大学寮の儒者・東寺と西寺の僧など（data/shirushi.json）。町の営みの名簿の後ろに足す
+function miyabito(d, { eji, nyokan, hito }) {
   const names = Object.keys(d.roles),
     all = [[0, 24]],
     add = (role, who, ...rest) => {
@@ -44,6 +46,10 @@ function miyabito(d, { eji, nyokan }) {
       d.list.push([names.indexOf(role), ...rest]);
     };
   for (const [, x, z, face] of eji) add('guard', '衛士', x, z, face, 0, 0, 13616296, 0, 0, 0, 0, 0);
+  for (const [who, x, z, face, c, axis, half, v] of hito) {
+    const w = half ? { w: axis === 'x' ? [x - half, z, x + half, z, v] : [x, z - half, x, z + half, v] } : 0;
+    add(w ? 'yuku' : 'tatsu', who, x, z, face, 0, 0, c, 0, who, [HOURS[who] || [6, 18]], w, 0);
+  }
   nyokan.forEach(([ax, az, bx, bz], i) => {
     const k = i >> 1; // 1つの廊に2人
     add('court' + k, '女房', (ax + bx) / 2, (az + bz) / 2, 0, 0, 1, KASANE[k][0], 0, 0, 0, { w: [ax, az, bx, bz, 1], half: i % 2 }, 0);
@@ -60,10 +66,10 @@ export async function load(shirushi) {
       kid = !!(f & 2),
       lady = !!(f & 1),
       call = who || d.roles[role].who || (kid ? '童' : lady ? '女' : '庶民'),
-      type = kid ? '童' : /^court/.test(role) ? '房' + role[5] : lady || /女/.test(call) ? '女' : /官|舎人|兵|衛士|史生|博士|生$|師$|教官/.test(call) ? '官' : '庶',
+      type = kid ? '童' : /^court/.test(role) ? '房' + role[5] : lady || /女/.test(call) ? '女' : call === '僧' ? '僧' : /官|儒者|舎人|兵|衛士|史生|博士|生$|師$|教官/.test(call) ? '官' : '庶',
       o = { i, role, J, x, z, y, face, kid, type, who: kid ? '童' : lady && !/女/.test(call) ? '女' : call, servant: !!(f & 8), elder: !!(f & 4), h: hours || d.roles[role].h, shift: shift * 0.8, mv, seed: hash(x, z, 3), seed2: hash(x, z, 11), c: c >= 0 ? col(c) : null, v: new THREE.Vector3() };
     o.p = {
-      key: 'i' + i, who: o.who, name: { 庶民: '町の人', 施しを受ける人: '施しを受ける人', 女房: '女官' }[o.who] || o.who, life: /^(guard|court)/.test(role) ? null : say || role, // 仕事の無い人（門の衛士・女官）は、役と場所の会話が出る
+      key: 'i' + i, who: o.who, name: { 庶民: '町の人', 施しを受ける人: '施しを受ける人', 女房: '女官' }[o.who] || o.who, life: /^(guard|court|tatsu|yuku)/.test(role) ? null : say || role, // 仕事の無い人（門の衛士・女官）は、役と場所の会話が出る
       servant: o.servant, ...(/^court/.test(role) && { called: '女官' }), tags: new Set(['any']), up: (kid ? 1.4 : 2) - J[1], pos: () => o.v, hidden: () => !o.on,
     };
     const k = floor(x / 60) + '_' + floor(z / 60);
@@ -93,7 +99,7 @@ function build() {
       sack: [join([new THREE.CylinderGeometry(0.17, 0.17, 0.58, 12).rotateZ(PI / 2), 0xb79a5a], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(-0.15, 0, 0), 0x6e5a34], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(0.15, 0, 0), 0x6e5a34])],
       beam: [join([new THREE.BoxGeometry(0.14, 0.14, 2.6), 0xa9824c])],
       desk: [join([new THREE.BoxGeometry(0.72, 0.035, 0.36).translate(0, 0.27, 0), 0x6d4526], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(-0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.34, 0.006, 0.24).translate(-0.05, 0.291, 0), 0xefe8d6], [new THREE.BoxGeometry(0.09, 0.02, 0.12).translate(0.24, 0.297, 0), 0x25211f])],
-      hoko: [join([new THREE.CylinderGeometry(0.016, 0.018, 2.5, 8).translate(0, 1.25, 0), 0x5a3a22], [new THREE.CylinderGeometry(0.022, 0.022, 0.1, 8).translate(0, 2.5, 0), 0x3a3a3c], [new THREE.ConeGeometry(0.04, 0.3, 4).scale(1, 1, 0.45).translate(0, 2.7, 0), 0x8f979c])],
+      yumi: [yumi()],
       bowl: [join([new THREE.SphereGeometry(0.075, 12, 6, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.07, 0), 0x6e2a1c], [new THREE.CircleGeometry(0.07, 12).rotateX(-PI / 2).translate(0, 0.065, 0), 0xefe6d0])],
     };
   tools = {};
@@ -105,6 +111,33 @@ function build() {
     scene.add(m);
     tools[k] = m;
   }
+}
+// 衛士の持ち物：左手の弓、背の靫（矢筒）、腰の太刀。弓の反りは今の版の heianYumiCurve
+function yumi() {
+  const at = Array.from({ length: 26 }, (_, i) => {
+      const s = i / 25,
+        u = s < 1 / 3 ? (s - 1 / 3) * 3 : (s - 1 / 3) * 1.5,
+        e = min(1, max(0, (u - 0.72) / 0.28)),
+        t = e * e * (3 - 2 * e);
+      return new THREE.Vector3(0.36, 0.1 + 2.05 * s, 0.06 - (2.1 * u * u - 1.1 * t * t) * 0.089);
+    }),
+    rod = (p, q, r, r2 = r) => {
+      const v = q.clone().sub(p);
+      return new THREE.CylinderGeometry(r2, r, v.length(), 7).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, v.clone().normalize())).translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+    },
+    P = (x, y, z) => new THREE.Vector3(x, y, z);
+  return join(
+    [new THREE.TubeGeometry(new THREE.CatmullRomCurve3(at), 40, 0.013, 7), 0x3a1c14],
+    [new THREE.TubeGeometry(new THREE.CatmullRomCurve3(at.slice(7, 11)), 6, 0.017, 7), 0x8a7250],
+    [rod(at[0], at[25], 0.0035), 0xd8cfb4],
+    [rod(P(-0.08, 0.72, -0.25), P(-0.17, 1.2, -0.27), 0.075, 0.095), 0x8a7250],
+    ...[0, 1, 2, 3, 4].flatMap((i) => [
+      [rod(P(-0.12 - i * 0.02, 1.0, -0.25 - (i % 2) * 0.03), P(-0.15 - i * 0.025, 1.44, -0.27 - (i % 2) * 0.03), 0.006), 0x9a7a4a],
+      [new THREE.BoxGeometry(0.03, 0.11, 0.004).rotateY(i).translate(-0.148 - i * 0.025, 1.37, -0.268 - (i % 2) * 0.03), 0xe8e0cc],
+    ]),
+    [rod(P(0.27, 0.8, 0.16), P(0.31, 0.62, -0.42), 0.02), 0x1f1a17],
+    [rod(P(0.265, 0.84, 0.3), P(0.27, 0.8, 0.17), 0.017), 0xc9b27a],
+  );
 }
 export function join(...parts) {
   const v = { position: [], normal: [], color: [] };
@@ -132,7 +165,7 @@ export const scare = (key) => {
   const o = byKey(key || '');
   if (o) calm.delete(key), (o.told = U.uT.value + FEAR.sec);
 };
-const timid = (o) => o.seed2 < 0.4 && !/官|兵|衛士|舎人|僧/.test(o.who);
+const timid = (o) => o.seed2 < 0.4 && !/官|儒者|史生|馬部|兵|衛士|舎人|僧/.test(o.who);
 const clear = (x, z, a, d) => {
   for (let r = 0.5; r <= d; r += 0.5) if (wallAt(x + sin(a) * r, z + cos(a) * r)) return false;
   return true;
@@ -318,7 +351,7 @@ function hold(o, x, y, z, face, T) {
   } else if (o.J[2] === 'spear') {
     const a = max(0, sin(w * 1.7)) ** 2;
     (f = 0.75 + 0.28 * a), (r = -0.12), (up = 0.95), (rx = -0.06);
-  } else if (o.J[2] === 'hoko') (f = 0.16), (r = -0.34);
+  } else if (o.J[2] === 'yumi') f = 0;
   else if (o.J[2] === 'mallet') {
     const k = 0.94 + o.seed * 0.1;
     [f, up, rx] = palm(w);

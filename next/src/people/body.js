@@ -6,6 +6,7 @@ import { Y } from '../world/terrain.js';
 import { floorAt } from '../world/solid.js';
 import { person, personNear, personKinds } from './people.js';
 import { MAT } from '../presentation/materials.js';
+import { PEOPLE } from '../presentation/models.js';
 import { scene } from '../presentation/scatter.js';
 /* 人の体：どの人も、ここで決めた同じやり方で描く。
    名前の無い通行人（life.js）・名前のある人（cast.js）・置き物の場面の人（figure.js）は、行き先と動きの決め方だけが違う。
@@ -13,6 +14,7 @@ import { scene } from '../presentation/scatter.js';
 
 // 衣の色（種類ごと）。robe(種類, f) の f は 0〜1 の乱数
 export const ROBES = {
+  僧: [4011053, 5588792, 4866104, 0x4a4038, 0x5b4a30], // 墨染めと香染め
   官: [0x5b2a55, 0x8f2f2a, 0x2f5a44, 0x24405f, 0x28242a],
   庶: [0x7a3b3a, 0x3f5574, 0x6b6a45, 0x8c6a45, 0x4d4a55, 0x9a8f7c, 0x5a6d58, 0xa5603f],
   女: [0xb5566a, 0xd59a5a, 0x7f5a8c, 0x5f8a7a, 0xc9b48a, 0xa84a3c],
@@ -31,6 +33,7 @@ export const levels = (type, variant = 0) => [
   [person(type, true), PERSON.far],
 ];
 export const nearShape = (type, variant = 0) => {
+  if (type === '僧') return monkShape();
   const s = personNear(type, variant);
   return s.geo ? s.geo() : s.clone();
 };
@@ -84,50 +87,77 @@ function kasane(mid, light) {
   g.computeVertexNormals();
   return [[skirt(0.95, 0.2, 0), null], [skirt(0.4, 0.11, 0.014), mid], [skirt(0.3, 0.02, 0.028), light], [g, light]];
 }
-// 後宮の女官の形：外を歩く時の笠を外し、重ねた衣と裳を着せる。つながった面のかたまりごとに見て、頭より広く張り出した物を笠とみなす
-export function courtShape(mid, light) {
-  const g = nearShape('女', 0),
-    a = g.attributes,
-    p = a.position,
+// 形を「つながった面のかたまり」に分ける。of[頂点]＝かたまりの番号、list＝{ n 頂点の数, y0, y1 高さ, r いちばん外, x 左右の平均, z 前後の平均, rgb }
+export function pieces(g) {
+  const { position: p, color: c } = g.attributes,
     n = p.count,
     up = new Map(),
     root = (k) => {
       while (up.get(k) !== k) up.set(k, (k = up.get(up.get(k))));
       return k;
     },
-    key = (i) => Math.round(p.getX(i) * 500) + ',' + Math.round(p.getY(i) * 500) + ',' + Math.round(p.getZ(i) * 500);
-  for (let i = 0; i < n; i++) up.has(key(i)) || up.set(key(i), key(i));
-  for (let i = 0; i < n; i += 3) for (const k of [1, 2]) up.set(root(key(i + k)), root(key(i)));
-  const wide = new Map();
-  for (let i = 0; i < n; i++) {
-    const w = wide.get(root(key(i))) || [0, 9];
-    wide.set(root(key(i)), [Math.max(w[0], Math.hypot(p.getX(i), p.getZ(i))), Math.min(w[1], p.getY(i))]);
-  }
-  const keep = [];
-  for (let i = 0; i < n; i += 3) {
-    const [r, low] = wide.get(root(key(i)));
-    if (!(r > 0.34 && low > 1.3)) keep.push(i, i + 1, i + 2);
-  }
-  // 着物の面（いちばん多い「個体の色で染める」面）と同じ染め方にする
-  const dye = keep.filter((i) => a.aM.getX(i) >= 30 && a.aM.getX(i) < 32),
-    robeM = a.aM.getX(dye[0]),
-    robeRGB = [a.color.getX(dye[0]), a.color.getY(dye[0]), a.color.getZ(dye[0])],
-    wear = kasane(mid && new THREE.Color(mid), new THREE.Color(light)).map(([q, c]) => [q.toNonIndexed(), c]);
+    keys = Array.from({ length: n }, (_, i) => Math.round(p.getX(i) * 500) + ',' + Math.round(p.getY(i) * 500) + ',' + Math.round(p.getZ(i) * 500));
+  for (const k of keys) up.has(k) || up.set(k, k);
+  for (let i = 0; i < n; i += 3) for (const k of [1, 2]) up.set(root(keys[i + k]), root(keys[i]));
+  const list = [],
+    no = new Map(),
+    of = keys.map((k, i) => {
+      const r = root(k);
+      if (!no.has(r)) no.set(r, list.push({ n: 0, y0: 99, y1: -99, r: 0, x: 0, z: 0, rgb: [c.getX(i), c.getY(i), c.getZ(i)] }) - 1);
+      const o = list[no.get(r)],
+        y = p.getY(i);
+      o.n++;
+      o.y0 = Math.min(o.y0, y);
+      o.y1 = Math.max(o.y1, y);
+      o.r = Math.max(o.r, hypot(p.getX(i), p.getZ(i)));
+      o.x += p.getX(i);
+      o.z += p.getZ(i);
+      return no.get(r);
+    });
+  for (const o of list) (o.x /= o.n), (o.z /= o.n);
+  return { of, list };
+}
+// 選んだかたまりだけを残し、wear＝[[形, 色（null なら個体の色で染める）]] を着せた形を作る
+export function remake(g, keepIf, wear = []) {
+  const a = g.attributes,
+    { of, list } = pieces(g),
+    ok = list.map(keepIf),
+    keep = of.flatMap((k, i) => (ok[k] ? [i] : [])),
+    dye = keep.length && wear.length ? keep.find((i) => a.aM.getX(i) >= 30 && a.aM.getX(i) < 32) : 0; // 着物の面と同じ染め方
   const out = new THREE.BufferGeometry();
   for (const k in a) {
     const z = a[k].itemSize,
       v = [];
     for (const i of keep) for (let c = 0; c < z; c++) v.push(a[k].array[i * z + c]);
-    for (const [q, c] of wear)
+    for (const [w, rgb] of wear) {
+      const q = w.index ? w.toNonIndexed() : w,
+        c = rgb && new THREE.Color(rgb);
       for (let i = 0; i < q.attributes.position.count; i++) {
-        if (k === 'color') v.push(...(c ? [c.r, c.g, c.b] : robeRGB));
-        else if (k === 'aM') v.push(c ? 0 : robeM);
+        if (k === 'color') v.push(...(c ? [c.r, c.g, c.b] : [a.color.getX(dye), a.color.getY(dye), a.color.getZ(dye)]));
+        else if (k === 'aM') v.push(c ? 0 : a.aM.getX(dye));
         else if (q.attributes[k]) for (let e = 0; e < z; e++) v.push(q.attributes[k].array[i * z + e]);
         else for (let e = 0; e < z; e++) v.push(0);
       }
+    }
     out.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), z));
   }
   return out;
+}
+// 後宮の女官の形：外を歩く時の笠を外し、重ねた衣と裳を着せる
+export const courtShape = (mid, light) => remake(nearShape('女', 0), (o) => !(o.r > 0.34 && o.y0 > 1.3), kasane(mid, light));
+// 僧の形：烏帽子と髪を外して頭を剃り、左の肩から右の脇へ袈裟を掛ける
+function monkShape() {
+  const kesa = new THREE.PlaneGeometry(1, 1, 40, 4),
+    p = kesa.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const a = -p.getX(i) * PI * 2,
+      y = 0.93 + 0.2 * sin(a) - p.getY(i) * 0.27, // 左の肩（+x）が高い
+      r = (y > 1.2 ? 0.215 - (y - 1.2) * 0.55 : 0.215 + (1.2 - y) * 0.125) + 0.018 + 0.006 * cos(a * 9);
+    p.setXYZ(i, sin(a) * r, y, cos(a) * r);
+  }
+  kesa.computeVertexNormals();
+  const scalp = new THREE.SphereGeometry(0.186, 22, 9, 0, PI * 2, 0, 1.12).translate(0, 1.322, -0.004);
+  return remake(PEOPLE.庶?.length ? personNear('庶', 0).clone() : person('僧').geo(), (o) => !(o.y0 > 1.38 && o.n < 200) && !(o.n > 800 && o.rgb[0] < 0.1), PEOPLE.庶?.length ? [[scalp, 0x9a7f6b], [kesa, 0xb08a48]] : []);
 }
 export const farShape = (type) => person(type, true).geo();
 // 描くための形の入れ物。歩き方 iW（速さ・道のり・ずらし・横幅）と色 iC（rgb・どう動くか）と坂 iW2 を、1人ずつ持つ

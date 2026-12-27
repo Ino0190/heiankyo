@@ -169,6 +169,8 @@ function compose(members, lod) {
   g.boundingSphere.radius += 1;
   return g;
 }
+export const shapeOf = (part, lod, still) => compose([[part, 0, 0, { still }]], lod); // 1つの部品だけの形（world/uma.js）
+export const cloth = mat;
 const shapes = new Map(); // 同じ顔ぶれは使い回す。形は、初めて要る時に作る
 function meshOf(t, lod) {
   const at = t.form + lod;
