@@ -7,6 +7,7 @@ import * as cast from '../people/cast.js';
 import * as kao from './kao.js';
 import * as bus from '../core/bus.js';
 import { call, callJa } from '../core/yobina.js';
+import * as sugata from '../player/sugata.js';
 /* 話す：近づくと名前が出て、押す（E・クリック）と会話の窓。吹き出し（say）もここ。
    相手は cast.js の near（名前のある人）から選ぶ。人の一覧は別に作らない。
    置き物の場面の人（cast.js の外で描く人）だけ add() で足す。{ id, name, pos(): Vector3, setpiece?, hidden?() } */
@@ -168,7 +169,26 @@ export const hush = () => {
   for (const b of live.splice(0)) b.el.remove();
 };
 // 吹き出し：人の頭の上に出す。同時に TALK.bubbles まで、TALK.bubbleSec 秒で消える
-const live = [];
+const live = [],
+  KOE = 'heian2-koe';
+// 町の声の出し方。max＝同時に出る数、gap＝次の声までの間の倍率（井内さん 2026-12-27「吹き出しがすごく邪魔」）。頼みごとや遊びの言葉は、いつも出す
+export const VOICES = { none: { ja: '出さない', max: 0, gap: 1 }, few: { ja: '控えめ', max: 1, gap: 6 }, many: { ja: 'にぎやか', max: 2, gap: 1 } };
+let koe = VOICES[localStorage.getItem(KOE)] ? localStorage.getItem(KOE) : 'few';
+export const voice = () => ({ k: koe, ...VOICES[koe] });
+export const setVoice = (k) => ((koe = k), localStorage.setItem(KOE, k), k === 'many' || live.splice(0).forEach((b) => b.el.remove()));
+// ロボットの体の、画面の中の四角 [左, 右, 上, 下]。体が見えていない時は null
+const H = new THREE.Vector3();
+function bodyBox(eye, cam) {
+  if (!sugata.seen() || !sugata.out()) return null;
+  const m = sugata.body().mesh.position,
+    big = sugata.kumo(),
+    p = (y) => (H.set(m.x, m.y + y, m.z).project(cam), [(H.x * 0.5 + 0.5) * innerWidth, (-H.y * 0.5 + 0.5) * innerHeight]),
+    [x, a] = p(big ? 2.3 : 2.9),
+    [, b] = p(0);
+  if (H.z > 1) return null;
+  const w = (b - a) * (big ? 0.75 : 0.4) + 8;
+  return [x - w, x + w, a - 8, b + 8];
+}
 export function bubble(p, text, name) {
   const old = live.findIndex((b) => b.p === p); // 同じ人の前の言葉は、消してから
   if (old >= 0) live.splice(old, 1)[0].el.remove();
@@ -178,13 +198,15 @@ export function bubble(p, text, name) {
   el.textContent = call(text);
   if (name) el.prepend(Object.assign(document.createElement('b'), { textContent: name }));
   bubbles.append(el);
-  live.push({ p, el, w: el.offsetWidth / 2 + 6, until: performance.now() + TALK.bubbleSec * 1000 });
+  live.push({ p, el, w: el.offsetWidth / 2 + 6, h: el.offsetHeight, until: (clockNow || performance.now()) + Math.min(TALK.bubbleSec, 2.2 + text.length * 0.11) * 1000 });
 }
 
 let hourNow = () => 12;
 export const clock = (f) => (hourNow = f);
 const V = new THREE.Vector3();
+let clockNow = 0;
 export function tick(now, eye, cam) {
+  clockNow = now;
   const at = eye.room || eye;
   let best = null,
     bd = rest ? 0 : TALK.reach;
@@ -212,6 +234,8 @@ export function tick(now, eye, cam) {
   }
   btn.hidden = !near || !!open || !L;
   if (open && open.p.pos().distanceTo(V.set(at.x, open.p.pos().y, at.z)) > TALK.reach * 2.5 + (open.p.r || 0)) close(); // 離れたら閉じる
+  const body = live.length ? bodyBox(eye, cam) : null,
+    put = []; // このコマで置いた吹き出し
   for (let i = live.length - 1; i >= 0; i--) {
     const b = live[i];
     if (now > b.until || b.p.hidden?.()) {
@@ -219,10 +243,30 @@ export function tick(now, eye, cam) {
       live.splice(i, 1);
       continue;
     }
+    const away = b.p.pos().distanceTo(cam.position);
     V.copy(b.p.pos()).y += b.p.up ?? 2.0; // up＝頭の上の高さ（座っている人・童は低い）
     V.project(cam);
     const off = V.z > 1 || Math.abs(V.x) > 1.1 || Math.abs(V.y) > 1.1;
     b.el.hidden = off;
-    if (!off) b.el.style.transform = `translate(${round(Math.max(b.w, Math.min(innerWidth - b.w, (V.x * 0.5 + 0.5) * innerWidth)))}px,${round((-V.y * 0.5 + 0.5) * innerHeight)}px) translate(-50%,-100%)`;
+    if (off) continue;
+    const inside = (v) => Math.max(b.w, Math.min(innerWidth - b.w, v)),
+      x0 = inside((V.x * 0.5 + 0.5) * innerWidth),
+      y0 = (-V.y * 0.5 + 0.5) * innerHeight;
+    let x = x0,
+      y = y0;
+    // ロボットに重なる時は、話している人のいる側へずらす。横に空きが無ければ、頭の上へ
+    if (body && x + b.w > body[0] && x - b.w < body[1] && y > body[2] && y - b.h < body[3]) {
+      const side = x0 < (body[0] + body[1]) / 2 ? body[0] - b.w : body[1] + b.w;
+      if (side === inside(side)) x = side;
+      else y = body[2];
+    }
+    for (const q of put) if (Math.abs(q[0] - x) < q[2] + b.w && y > q[1] - q[3] && y - b.h < q[1]) y = q[1] - q[3] - 4; // ほかの吹き出しの上へ
+    put.push([x, y, b.w, b.h]);
+    // 動く時は、なめらかに
+    const k = b.x == null ? 1 : 0.18;
+    b.x = (b.x ?? x) + (x - (b.x ?? x)) * k;
+    b.y = (b.y ?? y) + (y - (b.y ?? y)) * k;
+    b.el.style.opacity = away > 14 ? 0.72 : 0.92; // 遠い人の声は、薄く小さく
+    b.el.style.transform = `translate(${round(b.x)}px,${round(b.y)}px) translate(-50%,-100%) scale(${away > 14 ? 0.86 : 1})`;
   }
 }

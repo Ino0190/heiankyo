@@ -14,7 +14,8 @@ import * as carry from '../story/carry.js';
 const KEY = 'heian2-sugata',
   DIST = 6.4, // うしろの目までの距離(m)
   HEAD = 1.95;
-const S = Object.assign({ kind: 'tin', back: false }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const S = Object.assign({ kind: 'tin', back: true }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+if (!S.v) (S.v = 2), (S.back = true); // はじめは、うしろから見て体が見える（井内さん 2026-12-27）。前に覚えた「自分の目」は一度だけ戻す
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 let B = null, // いま描いている体
   want = null, // しぐさの動き { clip, t, face }
@@ -152,6 +153,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
     t = 0;
   if (kumo()) [clip, t] = crawl(dt, d, nobori);
   else if (want) ({ clip, t } = want);
+  else if (air && !mari()) (clip = 'jump'), (t = 0.45 * (B.H.clips.jump?.dur || 1));
   else if (air) clip = speed > 3 && air.y > 1.2 ? 'fly' : 'hover';
   else if (eye.hover) clip = 'hover';
   else if (speed > 0.25) {
@@ -170,7 +172,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   const z = B.scale * q;
   m.scale.set(z * (1 + br), z * (1 - br * 0.6), z * (1 + br));
   if (kumo()) lean(m, eye, dt, nobori);
-  else if (mari()) stand(m, tilt(eye, yaw), dt);
+  else stand(m, tilt(eye, yaw), dt);
   m.updateMatrixWorld();
   pool(eye, feet);
   want = null;
@@ -219,9 +221,10 @@ function crawl(dt, d, nobori) {
 }
 // 鞠の童：屋根の上では、面の傾きに合わせて立つ
 function stand(m, q, dt) {
-  const k = min(1, dt * 8);
-  tp += (q.p - tp) * k;
-  tr += (q.r - tr) * k;
+  const k = min(1, dt * 8),
+    lim = (v) => max(-0.42, min(0.42, v)); // 二本足なので、棟や屋根の重なりの段では、これより傾けない
+  tp += (lim(q.p) - tp) * k;
+  tr += (lim(q.r) - tr) * k;
   m.rotation.set(tp, yaw, tr, 'YXZ');
 }
 // 体の傾き：壁・軒裏・屋根の勾配と、走る時の内がわへの傾き

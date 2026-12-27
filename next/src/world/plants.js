@@ -77,40 +77,6 @@ export function willow(n, seg, wd) {
   }
   return g;
 }
-export function crown(det, n, hue, tall) {
-  // 桜・松・雑木：ふくらみの集まり。輪郭は SURFACE 側で葉のように欠く。det が -1 のときは、数画素にしか見えない所の形（ふくらみは同じ場所の八面体、幹は無し）
-  const g = new Mesh3(),
-    dot = det < 0;
-  if (!dot) g.lathe(
-    0,
-    0,
-    [
-      [0.3, -0.4],
-      [0.2, 2.6],
-      [0.1, 4],
-    ],
-    col(0x4c3d30),
-    S.板壁,
-    5,
-  );
-  for (let i = 0; i < n; i++) {
-    const a = i * 2.4,
-      r = i ? 1.2 + hash(i, 7) * 1.4 : 0,
-      R = ((tall ? 1.5 : 1.75) + hash(i, 8) * 0.7) * (dot ? 1.22 : 1), // 八面体は玉より痩せて見えるので、見える広さをそろえる
-      cy = 4.1 + (i ? hash(i, 9) * 2.0 * (tall ? 1.6 : 1) : 1.2),
-      ic = (dot ? new THREE.OctahedronGeometry(1, 0) : new THREE.IcosahedronGeometry(1, det)).attributes.position,
-      k = hue(hash(i, 6));
-    for (let j = 0; j < ic.count; j += 3) {
-      const v = [0, 1, 2].map((e) => [ic.getX(j + e), ic.getY(j + e), ic.getZ(j + e)]),
-        P = v.map((o) => {
-          const b = 1 + 0.22 * sin(o[0] * 5 + i) * sin(o[1] * 6) * sin(o[2] * 5 + i * 2);
-          return [sin(a) * r + o[0] * R * b, cy + o[1] * R * 0.72 * b, cos(a) * r + o[2] * R * b];
-        });
-      g.tri(...P, k, S.葉 + 1, [0, 0], [1, 0], [0, 1], v);
-    }
-  }
-  return g;
-}
 /* 草の株・低い茂み */
 export const tuft = (n) => {
   const g = new Mesh3();
@@ -134,31 +100,6 @@ export const tuft = (n) => {
         [0, 1, 0],
       ],
     );
-  }
-  return g;
-};
-export const bush = (det, n) => {
-  const g = new Mesh3();
-  for (let i = 0; i < n; i++) {
-    const a = i * 2.4,
-      r = i ? 0.55 : 0,
-      ic = new THREE.IcosahedronGeometry(1, det).attributes.position,
-      k = col(0x55703a).lerp(col(0x8a9a4e), hash(i, 6));
-    for (let j = 0; j < ic.count; j += 3) {
-      const v = [0, 1, 2].map((e) => [ic.getX(j + e), ic.getY(j + e), ic.getZ(j + e)]);
-      g.tri(
-        ...v.map((o) => {
-          const b = 0.62 + 0.16 * sin(o[0] * 5 + i) * sin(o[1] * 6);
-          return [sin(a) * r + o[0] * b, 0.42 + o[1] * b * 0.8, cos(a) * r + o[2] * b];
-        }),
-        k,
-        S.葉 + 1,
-        [0, 0],
-        [1, 0],
-        [0, 1],
-        v,
-      );
-    }
   }
   return g;
 };

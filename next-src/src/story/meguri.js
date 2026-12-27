@@ -16,7 +16,7 @@ export const REST = ['聞き書き帳', '歩いた道', '落ちている物', '�
 const ring = [-39.1, 538];
 // cam：sora＝空から回る、track＝歩く人に付く [角度, 距離, 高さ, 先を見る長さ]、orbit＝その場所のまわりを回る、view＝その目で見渡す
 const SCENES = [
-  { name: '平安京', hour: 8.5, sec: 14, cam: { k: 'sora', c: [0, 2300], d: 1750, up: 640, a: 0.12, rate: 0.022 } },
+  { name: '平安京', hour: 8.5, sec: 14, cam: { k: 'sora', c: [0, 2300], d: 1750, up: 640, a: 0.12, rate: 0.045 } },
   { name: '庶民街区', hour: 9, who: 'mari', at: [303, 2686.9], v: 1.6, sec: 15, cam: { k: 'track', shots: [[2.5, 8, 2.6, 2], [0.6, 7, 1.5, 0]] } },
   { name: '朱雀大路', hour: 10, who: 'mari', at: [9, 3800], yaw: 0, v: 7.5, sec: 15, cam: { k: 'track', shots: [[1.9, 10, 2.2, 5], [0.45, 9, 1.4, 2]] } },
   { name: '朝堂院の西', hour: 11, who: 'tin', at: [ring[0] + 5, ring[1] + 9], yaw: 0.5, sec: 14, cam: { k: 'orbit', c: ring, d: 17, up: 5, a: 0.6, rate: 0.07, look: 1 } },

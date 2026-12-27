@@ -1,4 +1,4 @@
-import { THREE, col } from '../core/core.js';
+import { THREE, col, min, floor, hash } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import { Y } from './terrain.js';
 import { TREES } from '../core/ledger.js';
@@ -6,9 +6,9 @@ import { dress, U } from '../environment/air.js';
 import { base, MAT } from '../presentation/materials.js';
 import { PLANT, LEAF } from '../environment/season.js';
 import { scatter } from '../presentation/scatter.js';
-/* 桜・梅・松・広葉樹・杉は、近くでは今の版の形を使う（tools/export_trees.mjs → data/trees/）。
-   今の版の木は、葉の形に切り抜いた板（透明な所のある板）を組み合わせて作ってあり、近くで見ると新しい土台の丸い塊より木らしい（井内さん 2026-12-23）。
-   ここは近く（TREES.near まで）だけ。遠くは green.js の丸い塊（同じ置き場所・同じ区画の距離で切り替わる）。柳も近くは今の版の形（井内さん 2026-12-23「柳は元々の方がいい」）。遠くは green.js の新しい土台の柳 */
+/* 桜・梅・松・広葉樹・杉と藪は、今の版の形で描く（tools/export_trees.mjs → data/trees/）。
+   今の版の木は、葉の形に切り抜いた板（透明な所のある板）を組み合わせて作ってある。遠くでは板の数を減らし、残した1枚を大きくする（今の版の heianCardLite と同じ考え方）。
+   前は 70m から先を丸い塊にしていたが、上空からの眺めが変わるのでやめた（井内さん 2026-12-27「樹木は元のほうがいい」）。柳だけは、遠くを green.js の新しい土台の柳にする */
 // 今の版は屋敷ごとに同じ形を別々に持っている（190 → 中身の違う形は 40）。中身で1つにまとめて、描く回数を減らす
 const keyOf = (g) => {
   let h = g.p.length;
@@ -38,6 +38,96 @@ C*=mix(.72,1.1,clamp(r/2.6,0.,1.))*mix(1.,.82,smoothstep(4.5,7.,vL.y));
 C*=.82+.34*max(dot(wn,uSun),0.);
 float back=pow(max(dot(normalize(vW-cameraPosition),uSun),0.),2.);
 glow=C*uSunC*(.16+.45*back)*vec3(1.,1.08,.7);}`;
+// 葉の板を keep 枚だけ残す。減らしたぶん、1枚を大きくする
+const CARD = 12; // 板1枚の頂点の数
+function thin(g, keep, most = 3.2) {
+  const n = g.attributes.position.count / CARD;
+  if (n <= keep) return g;
+  const s = min(most, Math.sqrt(n / keep) * 0.94),
+    out = new THREE.BufferGeometry(),
+    pick = Array.from({ length: keep }, (_, i) => floor(((i + 0.5) * n) / keep));
+  for (const [k, a] of Object.entries(g.attributes)) {
+    const z = a.itemSize,
+      v = new Float32Array(keep * CARD * z);
+    pick.forEach((c, i) => v.set(a.array.subarray(c * CARD * z, (c + 1) * CARD * z), i * CARD * z));
+    if (k === 'position')
+      for (let c = 0; c < keep; c++)
+        for (let e = 0; e < 3; e++) {
+          let mid = 0;
+          for (let i = 0; i < CARD; i++) mid += v[(c * CARD + i) * 3 + e] / CARD;
+          for (let i = 0; i < CARD; i++) v[(c * CARD + i) * 3 + e] = mid + (v[(c * CARD + i) * 3 + e] - mid) * s;
+        }
+    out.setAttribute(k, new THREE.Float32BufferAttribute(v, z));
+  }
+  out.computeBoundingBox();
+  return out;
+}
+// 幹と枝の、遠くの形：つながった部品ごとに、両端を結ぶ三角の棒1本にする。most＝太いほうから何本まで残すか
+function sticks(g, most) {
+  const p = g.attributes.position,
+    n = p.count,
+    up = Int32Array.from({ length: n }, (_, i) => i),
+    root = (i) => {
+      while (up[i] !== i) i = up[i] = up[up[i]];
+      return i;
+    },
+    at = new Map(),
+    parts = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1000)).join();
+    at.has(k) ? (up[root(i)] = root(at.get(k))) : at.set(k, i);
+    if (i % 3) up[root(i)] = root(i - 1);
+  }
+  for (let i = 0; i < n; i++) parts.has(root(i)) ? parts.get(root(i)).push(i) : parts.set(root(i), [i]);
+  const bars = [];
+  for (const list of parts.values()) {
+    const v = list.map((i) => new THREE.Vector3().fromBufferAttribute(p, i)),
+      mid = v.reduce((s, q) => s.add(q), new THREE.Vector3()).divideScalar(v.length),
+      a = v.reduce((b, q) => (q.distanceToSquared(mid) > b.distanceToSquared(mid) ? q : b)),
+      b = v.reduce((c, q) => (q.distanceToSquared(a) > c.distanceToSquared(a) ? q : c)),
+      len = a.distanceTo(b),
+      end = (e) => {
+        const near = v.filter((q) => q.distanceTo(e) < len * 0.18),
+          c = near.reduce((s, q) => s.add(q), new THREE.Vector3()).divideScalar(near.length);
+        return [c, min(0.32, near.reduce((s, q) => s + q.distanceTo(c), 0) / near.length)];
+      },
+      E = [end(a), end(b)].sort((x, y) => x[0].y - y[0].y);
+    bars.push({ E, size: len * (E[0][1] + E[1][1]) });
+  }
+  bars.sort((x, y) => y.size - x.size);
+  const pos = [],
+    A = new THREE.Vector3(),
+    B = new THREE.Vector3(),
+    D = new THREE.Vector3();
+  for (const { E } of bars.slice(0, most)) {
+    D.subVectors(E[1][0], E[0][0]).normalize();
+    A.set(1, 0, 0).addScaledVector(D, -D.x).normalize();
+    B.crossVectors(D, A);
+    const q = (e, k) => {
+      const t = (k * 2 * Math.PI) / 3;
+      return [0, 1, 2].map((c) => E[e][0].getComponent(c) + (A.getComponent(c) * Math.cos(t) + B.getComponent(c) * Math.sin(t)) * E[e][1]);
+    };
+    for (let k = 0; k < 3; k++) pos.push(...q(0, k), ...q(0, k + 1), ...q(1, k + 1), ...q(0, k), ...q(1, k + 1), ...q(1, k));
+  }
+  return geometry({ p: pos });
+}
+// 藪・低い茂み：広葉樹の葉の板を、低い山の形に寄せて使う。場所と大きさは data/trees.gz のまま
+let leaf = null;
+export function bushes(list) {
+  const g = leaf.geo.clone(),
+    p = g.attributes.position,
+    b = g.boundingBox,
+    c = b.getCenter(new THREE.Vector3()),
+    s = b.getSize(new THREE.Vector3());
+  g.translate(-c.x, -b.min.y, -c.z).scale(2.3 / s.x, 1.25 / s.y, 2.3 / s.z).translate(0, -0.08, 0);
+  p.needsUpdate = true;
+  scatter(
+    list.map((o) => ({ ...o, c: [0.42, 0.52, 0.27].map((v) => v * (0.75 + 0.5 * hash(o.x, o.z, 3))) })),
+    [[thin(g, 24), 60], [thin(g, 12), 260], [thin(g, 5), 1e9]],
+    leaf.mat,
+    { cell: 960, wide: 960, join: 2900, each: true },
+  );
+}
 export async function load() {
   const r = JSON.parse(new TextDecoder().decode(await gunzip('trees/trees.json.gz'))),
     geos = r.geos.map(geometry),
@@ -66,11 +156,12 @@ export async function load() {
         sway = /柳/.test(l.name) && !/幹/.test(l.name), // 柳の枝と葉は風で揺らす（新しい土台の柳と同じ式。下へ垂れた先ほど大きく動く）
         k = [l.map, l.color, l.alphaTest, plant, sway, /柳|街路樹/.test(l.name)].join();
       if (!mats.has(k)) {
-        // TREES.near より遠い1本は形を潰す（そこは green.js の丸い塊）。影の地図も同じ（uEye＝見ている目の位置）
-        const near = /柳|街路樹/.test(l.name) ? 'uWillowNear' : 'uTreeNear',
+        // 柳は TREES.willow より遠い1本の形を潰す（そこは green.js の柳）。影の地図も同じ（uEye＝見ている目の位置）
+        const near = 'uWillowNear',
+          yanagi = /柳|街路樹/.test(l.name),
           head = 'uniform vec3 uEye;uniform float ' + near + ';' + (plant ? LEAF.head : ''),
           hide =
-            'if(distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye)>' + near + ')P=vec3(0.);' +
+            (yanagi ? 'if(distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye)>' + near + ')P=vec3(0.);' : 'if(false);') +
             (sway ? 'else if(P.y>1.){vec3 b=instanceMatrix[3].xyz;float h=max(0.,7.-P.y);P.x+=(sin(uT*.9+b.z*.05+P.x*.6)+.5*sin(uT*2.1+P.z*1.3+b.x))*h*h*.006;P.z+=cos(uT*.7+b.z*.09)*h*h*.004;}' : '') +
             (plant ? LEAF.move : ''),
           two = l.map != null || sway, // 葉の板と柳の枝（垂れた糸）は両面。裏から見ても表と同じ明るさにする（柳の枝が片面だと、下から見上げて黒く見えた）
@@ -80,7 +171,7 @@ export async function load() {
           Object.assign(s.uniforms, U, plant ? PLANT[plant] : null);
           s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + head + (sway ? 'uniform float uT;' : '')).replace('#include <begin_vertex>', 'vec3 P=position;' + hide.replace(LEAF.move, LEAF.depth) + 'vec3 transformed=P;');
         };
-        d.customProgramCacheKey = () => 'treeDepth' + (l.map != null) + sway + near + plant;
+        d.customProgramCacheKey = () => 'treeDepth' + (l.map != null) + sway + yanagi + plant;
         m.userData.depth = d;
         if (l.map != null) {
           // 葉の板の縮小（今の版の HEIAN_LEAF_ALPHA_MIP と同じ）: 透明な所の黒が縮小で混ざった分を不透明度で割り戻し、遠くで薄まる不透明度を持ち上げる。
@@ -123,9 +214,31 @@ export async function load() {
     }
   }
   let n = 0;
+  const far = new Map(); // 遠くの形は、同じ素材の木どうしで1つにまとめる（画面で小さい所で形を分けても見分けがつかず、描く回数だけ増える）
   for (const { l, list } of groups.values()) {
-    scatter(list, [[geos[l.geo], /柳|街路樹/.test(l.name) ? TREES.willow : TREES.near, matOf(l)]], MAT.木, { cell: 120, wide: 120, real: true });
     n += list.length;
+    const g = geos[l.geo],
+      m = matOf(l);
+    if (/柳|街路樹/.test(l.name)) {
+      scatter(list, [[g, TREES.willow, m]], MAT.木, { cell: 120, wide: 120, real: true });
+      continue;
+    }
+    const card = l.map != null;
+    scatter(list, [[g, TREES.near, m]], MAT.木, { cell: 240, wide: 240, each: true });
+    const k = m.uuid;
+    if (!far.has(k)) far.set(k, { m, card, green: !PLANT[l.plant], list: [], by: new Map() });
+    const f = far.get(k);
+    f.by.set(l.geo, (f.by.get(l.geo) || 0) + list.length);
+    f.list.push(...list);
+  }
+  for (const { m, card, green, list, by } of far.values()) {
+    // いちばん多く使われている形を2つまで。1本ずつ、場所の乱数でどちらかにする
+    const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, list.length > 1500 ? 2 : 1).map(([i]) => geos[i]);
+    top.forEach((g, v) =>
+      scatter(list.filter((o) => floor(hash(o.x, o.z, 7) * top.length) === v), [[null, TREES.near], [card ? thin(g, 36) : sticks(g, 14), TREES.mid, m]], MAT.木, { cell: 480, wide: 480, each: true }),
+    );
+    scatter(list, [[null, TREES.mid], [card ? thin(top[0], 14) : sticks(top[0], 4), TREES.dot, m], [card ? thin(top[0], 5) : sticks(top[0], 1), 1e9, m]], MAT.木, { cell: 1400, wide: 1400, join: 2800, each: true });
+    if (card && green && by.has(22)) leaf = { geo: geos[22], mat: m };
   }
   return n;
 }

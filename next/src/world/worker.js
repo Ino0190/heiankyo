@@ -1,5 +1,5 @@
 // タイル1枚を読んで、GPU に渡せる配列にほどく。形式は tools/bake.py の pack() と対
-onmessage = async ({ data: { name, buf } }) => {
+onmessage = async ({ data: { id, name, buf } }) => {
   const b = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const head = new Uint32Array(b.buffer, 0, 4),
     nv = head[0],
@@ -31,7 +31,7 @@ onmessage = async ({ data: { name, buf } }) => {
     idx[i] = v;
   }
   const parts = rows(pos, idx, nr ? ranges : [0, ni]);
-  postMessage({ name, pos, nor, color, idx, ranges, parts }, [pos.buffer, nor.buffer, color.buffer, idx.buffer, parts.buffer]);
+  postMessage({ id, name, pos, nor, color, idx, ranges, parts }, [pos.buffer, nor.buffer, color.buffer, idx.buffer, parts.buffer]);
 };
 // 三角形を、南北に並べ替える。目や影の外になった分を、まとめて描かずに済ませるため（world/tiles.js の trim）。形は変わらない
 // 返すのは、並べた順の区切りごとに [始まり, 数, いちばん小さい x・y・z, いちばん大きい x・y・z]（番地の数。位置は pos の単位）

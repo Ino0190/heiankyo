@@ -26,7 +26,6 @@ export const VOICE = {
   again: [20, 34], // 同じ人が次に話すまで(秒)
   pair: 6, // 立ち話をする2人の間(m)
   talk: 0.2, // 立ち話になる割合
-  max: 2, // 町の声が同時に出る数
 };
 
 const { bucket } = quest;
@@ -301,7 +300,7 @@ const free = (p, cam, eye) => {
 };
 function speak(p, t, now, cam) {
   if (live.some((b) => b.t === t && b.p !== p)) return; // 同じ言葉を、二人から同時に出さない
-  talk.bubble(p, t, kishitsu.nameOf(p));
+  if (talk.voice().max) talk.bubble(p, t, kishitsu.nameOf(p)); // 「出さない」でも、声は聞こえたことにする（噂や手がかりは残る）
   bus.emit('heard', { t, who: p.name || p.who });
   heard.set(t, (heard.get(t) || 0) + 1);
   recent.push(t);
@@ -393,7 +392,7 @@ export function tick(now, eye, cam) {
   const e = clock.now().hour,
     ok = (q) => (rest.get(q.key) || 0) < now && free(q, cam, eye);
   // 近くまで寄った人は、間をおかずに声をかけてくる（1人1回）
-  if (now - spoke > 700 && live.length < VOICE.max + 1) {
+  if (now - spoke > (talk.voice().gap > 1 ? 6000 : 700) && live.length < talk.voice().max + (talk.voice().max > 1 ? 1 : 0)) {
     const p = cands.find((q) => !q.id && !met.has(q.key) && q.pos().distanceTo(V.set(eye.x, q.pos().y, eye.z)) < VOICE.close && ok(q));
     if (p) {
       const t = lineFor(p, e, 'robot');
@@ -401,7 +400,7 @@ export function tick(now, eye, cam) {
       if (t) return speak(p, t, now, cam);
     }
   }
-  if (live.length >= VOICE.max || now - spoke < VOICE.spawn || (eye.step && !eye.low)) return; // 飛んでいる間・屋根の上には、町の話し声は届かない
+  if (live.length >= Math.max(1, talk.voice().max) || now - spoke < VOICE.spawn * talk.voice().gap || (eye.step && !eye.low)) return; // 飛んでいる間・屋根の上には、町の話し声は届かない
   const list = cands.filter(ok);
   if (!list.length) return;
   const named = list.filter((q) => q.id).sort((a, b) => a.d - b.d)[0];

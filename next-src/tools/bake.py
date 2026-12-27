@@ -4,6 +4,7 @@
   2. 近・中・遠の3段を作る（中・遠は、画面で見えなくなる細い部品を丸ごと省く。残す部品の形は変えない）
   3. 詰めて gzip する
 使い方: python3 tools/bake.py <exp> <data>"""
+import cv2
 import ctypes, sys, json, gzip, os, re, collections
 import numpy as np
 import meshoptimizer as mo
@@ -57,6 +58,15 @@ GOLD = np.array([0x8f, 0x7b, 0x55])
 TIMBER = {0xa64032, 0x8f7b55} # 朱塗りの柱・梁・組物と、塔の相輪。細くても、省くと離れた時に塔や門の色が変わる（井内さん 2026-12-26）
 BOXBOTTOM = True
 GROUNDED = re.compile('row body|official body|壁体|売台') # 下の面が地面に付いていて、見えない物だけ。屋根の下の面は、軒下から見える（井内さん 2026-12-26「寝殿づくりの建物がおかしい」）
+
+# 地面に敷いてあるだけの物（敷地の土・白砂・池の水・影の絵）。少し離れると地面との前後が見分けられず、ちらつく。近い形（0）にだけ残し、離れた所では、同じ範囲を地面に塗る（data/shikichi.gz。src/world/land.js。井内さん 2026-12-27「オブジェクトではなくエリアでの塗り分けに」）
+LYING = re.compile('敷地盛土台|・ground・|・shadow・|ベイク影|・water・|苑池|湿地と池|白砂')
+paint = np.zeros((2, 12800, 10240), 'u1') # [土・白砂, 水]。0.5m のマス、西の端 x=-2560・北の端 z=-1280
+def lying(m, kind): return kind != 'jutaku' and bool(LYING.search(m['name'])) or kind == 'shisetsu' and m['col'] in (0x4b9fbe, 0xd8c9a5)
+def daub(m, P, N): # 平らな面の範囲を塗る
+    if re.search('shadow|影', m['name']): return
+    q = P[(abs(N[..., 1]).mean(1) > .9)][:, :, [0, 2]]; water = m['col'] == 0x4b9fbe or 'water' in m['name']; sand = 255 if m['col'] in (0xd8c9a5,) or '白砂' in m['name'] else 128
+    for t in np.round((q + [2560, 1280]) * 2).astype('i4'): cv2.fillConvexPoly(paint[int(water)], t, 255 if water else sand)
 
 tiles = {0: collections.defaultdict(list), 1: collections.defaultdict(list), 2: collections.defaultdict(list)}
 def emit(lod, P, N, C, surf):
@@ -153,6 +163,7 @@ def run(kind):
             if m['col'] in roof.RIDGE and not m['tex']:
                 kp, br, fd = roof.ridges(P); keep &= kp; bars.extend([*x, m['col']] for x in br); found.extend((*x, m['col']) for x in fd); C8 = np.broadcast_to(np.array(clay(m['col']), float), C8.shape); sv[:] = S['焼き物']
             if sf == S['瓦']: box = keep & (th[:, 1] <= 1.1) & (th[:, 0] >= .2) & (th[:, 2] >= 1.5); loose.append((P[box], N[box], C8[box], th[box])); keep &= ~box # 棟の芯かもしれない箱は、棟が出そろってから決める
+            if lying(m, kind): daub(m, P[keep], N[keep]); emit(0, P[keep], N[keep], C8[keep], sv[keep]); stats[kind, 0] += keep.sum(); continue
             timber = m['col'] in TIMBER and kind in ('shisetsu', 'kizoku')
             emit(0, P[keep], N[keep], C8[keep], sv[keep]); k1 = keep & ((th[:, 1] >= .28) & (th[:, 2] >= 2) | (th[:, 1] >= .7) | timber & (th[:, 1] >= .18) & (th[:, 2] >= .7)); emit(1, P[k1], N[k1], C8[k1], sv[k1])
             if m['name'] in ('row body', 'official body'): # 家の遠い形：壁4面だけ（屋根はそのまま）
@@ -176,6 +187,7 @@ for kind in ('shisetsu', 'kizoku'):
 print('斜めに継ぐ角', {k: len(v) for k, v in CORN.items()})
 for k in ('shisetsu', 'jutaku', 'kizoku', 'bojo'): run(k); print(k, dict(stats), flush=True)
 
+small = np.stack([cv2.resize(p, (2560, 3200), interpolation=cv2.INTER_AREA) for p in paint], -1); gzip.GzipFile(f'{OUT}/shikichi.gz', 'wb', 9, mtime=0).write(small.tobytes()); print('地面に塗った広さ', [(int((p > 0).sum() / 4), 'm2') for p in paint])
 # 竜尾壇の旗は、風になびかせるので別に描く（src/world/hata.js）
 H = json.load(open(f'{EXP}/shisetsu.json')); B = np.memmap(f'{EXP}/shisetsu.bin', np.uint8, 'r'); m = next(m for m in H if '竜尾壇の旗' in (m.get('name') or '')); g = next(q for q in H if q['k'] == 'g' and q['id'] == m['g'])
 p, c = [np.frombuffer(B[g[k][0]:g[k][0] + g[k][1] * 4].tobytes(), '<f4').reshape(-1, 91, 3) for k in 'pc']; lo, hi = p.min(1) / 10, p.max(1) / 10

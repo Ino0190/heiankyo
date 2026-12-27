@@ -1,5 +1,5 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
-import { image } from '../core/core.js';
+import { image, gunzip } from '../core/core.js';
 import { STEP, Y } from './terrain.js';
 import { AVENUE, LOD } from '../core/ledger.js';
 import { dress, U } from '../environment/air.js';
@@ -11,10 +11,11 @@ const PAINT = `
 vec2 w=vW.xz;float X=abs(w.x),d=length(vW-cameraPosition),n1=fbm(w*.045),n2=fbm(w*.7),n3=fbm(mat2(.8,.6,-.6,.8)*w*5.),fine=1.-smoothstep(10.,60.,d),peb=smoothstep(.80,.92,vn(w*17.))*(1.-smoothstep(4.,16.,d));
 vec3 sand=mix(vec3(.36,.285,.19),vec3(.47,.385,.265),n1),soil=mix(vec3(.21,.155,.095),vec3(.31,.24,.155),n2),grass=mix(vec3(.085,.125,.03),vec3(.19,.22,.065),n2);float hill=smoothstep(.004,.022,1.-wn.y);
 vec3 g=texture2D(uCity,(w+vec2(2560.,1280.))/vec2(5120.,6400.)).rgb,b=texture2D(uWide,(w+vec2(10000.,15000.))/vec2(20000.,30000.)).rgb;
+vec2 ar=texture2D(uShiki,(w+vec2(2560.,1280.))/vec2(5120.,6400.)).rg; // 敷地の土（.5）と白砂（1）・池の水
 bool city=X<2275.&&w.y<4568.&&w.y>-700.;float edge=(n3-.5)*.3;
 if(city){
   C=mix(soil,grass,smoothstep(.62,.80,fbm(w*.03+5.))*.5);if(X<563.&&w.y<690.)C=mix(sand*1.05,soil,smoothstep(.55,.7,n1)*.35);
-  C=mix(C,grass,smoothstep(.35,.65,g.g+edge)*.85);C=mix(C,mix(sand*.93,soil,.15+.25*n2),smoothstep(.35,.65,g.r+edge*.6));
+  float yd=smoothstep(.18,.42,ar.r);C=mix(C,vec3(.37,.297,.194)*(.92+.14*n2),yd*.92);C=mix(C,grass,mix(smoothstep(.35,.65,g.g+edge)*.85,smoothstep(.2,1.,g.g+edge*2.)*.2,yd)*(1.-smoothstep(.6,.9,ar.r)));/* 屋敷の中は、草のまだらを薄くして土の色にそろえる（井内さん 2026-12-27「迷彩塗装みたい」） */C=mix(C,vec3(.60,.51,.34)*(.9+.2*n2),smoothstep(.6,.9,ar.r));C=mix(C,mix(sand*.93,soil,.15+.25*n2),smoothstep(.35,.65,g.r+edge*.6));
   if(X<AV_HALF&&w.y>AV_FROM&&w.y<AV_TO){C=sand*(.86+.26*n2);float tr=0.;for(int i=0;i<4;i++){float c=float(i)*7.-10.5+sin(w.y*.013+float(i)*2.)*2.2;tr+=smoothstep(.34,.06,abs(abs(w.x-c)-.72));}C*=1.-.26*min(tr,1.)*(.4+.6*n1)*(1.-smoothstep(150.,700.,d)*.6);C=mix(C,grass*1.05,smoothstep(27.,36.,X+n2*9.-3.)*.8);
     if(uSun.y>.02&&uFar>0.){float sh=0.;vec2 sd=uSun.xz/uSun.y;for(int i=0;i<2;i++){float h=((i==0?AV_WX:-AV_WX)-w.x)/sd.x;if(h>-1.&&h<9.){float z=w.y+sd.y*h,dz=abs(fract((z-AV_WZ)/AV_WS+.5)-.5)*AV_WS;sh=max(sh,smoothstep(1.15,.6,length(vec2(dz/3.4,(h-4.2)/3.1))+.35*(vn(vec2(z*1.1,h*1.4))-.5)));}}C*=1.-sh*.62*smoothstep(uFar*.7,uFar,d)*(1.-uNight);}} // 影の地図が届かない遠くの並木の影は、柳が等間隔なのを使って式で出す
   C*=mix(1.,.76+.5*n3,fine);C=mix(C,vec3(.26,.23,.19)*(.6+.8*h21(floor(w*17.))),peb*.35);wn=normalize(wn+fine*.2*vec3(vn(w*3.)-vn(w*3.+vec2(.25,0.)),0.,vn(w*3.)-vn(w*3.+vec2(0.,.25))));
@@ -26,7 +27,7 @@ if(uWet>.01&&city){float road=max(smoothstep(.35,.65,g.r+edge*.6),step(X,AV_HALF
   C*=mix(1.,mix(.78,.58,road),uWet);vec3 v=normalize(cameraPosition-vW);C=mix(C,vec3(.03,.035,.035),pd*.85);
   glow+=pd*(mix(uZen,uHaze,.6)*mix(.15,.7,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,normalize(vec3((vn(w*2.+uT*.6)-.5)*.06,1.,(vn(w*2.3-uT*.5)-.5)*.06))),uSun),0.),80.)*.4)*(1.-.6*uRain);}
 if(uSnowG>.01)C=mix(C,vec3(.80,.82,.86)*(.9+.15*n2),uSnowG*smoothstep(.25,.75,fbm(w*.08+7.)+uSnowG*.6)*(1.-hill*.4)); // 雪：むらに積もる
-C=mix(C,vec3(.50,.47,.41)*(.8+.3*n2),smoothstep(.22,.40,b.b+edge*.3)*(1.-hill));float wt=smoothstep(.60,.80,(city?g.b:b.b)+edge*.15)*step(X,20000.);
+C=mix(C,vec3(.50,.47,.41)*(.8+.3*n2),smoothstep(.22,.40,b.b+edge*.3)*(1.-hill));float wt=max(smoothstep(.60,.80,(city?g.b:b.b)+edge*.15)*step(X,20000.),city?smoothstep(.38,.62,ar.g):0.);
 if(wt>.01){vec3 v=normalize(cameraPosition-vW);C=mix(C,vec3(.02,.05,.05),wt);glow=wt*(mix(uZen,uHaze,.6)*mix(.12,.6,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,normalize(vec3((vn(w*.5+uT*.2)-.5)*.1,1.,(vn(w*.6-uT*.2)-.5)*.1))),uSun),0.),60.)*.6);}
 `;
 // 溝の口：近くは地面をくり抜いて、下にある底・石積み・水面を見せる。溝の形が出ていない遠くでは、水の色で塗る。道が渡る所の面（vM=1）は抜かない
@@ -49,6 +50,16 @@ export async function load() {
     return t;
   };
   const [a, b] = await Promise.all([tex('city.png', true), tex('wide.png')]);
+  {
+    // 敷地の土・白砂・池の範囲（2m/画素。tools/bake.py の daub）
+    const t = new THREE.DataTexture(await gunzip('shikichi.gz'), 2560, 3200, THREE.RGFormat);
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = 8;
+    t.needsUpdate = true;
+    U.uShiki = { value: t };
+  }
   U.uCity = { value: a };
   U.uWide = { value: b };
   const num = {
@@ -72,7 +83,7 @@ export async function load() {
     const f = m.onBeforeCompile;
     m.onBeforeCompile = (s) => {
       f(s);
-      s.fragmentShader = 'uniform sampler2D uCity,uWide;\n' + s.fragmentShader;
+      s.fragmentShader = 'uniform sampler2D uCity,uWide,uShiki;\n' + s.fragmentShader;
     };
   }
   const [x0, x1, z0, z1] = [-3000, 3000, -1950, 5550]; // この中は50m格子（建物の足もとと一致させる）、外は150m格子

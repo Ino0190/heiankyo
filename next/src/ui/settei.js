@@ -2,6 +2,8 @@ import { en, choose } from '../core/eigo.js';
 import * as gekiga from '../presentation/gekiga.js';
 import * as tehodoki from './tehodoki.js';
 import * as meguri from '../story/meguri.js';
+import * as talk from '../story/talk.js';
+import * as controls from '../player/controls.js';
 import * as rokuga from './rokuga.js';
 /* ☰ の窓：画質・劇画の見た目・見どころめぐり・練習（今の版の ☰ の品書きのうち、こちらに無かった物） */
 const KEY = 'heian2-gashitsu';
@@ -56,6 +58,10 @@ function draw() {
     el('h3', '見た目'),
     row([['ふつう', !G.on, set({ on: false })], ['劇画', G.on, set({ on: true })]]),
     ...(G.on ? [row(gekiga.LINES.map(([t], i) => ['線 ' + t, G.line === i + 1, set({ line: i + 1 })])), row(gekiga.TONES.map((t, i) => [t, G.tone === i, set({ tone: i })]))] : []),
+    el('h3', '町の声'),
+    row(Object.entries(talk.VOICES).map(([k, v]) => [v.ja, k === talk.voice().k, () => (talk.setVoice(k), draw())])),
+    el('h3', '見回す向き'),
+    row([['ふつう', !controls.LOOK.inv, () => (controls.setLook(false), draw())], ['逆', controls.LOOK.inv, () => (controls.setLook(true), draw())]]),
     el('h3', '言葉'),
     Object.assign(row([['日本語', !en, () => en && choose('ja')], ['English', en, () => en || choose('en')]]), { lang: 'ja' }),
     ...(rokuga.can() ? [el('h3', '動画'), row([rokuga.on() ? ['録画を止める', true, () => (rokuga.stop(), open(false))] : ['録画する', null, () => (rokuga.start(), open(false))]])] : []),

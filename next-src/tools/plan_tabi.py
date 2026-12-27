@@ -144,7 +144,7 @@ def tour(west):
     need = np.maximum(0, free - y); lift = need.copy()
     for w in range(1, 32): lift = np.maximum(lift, np.maximum(np.roll(need, w), np.roll(need, -w)) * E(1 - w / 32))
     y += smooth(lift, .7); short = free - y
-    # 向き：旋回の間は名所を見る。移る間は、前の名所から、進む先を通って、次の名所へ
+    # 向き：旋回の間は名所を見る。移る間は、まず進む方向を向き、近づいたら次の名所へ目を移す（井内さん 2026-12-27「次の地点に移動するときその方向を見て欲しい」）
     def aim(i): d = look[i] - np.c_[P[:, 0], y, P[:, 1]]; return np.arctan2(-d[:, 0], -d[:, 2]), np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2]))
     A = [aim(i) for i in range(N)]; v = np.roll(P, -1, 0) - np.roll(P, 1, 0); fw = np.arctan2(-v[:, 0], -v[:, 1]); yaw, pit = np.zeros(n), np.zeros(n); last = None
     for a, i, k, d in marks:
@@ -156,11 +156,11 @@ def tour(west):
                 u = E((640 - P[idx, 1]) / 60); q = q + wrap(A[j][0][idx] - q) * u; p = p + (A[j][1][idx] - p) * u; f = fw[idx]; far = P[idx, 1] > 1e9
         else:
             u = (t[idx] - a) / d; y0, y1 = np.unwrap(A[i][0][idx]) if i != gate else np.unwrap(A[j][0][idx]), np.unwrap(A[j][0][idx]); p0 = A[i][1][idx] if i != gate else A[j][1][idx]; f = fw[idx[0]]
-            y1 += (y0[0] + wrap(f - y0[0]) + wrap(y1[0] - f)) - y1[0]; w = E(u / .8) ; q = y0 + (y1 - y0) * w; p = p0 + (A[j][1][idx] - p0) * w; p = np.maximum(p, np.minimum(-.75, A[j][1][idx]))
+            y1 += (y0[0] + wrap(f - y0[0]) + wrap(y1[0] - f)) - y1[0]; w = E(u / .45); q = y0 + (y0[0] + wrap(f - y0[0]) - y0) * E(u / .32); q = q + (y1 - q) * E((u - .6) / .4); p = p0 + (A[j][1][idx] - p0) * w; p = np.maximum(p, np.minimum(-.75, A[j][1][idx]))
         q = np.unwrap(q); 
         if last is not None: q += last + wrap(q[0] - last) - q[0]
         yaw[idx], pit[idx] = q, p; last = q[-1]
-    turn = round((yaw[-1] - yaw[0]) / TAU) * TAU; ramp = np.arange(n) / n * (yaw[-1] + wrap(yaw[0] - yaw[-1]) - yaw[0]); yaw = smooth(yaw - ramp, 1.1) + ramp; pit = smooth(pit, 1.1)
+    turn = round((yaw[-1] - yaw[0]) / TAU) * TAU; ramp = np.arange(n) / n * (yaw[-1] + wrap(yaw[0] - yaw[-1]) - yaw[0]); yaw = smooth(yaw - ramp, 1.5) + ramp; pit = smooth(pit, 1.3)
     return dirs, P, y, yaw, pit, marks, short, seg
 moto = json.load(gzip.open(MOTO)); res = dict(step=STEP)
 for key, west in (('east', False), ('west', True)):
