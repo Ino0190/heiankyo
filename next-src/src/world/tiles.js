@@ -129,7 +129,9 @@ function hole(a, b, on) {
   f.m.geometry.setDrawRange(0, n);
 }
 // 200msおきに呼ばれる（main.js の tick.every）
-export function tick(now, eye, up, zoom) {
+// half＝足もとの影の地図の、幅の半分(m)。遠い段は mid より外にしか無いので、地図が狭い時は影を落とさせない（遠い影は environment/kage.js が受け持つ）
+export function tick(now, eye, up, zoom, half = 1e9) {
+  for (const f of far.values()) f.m.castShadow = half * 2.3 > LOD.mid;
   const R = LOD.mid * (1 + zoom * 0.8),
     k = Math.ceil(R / SIZE),
     ca = floor(eye.x / SIZE),

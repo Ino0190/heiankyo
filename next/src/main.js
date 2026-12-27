@@ -188,9 +188,9 @@ export function frame(now, still) {
   yubi.cam_(cam);
   light.aim(eye, half, kage.ahead(eye, half * 0.82), ground);
   const room = yado.scene() || odou.scene();
-  tick.run({ now, dt, eye, cam, zoom: z, far, feet }, meguri.on() ? (MEGURI ||= tick.except(meguri.REST)) : room ? INDOOR : null);
+  tick.run({ now, dt, eye, cam, zoom: z, far, feet, half }, meguri.on() ? (MEGURI ||= tick.except(meguri.REST)) : room ? INDOOR : null);
   if (room) R.toneMappingExposure = 1.05;
-  else pickLevels(cam);
+  else pickLevels(cam, half);
   if (!room) kage.tick(R, eye, ground);
   R.info.reset();
   if (gekiga.on()) gekiga.render(R, room || scene, cam);
@@ -219,7 +219,7 @@ let MEGURI = null; // 部屋の中にいる間も動かす仕事
 tick.every('時計', 0, (f) => clock.tick(f.dt));
 tick.every('雨', 250, () => rain.tick());
 tick.every('星', 0, (f) => hoshi.tick(f.dt, f.cam));
-tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom));
+tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom, f.half));
 tick.every('軒先の瓦', 0, (f) => eaves.tick(f.cam.position)); // 目が4m動いたときだけ詰め直す（eaves.js）
 tick.every('暮らしの小物', 250, (f) => props.tick(f.cam.position));
 tick.every('丸瓦の列', 0, (f) => rows.tick(f.cam.position));

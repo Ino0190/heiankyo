@@ -3,7 +3,7 @@ import { Mesh3, K, S } from '../presentation/mesh.js';
 
 /* 草木 */
 export function willow(n, seg, wd) {
-  // 幹 → 大枝 → 大枝から垂れる枝。遠い形は、枝の数を減らして幅を広げるだけ
+  // 幹 → 大枝 → 大枝から垂れる枝。遠い形は、枝の数を減らして幅を広げるだけ。いちばん遠い形（n が30以下）は、葉に隠れる大枝を省く
   const g = new Mesh3(),
     t = col(0x4f4032),
     limb = (A, B, ra, rb, s) => {
@@ -22,7 +22,7 @@ export function willow(n, seg, wd) {
         up = 2.6 + 2.6 * hash(i, 12) + (i < 3 ? 1.1 : 0);
       return [0.1 + sin(a) * R * v, 3.5 + up * (1.55 * v - 0.85 * v * v), -0.12 + cos(a) * R * v, a];
     };
-  for (let i = 0; i < B; i++) {
+  for (let i = 0; i < B && n > 30; i++) {
     const e = [0, 0.3, 0.65, 1].map((v) => bough(i, v));
     for (let j = 0; j < 3; j++) if (n > 60 || j < 1) limb(e[j], e[j + 1], 0.15 - j * 0.045, 0.105 - j * 0.04, n > 150 ? 4 : 3);
   }
@@ -78,9 +78,10 @@ export function willow(n, seg, wd) {
   return g;
 }
 export function crown(det, n, hue, tall) {
-  // 桜・松・雑木：ふくらみの集まり。輪郭は SURFACE 側で葉のように欠く
-  const g = new Mesh3();
-  g.lathe(
+  // 桜・松・雑木：ふくらみの集まり。輪郭は SURFACE 側で葉のように欠く。det が -1 のときは、数画素にしか見えない所の形（ふくらみは同じ場所の八面体、幹は無し）
+  const g = new Mesh3(),
+    dot = det < 0;
+  if (!dot) g.lathe(
     0,
     0,
     [
@@ -95,9 +96,9 @@ export function crown(det, n, hue, tall) {
   for (let i = 0; i < n; i++) {
     const a = i * 2.4,
       r = i ? 1.2 + hash(i, 7) * 1.4 : 0,
-      R = (tall ? 1.5 : 1.75) + hash(i, 8) * 0.7,
+      R = ((tall ? 1.5 : 1.75) + hash(i, 8) * 0.7) * (dot ? 1.22 : 1), // 八面体は玉より痩せて見えるので、見える広さをそろえる
       cy = 4.1 + (i ? hash(i, 9) * 2.0 * (tall ? 1.6 : 1) : 1.2),
-      ic = new THREE.IcosahedronGeometry(1, det).attributes.position,
+      ic = (dot ? new THREE.OctahedronGeometry(1, 0) : new THREE.IcosahedronGeometry(1, det)).attributes.position,
       k = hue(hash(i, 6));
     for (let j = 0; j < ic.count; j += 3) {
       const v = [0, 1, 2].map((e) => [ic.getX(j + e), ic.getY(j + e), ic.getZ(j + e)]),

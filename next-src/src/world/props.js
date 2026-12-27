@@ -60,6 +60,20 @@ const grow = (i, need) => {
   scene.add(m);
   return (meshes[i] = m);
 };
+// タイルの中を、30m 四方のまとまりに分ける。{ x, z＝北西の角(m), near, wide }。near＝遠くまで描かない形、wide＝それより遠くまで描く形。詰め直す時に、届かないまとまりを丸ごと飛ばせる
+const EDGE = 95, // near の形を描く、いちばん遠い所
+  PART = 8;
+function blocks(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength),
+    out = [];
+  for (let o = 0; o < u.byteLength; o += 20) {
+    const i = floor((v.getUint16(o, true) / 65536) * PART),
+      j = floor((v.getUint16(o + 2, true) / 65536) * PART),
+      B = (out[j * PART + i] ??= { x: (i * SIZE) / PART, z: (j * SIZE) / PART, near: [], wide: [] });
+    (S.shapes[u[o + 19]].far > EDGE ? B.wide : B.near).push(o);
+  }
+  return out.filter(Boolean);
+}
 let pending = false,
   reach = 95,
   open = ''; // いま開いている市
@@ -97,7 +111,7 @@ export function tick(eye) {
       if (!cells.has(k)) {
         cells.set(k, null);
         gunzip('q_' + k + '.gz').then((u) => {
-          cells.set(k, { a, b, u });
+          cells.set(k, { a, b, u, blocks: blocks(u) });
           pending = true; // 届いたら次の回で詰め直す
         });
       }
@@ -109,14 +123,22 @@ export function tick(eye) {
   for (const c of cells.values()) {
     if (!c) continue;
     const v = new DataView(c.u.buffer, c.u.byteOffset, c.u.byteLength);
-    for (let o = 0; o < c.u.byteLength; o += 20) {
-      const x = (c.a + v.getUint16(o, true) / 65535) * SIZE,
-        z = (c.b + v.getUint16(o + 2, true) / 65535) * SIZE,
-        si = c.u[o + 19];
-      if (hypot(x - eye.x, z - eye.z) > far[si]) continue;
-      if (left.length && meshes[si].userData.far === 60 && left.some((q) => Math.abs(q.x - x) < 0.04 && Math.abs(q.z - z) < 0.04)) continue;
-      list[si].push(o, c);
-      n[si]++;
+    for (const B of c.blocks) {
+      const x0 = c.a * SIZE + B.x,
+        z0 = c.b * SIZE + B.z,
+        w = SIZE / PART,
+        d = hypot(Math.max(0, x0 - eye.x, eye.x - x0 - w), Math.max(0, z0 - eye.z, eye.z - z0 - w));
+      if (d > reach) continue;
+      for (const L of d > EDGE ? [B.wide] : [B.near, B.wide])
+        for (const o of L) {
+          const x = (c.a + v.getUint16(o, true) / 65535) * SIZE,
+            z = (c.b + v.getUint16(o + 2, true) / 65535) * SIZE,
+            si = c.u[o + 19];
+          if (hypot(x - eye.x, z - eye.z) > far[si]) continue;
+          if (left.length && meshes[si].userData.far === 60 && left.some((q) => Math.abs(q.x - x) < 0.04 && Math.abs(q.z - z) < 0.04)) continue;
+          list[si].push(o, c);
+          n[si]++;
+        }
     }
   }
   list.forEach((L, si) => {

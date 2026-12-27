@@ -29,6 +29,8 @@ export async function load() {
       }
       list.push({ x: b.x, z: b.z, home: b, yaw: null, tint: new THREE.Color(1, 1, 1), coat: (i + (b.z > 400 ? 1 : 0)) % 3, seed: h.phase, plan: h.plan, T: t, down: 0, step: 0, late: h.phase * t });
     });
+  // 形は、ここで少しずつ作っておく（近づいた時に作ると、そのコマだけ動きが止まる）
+  for (const coat of [0, 1, 2]) for (const lod of [1, 0]) await new Promise((ok) => setTimeout(ok, 60)), pool(coat, lod);
 }
 // 毛の色と細かさごとの形 { body: 歩く脚, still: 立つ脚, neck }
 // 今の版の馬は、玉と棒を寄せた形。脚と毛の色はそのまま使い、胴・首・頭・たてがみ・尾は、ここでなめらかに作り直す
