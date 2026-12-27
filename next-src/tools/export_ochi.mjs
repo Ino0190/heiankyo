@@ -192,6 +192,7 @@ const ROOM = `  {
   });
   for (const e of X('heianStaticOxen')) out.ox.list.push([m(e.m.elements[12]), m(e.m.elements[14]), r3(e.q.rot || 0), r3(e.q.s || 1), e.coat, e.kind === 'cart' ? 1 : 0, ...(e.q.pen ? [m(e.q.pen.x), m(e.q.pen.z), m(e.q.pen.hw), m(e.q.pen.hd), r3(e.q.pen.rot)] : [])]);
 `;
+fs.rmSync(path.join(out, 'ochi.bin'), { force: true }); // 受け取り口は継ぎ足しで書くので、前の分を消しておく
 const t0 = Date.now();
 for (;;) {
   const n = await f.evaluate(() => { try { return __X('heianCourtLifeRuntime?.ladies?.length||0'); } catch { return 0; } });
@@ -219,7 +220,14 @@ const res = await f.evaluate(async () => {
       for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) o[i * n + k] = [a.getX, a.getY, a.getZ][k].call(a, i);
       return o;
     };
-  const WANT = /ごみ|塵の山|道端の小石|牛の糞|繋いだ牛|荷車の牛|小さな社|岐神|大岩|小型露店・品（|^祠|^高御座/,
+  // 役所の戸口の間：棚・文箱・薬棚などの置き物だけ（役人の机と円座は people/itonami.js が、人と一緒に出す）。数は今の版と同じ手順で数え直す
+  const OFF = {};
+  for (const o of __X('heianOfficeRuntime').offices) {
+    const c = { b: 0, c: 0, FY: o.FY };
+    for (const k of o.def.sets || []) for (const fx of __X('HEIAN_OFFICE_SETS')[k]?.fix || []) for (const q of __X('heianOfficeFixture')(fx[0], 0, 0, fx[3], typeof fx[4] === 'number' ? undefined : fx[4], 0)) c[q[0]]++;
+    OFF[o.def.name] = c;
+  }
+  const WANT = /ごみ|塵の山|道端の小石|牛の糞|繋いだ牛|荷車の牛|小さな社|岐神|大岩|小型露店・品（|^祠|^高御座|^戸口の間・|木の人形|機屋/,
     all = [];
   S.traverse((m) => m.isMesh && m.geometry?.attributes?.position && all.push(m));
   for (const m of all) {
@@ -233,10 +241,12 @@ const res = await f.evaluate(async () => {
       head.push({ k: 'g', id: geo.get(g.uuid), p: add(arr(g.attributes.position, 3)), n: g.attributes.normal ? add(arr(g.attributes.normal, 3)) : null, c: g.attributes.color ? add(arr(g.attributes.color, 3)) : null, i: g.index ? add(Uint32Array.from(g.index.array)) : null });
     }
     const e = { k: 'm', g: geo.get(g.uuid), name: (/薪炭の荷車/.test(P) && /小道具/.test(m.name) ? '薪炭の荷車・' : '') + m.name, col: [].concat(m.material)[0].color?.getHex?.(), vis: true, mw: [...m.matrixWorld.elements] };
+    const off = /^戸口の間・(.+)・小物（(箱|円柱)）/.exec(m.name);
+    if (off) e.FY = OFF[off[1]].FY;
     if (m.isInstancedMesh) {
-      e.count = m.count;
-      e.im = add(m.instanceMatrix.array.slice(0, m.count * 16));
-      e.ic = m.instanceColor ? add(m.instanceColor.array.slice(0, m.count * 3)) : null;
+      e.count = off ? Math.min(m.count, OFF[off[1]][off[2] === '箱' ? 'b' : 'c']) : m.count;
+      e.im = add(m.instanceMatrix.array.slice(0, e.count * 16));
+      e.ic = m.instanceColor ? add(m.instanceColor.array.slice(0, e.count * 3)) : null;
     }
     head.push(e);
     const k = e.name.replace(/[0-9]+/g, '#');

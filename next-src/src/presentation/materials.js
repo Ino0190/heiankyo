@@ -104,7 +104,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     if(iC.a<1.5&&fract(iW.z*7.31)>mix(1.,.4,uRain))P=vec3(0.); // 雨の日は、名前のない通行人が4割に減る。だれが残るかは body.js の indoors() と同じ式（名前のある人は予定の rain の段）
     bool own=iC.a>2.5;if(own){c=vec2(0.);hd=0.;} // iC.a：1=人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人用。位置と向きは行列で決める）
     float dh=fract(iW.z*7.13),dk=(iC.a<1.5||(own&&iC.a<3.5))&&!held?smoothstep(0.,.8,uT-uDance.z-dh*16.)*(1.-smoothstep(0.,.8,uT-uDance.w))*step(dh,.85)*(1.-smoothstep(13.,15.,distance((instanceMatrix*vec4(c.x,0.,c.y,1.)).xz,uDance.xy))):0.; /* つられて踊る（body.js の dancing() と同じ式） */
-    float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x)*pc;int id=int(aM+.5);
+    float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x)*pc;int id=int(aM+.5);if((id==35||id==36)&&(uRain<.15||iC.a>1.1||iW.x<.01||fract(iW.z*13.7)>.7||(id==36&&fract(iW.z*29.3)>.5)))P=vec3(0.); /* 笠と蓑は、雨の日に道を行く人だけ（body.js の rainwear） */
     if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
     if(iC.a>3.5&&(id==20||id==23)){float h=id==20?.8:.9,y=min(P.y-h,0.),z=P.z,a=iW.w;P.z=z*cos(a)-y*sin(a);P.y=h+(P.y-h-y)+y*cos(a)+z*sin(a);} // 4＝置いた場所で、片足を前へ振り上げる人（蹴鞠）。iW.w＝角度

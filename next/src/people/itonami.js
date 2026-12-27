@@ -19,7 +19,7 @@ const DRAW = 65,
   KINDS = ['女', '庶', '官', '童', '僧', '房0', '房1', '房2', '房3']; // 房＝後宮の女官（重ねの色ごと）
 // 仕事 → [しぐさの番号, 座る・しゃがむ深さ(m), 道具, 雨でも外にいる]
 const JOB = {
-  talk: [4, 0], play: [0, 0], wash: [1, 0.3, 'tub'], well: [3, 0, 'pail'], gaze: [0, 0], groom: [6, 0], sweep: [2, 0, 'broom'], cook: [1, 0.26, 0, 1], drill: [5, 0, 'spear'], drillLead: [4, 0], meal: [6, 0.42, 'bowl', 1],
+  talk: [4, 0], play: [0, 0], wash: [1, 0.3, 'tub'], well: [3, 0, 'pail'], gaze: [0, 0], groom: [6, 0], sweep: [2, 0, 'broom'], cook: [1, 0.26, 'kama', 1], drill: [5, 0, 'spear'], drillLead: [4, 0], meal: [6, 0.42, 'bowl', 1],
   unload: [7, 0, 'sack'], commute: [0, 0], kid: [0, 0], potter: [6, 0.4, 0, 1], stack: [6, 0], saw: [6, 0], hammer: [3, 0.26, 'mallet'], carry: [7, 0, 'sack'], raft: [6, 0], paper: [1, 0], dry: [1, 0], herb: [1, 0.3], wait: [0, 0], sit: [0, 0.42],
   weave: [6, 0.42, 0, 1], sew: [6, 0.42, 0, 1], riceCarry: [7, 0, 'sack'], 'carry-timber': [7, 0, 'beam'], 'carry-sake': [7, 0, 'sack'], 'carry-leaf': [7, 0, 'sack'], sakeStir: [6, 0, 0, 1], gateClerk: [6, 0], messenger: [0, 0], chop: [3, 0, 'axe'],
   guard: [0, 0, 'yumi', 1], tatsu: [0, 0], yuku: [0, 0], court0: [0, 0, 0, 1], court1: [0, 0, 0, 1], court2: [0, 0, 0, 1], court3: [0, 0, 0, 1],
@@ -100,6 +100,8 @@ function build() {
       beam: [join([new THREE.BoxGeometry(0.14, 0.14, 2.6), 0xa9824c])],
       desk: [join([new THREE.BoxGeometry(0.72, 0.035, 0.36).translate(0, 0.27, 0), 0x6d4526], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(-0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.34, 0.006, 0.24).translate(-0.05, 0.291, 0), 0xefe8d6], [new THREE.BoxGeometry(0.09, 0.02, 0.12).translate(0.24, 0.297, 0), 0x25211f])],
       yumi: [yumi()],
+      // 土の竈と鍋：口に火が見える
+      kama: [join([new THREE.CylinderGeometry(0.27, 0.34, 0.42, 22).scale(1, 1, 0.85).translate(0, 0.21, 0), 0x8a6f56], [new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20).translate(0, 0.43, 0), 0x2a2420], [new THREE.SphereGeometry(0.2, 20, 8, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.5, 0), 0x241f1c], [new THREE.CylinderGeometry(0.215, 0.2, 0.05, 20, 1, true).translate(0, 0.51, 0), 0x3a322c], [new THREE.CircleGeometry(0.18, 20).rotateX(-PI / 2).translate(0, 0.505, 0), 0xd8cfb6], [new THREE.CircleGeometry(0.11, 14, 0, PI).rotateY(PI).translate(0, 0.02, -0.283), 0x1a100c], [new THREE.CircleGeometry(0.07, 12, 0, PI).rotateY(PI).translate(0, 0.02, -0.29), 0xe07a2a])],
       bowl: [join([new THREE.SphereGeometry(0.075, 12, 6, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.07, 0), 0x6e2a1c], [new THREE.CircleGeometry(0.07, 12).rotateX(-PI / 2).translate(0, 0.065, 0), 0xefe6d0])],
     };
   tools = {};
@@ -360,6 +362,7 @@ function hold(o, x, y, z, face, T) {
   else if (o.J[2] === 'desk') f = 0.56;
   else if (o.J[2] === 'bowl') (f = 0.36), (up = 0.36);
   else if (o.J[2] === 'pail') (f = 0.42), (r = 0.18), (up = 0);
+  else if (o.J[2] === 'kama') f = 0.66;
   else f = 0.62;
   P.set(x + sin(face) * f + cos(face) * r, y + up, z + cos(face) * f - sin(face) * r);
   E.set(rx, face + ry, rz);
