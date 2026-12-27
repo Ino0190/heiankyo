@@ -4,7 +4,7 @@ import { U, AIR } from '../environment/air.js';
 import { Y } from '../world/terrain.js';
 import { roads } from '../world/land.js';
 import { oxcart } from './people.js';
-import { robe, levels, variants } from './body.js';
+import { robe, levels, variants, childShape } from './body.js';
 import { walkAt } from './day.js';
 import { openAt } from '../world/water.js';
 import * as bus from '../core/bus.js';
@@ -44,11 +44,14 @@ const overWater = (o) => {
   return false;
 };
 export const carts = []; // 朱雀大路の牛車（読むだけ。environment/sound.js が車輪の音に使う）
-export const crowd = { 官: [], 庶: [], 女: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
+export const crowd = { 官: [], 庶: [], 女: [], 童: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
+// 童の、距離ごとの形。遠くは庶民の簡単な形を小さくして使う
+const youth = () => [[childShape(), 34], levels('庶', 0)[1], [levels('庶', 0)[2][0], 450]];
+const TOWN = { walkers: 13000, kids: 700, west: 0.45 }; // 町なかの通行人の数、童の組の数、右京に置く割合
 export async function load() {
-  const smoke = await (await fetch('data/kemuri.json')).json();
+  const [smoke, roji] = await Promise.all(['kemuri', 'roji'].map(async (k) => (await fetch(`data/${k}.json`)).json()));
   const add = (i, x, z, r, len, lane, slow) => {
-      const t = i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
+      const t = i >= 40000 && hash(i, 12) < 0.85 && i % 9 < 2 ? '庶' : i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
         k = robe(t, hash(i, 3)), // 衣の色・形は body.js（名前のある人・場面の人と同じ）
         kid = t === '女' && hash(i, 4) > 0.6 ? 0.82 : 1;
       const o = {
@@ -64,6 +67,12 @@ export async function load() {
       crowd[t].push(o);
       return true;
     };
+  const youths = (i, x, z, r, walk) => {
+    const k = robe('庶', hash(i, 89)),
+      o = { x, z, r, s: 0.62 + hash(i, 90) * 0.14, walk, tint: [k.r, k.g, k.b, 1] };
+    if (overWater(o)) return false;
+    return crowd.童.push(o);
+  };
   for (let i = 0; i < 620; i++)
     add(
       i,
@@ -74,15 +83,53 @@ export async function load() {
       1 + hash(i, 11) * 5,
       hash(i, 6) < 0.16,
     );
-  for (let i = 0, n = 0; i < 40000 && n < 1500; i++) {
-    // 都じゅうの道：地面の図で道になっている所にだけ立たせる
-    const x = (hash(i, 71) - 0.5) * 4500,
-      z = -680 + hash(i, 72) * 5230;
-    if (abs(x) < 48 || !isRoad(x, z)) continue;
+  // 都じゅうの道：地面の図で道になっている所にだけ立たせる。向き（0＝南北、π/2＝東西）か、立てない所なら null
+  const way = (x, z) => {
+    if (abs(x) < 48 || !isRoad(x, z)) return null;
     const ew = [-24, -12, 12, 24].every((d) => isRoad(x + d, z)),
       ns = [-24, -12, 12, 24].every((d) => isRoad(x, z + d));
-    if ((!ew && !ns) || ![-3, 3].every((d) => isRoad(x + d, z) && isRoad(x, z + d))) continue;
-    if (add(i, x, z, ns ? 0 : PI / 2, 34, 1.4, hash(i, 6) < 0.12)) n++;
+    if ((!ew && !ns) || ![-3, 3].every((d) => isRoad(x + d, z) && isRoad(x, z + d))) return null;
+    return ns ? 0 : PI / 2;
+  };
+  for (let i = 0, n = 0; i < 40000 && n < 1500; i++) {
+    const x = (hash(i, 71) - 0.5) * 4500,
+      z = -680 + hash(i, 72) * 5230,
+      r = way(x, z);
+    if (r != null && add(i, x, z, r, 34, 1.4, hash(i, 6) < 0.12)) n++;
+  }
+  // 町なか（二条より南）：小路にも人を出す。右京は少なめ（井内さん 2026-12-27「庶民街に人が全然いない」）
+  for (let i = 40000, n = 0; i < 700000 && n < TOWN.walkers; i++) {
+    const x = (hash(i, 71) - 0.5) * 4500,
+      z = 720 + hash(i, 72) * 3830;
+    if (x < -300 && hash(i, 73) > TOWN.west) continue;
+    const r = way(x, z);
+    if (r != null && add(i, x, z, r, 14 + hash(i, 9) * 40, 0.8 + hash(i, 11) * 1.6, hash(i, 6) < 0.2)) n++;
+  }
+  // 路地・家のまわり（data/roji.json。tools/bake_roji.py）：10か所のうち6か所に大人、2か所に童の組、2か所は犬と猫（ikimono.js）
+  roji.forEach(([x, z, ew, len], i) => {
+    const r = ew ? PI / 2 : 0,
+      u = i % 10;
+    if (u < 6) add(900000 + i, x, z, r, len, 0.7 + hash(i, 61) * 0.3, len < 6 || hash(i, 62) < 0.35);
+    else if (u < 8) {
+      const v = 1.6 + hash(i, 63) * 0.9;
+      for (let q = 0, m = 2 + floor(hash(i, 64) * 2.6); q < m; q++) youths(i * 7 + q, x, z, r, [v, len, hash(i, 65) * 0.3 + (q * (1.3 + hash(i * 7 + q, 91))) / (v * 400), 0.9]);
+    }
+  });
+  // 道で追いかけっこをする童：2〜4人が、同じ輪を少しずつ遅れて走る
+  for (let i = 0, n = 0; i < 200000 && n < TOWN.kids; i++) {
+    const x = (hash(i, 81) - 0.5) * 4500,
+      z = 720 + hash(i, 82) * 3830;
+    if (x < -300 && hash(i, 83) > TOWN.west) continue;
+    const r = way(x, z);
+    if (r == null) continue;
+    const v = 1.7 + hash(i, 84) * 0.8,
+      len = 6 + hash(i, 85) * 10,
+      R = 1 + hash(i, 86) * 1.2,
+      late = hash(i, 87) * 0.3;
+    for (let q = 0, m = 2 + floor(hash(i, 88) * 3); q < m; q++) {
+      if (!youths(i * 5 + q, x, z, r, [v, len, late + (q * (1.3 + hash(i * 5 + q, 91))) / (v * 400), R])) break;
+      if (!q) n++;
+    }
   }
   for (let i = 0; i < 16; i++)
     carts.push({
@@ -108,12 +155,12 @@ export async function load() {
   });
   // 25mまでは今の版の姿（目・髪・袖の細かい形。その先は新しい土台の形）。1人ずつ、どの姿かを場所の乱数で決める
   for (const t in crowd)
-    for (let v = 0, n = variants(t); v < n; v++)
+    for (let v = 0, n = t === '童' ? 1 : variants(t); v < n; v++)
       scatter(
         crowd[t].filter((o) => floor(hash(o.x, o.z, 9) * n) === v),
-        levels(t, v),
+        t === '童' ? youth() : levels(t, v),
         MAT.人,
-      { cell: 300, wide: 600, reach: 40 },
+        { cell: 300, wide: 600, reach: 40, each: true }, // 1人ずつの距離で形を替える（区画ごとだと、600m四方の人がみな細かい形になる）
     );
   scatter(
     carts,

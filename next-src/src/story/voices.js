@@ -150,7 +150,7 @@ export function load(lines, places, crowd) {
   for (const look in crowd)
     crowd[look].forEach((o, i) => {
       const r = hash(o.x, o.z, 5),
-        kid = look === '女' && o.s < 0.9;
+        kid = look === '童' || (look === '女' && o.s < 0.9);
       walkers.push({ o, look, r, kid, key: 'w' + look + i, v: new THREE.Vector3(), reach: (o.walk[1] / 2 + o.walk[3]) * o.s + 1 });
     });
 }

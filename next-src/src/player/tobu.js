@@ -13,7 +13,7 @@ import * as leap from './leap.js';
    屋根の上は歩ける。軒から出ると、ふわりと落ちる（いちばん速くて 4.5m/秒）
    鉄の童は跳ぶ（約1.5m。息は使わない）。動いている間に跳ぶと、その向きへ飛んでいく。屋根を指すと、弧を描いて跳び乗る（player/yubi.js・leap.js）
    飛んでいる間と屋根の上にいる間は eye.y（足の高さ）を決め、eye.step に歩き方を渡す（player/controls.js） */
-const R = { dv: 7.2, g: 6, fall: -4.5, vmax: 8, speed: 1.4, cost: 0.1, charge: 0.16, delay: 0.6, low: 0.22, after: 0.12, acc: 12, burn: 0.3, puff: 0.42, vy: 1.5 },
+const R = { dv: 7.2, g: 6, fall: -4.5, vmax: 8, speed: 1.4, cost: 0.1, charge: 0.3, air: 0.3, delay: 0.6, low: 0.22, after: 0.12, acc: 12, burn: 0.3, puff: 0.42, vy: 1.5 },
   TIN = { ...R, dv: 6.3, g: 13, fall: -14, cost: 0, speed: 1.25 }, // 鉄の童
   P = () => (sugata.mari() ? R : TIN),
   way = leap.pace(),
@@ -111,6 +111,18 @@ export function flyArc(eye, L) {
   A.leap = L;
   A.on = false;
   bus.emit('sfx', { k: sugata.mari() ? 'mari.fuku' : 'uku.off' });
+  bus.emit('deed', { k: 'tobu' });
+  return true;
+}
+// 屋根より高く上がって、行き先 p までまっすぐ飛ぶ（地図で「飛んで行く」を選んだ時）
+export function cruise(eye, p) {
+  eyeNow = eye;
+  if (!can() || !sugata.mari() || (A && !A.on)) return false;
+  const y = A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z);
+  rise0(eye, y);
+  A.leap = { sky: true, to: p, now: y, vy: 0, v: 0, go: [0, 0] };
+  A.on = false;
+  bus.emit('sfx', { k: 'mari.fuku' });
   bus.emit('deed', { k: 'tobu' });
   return true;
 }
@@ -229,8 +241,10 @@ export function tick(dt, eye) {
     return paint();
   }
   yane.warm(eye.x, eye.z);
+  // 息：押している間だけ減る。離していれば、飛んでいる間も、弧で跳んでいる間も、降りている間もたまる（井内さん 2026-12-27「飛行中、落下中はエネルギーチャージ」）
+  if (!A.on && !held) fuel = min(1, fuel + R.air * dt);
   if (A.leap) {
-    if (leap.along(A.leap, dt, eye)) {
+    if (A.leap.sky ? leap.cruise(A.leap, dt, eye, yane.top, Y) : leap.along(A.leap, dt, eye)) {
       const [g, roof] = under(eye.x, eye.z, A.leap.now + 0.3);
       Object.assign(A, { leap: null, y: g, vy: 0, on: true, roof, go: null });
       land(eye);
@@ -240,8 +254,6 @@ export function tick(dt, eye) {
     if (!A.fed && A.go && hypot(...A.go) > 0.3) step(eye, A.go[0] * dt, A.go[1] * dt, true), (A.go = A.go.map((v) => v * Math.exp(-dt * 0.35)));
     A.fed = false;
     hold += dt;
-    // 息：押している間だけ減り、離して降りている間はたまる（井内さん 2026-12-27）
-    if (sugata.mari() && !held && A.vy < 0) fuel = min(1, fuel + R.charge * 1.5 * dt);
     if (sugata.mari() && held && hold > R.after && fuel > 0) {
       fuel = max(0, fuel - R.burn * dt);
       if (A.vy < R.vy) A.vy = min(R.vy, A.vy + (R.acc + R.g) * dt);

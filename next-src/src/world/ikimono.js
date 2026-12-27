@@ -4,12 +4,14 @@ import * as clock from '../environment/clock.js';
 import { Y } from './terrain.js';
 import { scene } from '../presentation/scatter.js';
 import { standY } from '../people/body.js';
+import { roads } from './land.js';
+import { openAt } from './water.js';
 /* 都の生き物：鳶・烏・燕が空を舞い、鷺が池に立ち、家々に鶏と雀と猫と犬がいる。形と居場所と動きは今の版のまま（data/ikimono.json.gz は tools/export_ikimono.mjs）
    昼だけ出る。猫と犬は雨の日は出ない（今の版と同じ）。足したこと：雀と地面の烏は、寄ると飛んで逃げ、しばらくして戻る。燕は冬にいない
    近い物だけを、使い回しの入れ物に詰めて描く */
 const FLY = { kite: { vis: 1.6, flap: 0 }, crow: { vis: 1.5, flap: 9 }, swallow: { vis: 1.8, flap: 14 } },
   NEAR = { hen: 90, cat: 90, dog: 130, suzume: 60, sagi: 260, karasu: 220 },
-  CAP = { cock: 24, hen: 60, white: 24, suzume: 60, cat: 40, dog: 14, lie: 14, karasu: 41, sagi: 17 },
+  CAP = { cock: 24, hen: 60, white: 24, suzume: 60, cat: 40, dog: 20, lie: 20, karasu: 41, sagi: 17 },
   CATS = [0x1f1c1a, 0x8a6a45, 0xc98a4e, 0x8d8d8a, 0xe8e2d6],
   DOGS = [0xb5723a, 0xd9d0bf, 0x3a2e25, 0x8a6a4a];
 let D = null,
@@ -37,6 +39,36 @@ const inst = (g, n, shadow = true) => {
   scene.add(m);
   return m;
 };
+// 道の犬と猫：小路のへりを歩く犬、道ばたに寝る犬、塀ぎわに座る猫（井内さん 2026-12-27「犬猫も見かけない」）
+const STRAY = 4600;
+function stray(h, roji) {
+  const road = (x, z) => roads.data[(floor((z + 1280) / 2.5) * roads.w + floor((x + 2560) / 2.5)) * 4] > 200,
+    out = [];
+  // 路地と家のまわり（大人と童は people/life.js）
+  roji.forEach(([x, z, ew, len], i) => {
+    const u = i % 20;
+    if (u % 10 < 8) return;
+    const k = u === 8 ? 'dog' : u === 9 ? 'lie' : 'cat',
+      C = k === 'cat' ? CATS : DOGS;
+    out.push({ k, x, z, yaw: k === 'dog' ? (ew ? 0 : PI / 2) : h(i, 21, 5) * 6.28, ph: h(i, 23, 6) * 6.28, coat: new THREE.Color(C[floor(h(i, 25, 7) * C.length)]), half: k === 'dog' ? len / 2 : 0.7, long: k === 'dog' });
+  });
+  for (let i = 0; i < 300000 && out.length < STRAY; i++) {
+    const x = (h(i, 3, 1) - 0.5) * 4500,
+      z = 720 + h(i, 5, 2) * 3830;
+    if (abs(x) < 48 || !road(x, z)) continue;
+    const ns = [-16, -8, 8, 16].every((d) => road(x, z + d)),
+      ew = [-16, -8, 8, 16].every((d) => road(x + d, z));
+    if (ns === ew || openAt(x, z)) continue; // 辻は避ける
+    const u = h(i, 7, 3),
+      k = u < 0.42 ? 'cat' : u < 0.62 ? 'lie' : 'dog',
+      half = k === 'dog' ? 5 + h(i, 9, 4) * 7 : 0.7,
+      yaw = k === 'dog' ? (ns ? PI / 2 : 0) : h(i, 11, 5) * 6.28;
+    if (k === 'dog' && [-1, -0.5, 0.5, 1].some((e) => openAt(x + cos(yaw) * half * e, z - sin(yaw) * half * e) || !road(x + cos(yaw) * half * e, z - sin(yaw) * half * e))) continue;
+    const C = k === 'cat' ? CATS : DOGS;
+    out.push({ k, x, z, yaw, ph: h(i, 13, 6) * 6.28, coat: new THREE.Color(C[floor(h(i, 15, 7) * C.length)]), half, long: k === 'dog' });
+  }
+  return out;
+}
 export async function load() {
   D = JSON.parse(new TextDecoder().decode(await gunzip('ikimono.json.gz')));
   for (const k in D.geo) G[k] = shape(D.geo[k]);
@@ -64,6 +96,7 @@ export async function load() {
   D.birds = D.birds.map(([x, z]) => ({ k: 'suzume', x, z, yaw: h(x, z, 12) * 6.28, ph: h(x, z, 13) * 6.28 }));
   D.hens = D.pens.flatMap((p) => p.slice(3).map(([k, x, z, yaw, ph]) => ({ k, x, z, yaw, ph })));
   D.beasts = D.town.map(([kind, mode, x, z, yaw, ph, coat, half]) => ({ k: kind === 'cat' ? 'cat' : mode === 'walk' ? 'dog' : 'lie', x, z, yaw, ph, coat: new THREE.Color(kind === 'cat' ? CATS[coat] : DOGS[coat]), half }));
+  D.beasts.push(...stray(h, await (await fetch('data/roji.json')).json()));
   D.crows = D.karasu.map(([x, y, z, yaw], i) => ({ k: 'karasu', x, y, z, yaw, ph: i, ground: y - Y(x, z) < 1 }));
   D.egrets = D.sagi.map(([x, y, z, yaw]) => ({ k: 'sagi', x, y, z, yaw, ph: x }));
   // 名のある猫・街かどの犬と猫の親子
@@ -193,7 +226,10 @@ export function tick(now, eye) {
         off = (u * 2 - 1) * o.half,
         x = o.x + cos(o.yaw) * off,
         z = o.z - sin(o.yaw) * off,
-        B = set(m, i, x, o.y + abs(sin(t * 7 + o.ph)) * 0.025, z, Math.atan2(-sg * cos(o.yaw), sg * sin(o.yaw)), 0, 1.15).clone();
+        e = Math.min(q % 0.5, 0.5 - (q % 0.5)) / (o.long ? 0.018 : 0.1), // 端では、なめらかに向きを替える
+        near0 = q % 0.5 < 0.25,
+        turn = e < 1 ? (near0 ? -1 : 1) * (PI / 2) * (1 - e) : 0,
+        B = set(m, i, x, (o.long ? standY(x, z) : o.y) + abs(sin(t * 7 + o.ph)) * 0.025, z, Math.atan2(-sg * cos(o.yaw), sg * sin(o.yaw)) + turn, 0, 1.15).clone();
       m.setColorAt(i, o.coat);
       [[-0.05, -0.15, 0], [0.05, -0.15, 0.5], [-0.05, 0.19, 0.5], [0.05, 0.19, 0]].forEach(([lx, lz, ph], k) => {
         M2.compose(P.set(lx, 0.32, lz), Q.setFromEuler(E.set(sin(t * 7 + o.ph + ph * 6.283) * 0.55, 0, 0)), S.set(1, 1, 1));

@@ -2,6 +2,7 @@ import { min, max, abs, hypot, floor, round, clamp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as controls from '../player/controls.js';
 import * as omakase from '../player/omakase.js';
+import * as yubi from '../player/yubi.js';
 import { wallAt } from '../world/solid.js';
 import { openAt } from '../world/water.js';
 import * as tiles from '../world/tiles.js';
@@ -9,9 +10,10 @@ import * as talk from './talk.js';
 import * as kikigaki from './kikigaki.js';
 import * as questlist from './questlist.js';
 import { en, tr } from '../core/eigo.js';
+import { kind } from '../core/yobina.js';
 import * as kyou from './kyou.js';
 /* 都の地図：下絵（data/chizu.webp。tools/bake_chizu.py）の上に、歩いた道・通りの名前・名所・今日の催し・頼みごとの相手・いまの場所を描く。キーは M
-   印を押すと、そこへ歩いて行く（player/omakase.js の道さがし）か、すぐ移る
+   印や地図の好きな所を押すと、行き方を選べる：歩く・急ぐ・全速（player/omakase.js の道さがし）、まっすぐ（player/yubi.js）、すぐ移る
    歩いた道は6mのマスで残す。歩いていない所は少し暗い。マスの大きさ・上限・暗さは、今の版の heianTrail… のまま。保存は heian2-ato
    開いている間は、都の時は止まる（main.js の frame が isOpen() を見る） */
 const KEY = 'heian2-ato',
@@ -60,7 +62,7 @@ ui.innerHTML = `<style>
 #chizu nav{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));background:rgba(30,18,14,.88)}
 #chizuCard{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 20px));max-height:44vh;overflow:auto;padding:14px 16px;background:rgba(30,18,14,.94);border-radius:10px}
 #chizuCard h2{font-size:18px;color:#f0c49c}#chizuCard p{font-size:15px;line-height:1.6;margin-top:4px}
-#chizuCard div{display:flex;gap:8px;margin-top:12px}#chizuCard button{flex:1;background:rgba(255,255,255,.12)}#chizuCard button.main{background:var(--red)}
+#chizuCard div{display:flex;gap:8px;margin-top:12px}#chizuCard button{flex:1;background:rgba(255,255,255,.12)}#chizuCard .ways{flex-wrap:wrap}#chizuCard .ways button{flex:1 1 30%;padding:6px 8px;line-height:1.3;white-space:nowrap}#chizuCard small{display:block;font-size:12px;opacity:.8}#chizuCard button.main{background:var(--red)}
 #maku{position:fixed;inset:0;background:#0d0906;opacity:0;transition:opacity .45s;z-index:9}
 #chizu[hidden],#maku[hidden],#chizuCard[hidden]{display:none}
 @media (max-width:520px){#mapBtn{top:calc(70px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right))}#chizu nav button{padding:0 11px}}
@@ -120,9 +122,21 @@ function show() {
     d = hypot(pick.x - eye.x, pick.z - eye.z),
     to = { name: pick.name, spawn: pick.at || [pick.x, pick.z], look: pick.look || [pick.x, pick.z] };
   if (eye.walk && !eye.ride && eye.y == null && d > 12) {
-    const b = el('button', `歩いて行く　${d < 1000 ? round(d / 10) * 10 + 'm' : (d / 1000).toFixed(1) + 'km'}`, 'main');
-    b.onclick = () => (close(), omakase.to(eye, to));
-    row.append(b);
+    // 行き方：ゆっくり歩くのから、まっすぐ行く最短まで。鉄の童は道を守り、鞠の童は空を、土蜘蛛は塀と屋根を越えて行く（井内さん 2026-12-27）
+    const who = kind(),
+      P = omakase.paces(),
+      far = d * 1.25, // 道のりは、まっすぐより長い
+      time = (s) => (s < 90 ? `${max(5, round(s / 5) * 5)}秒` : `${round(s / 60)}分`),
+      add = (t, sub, f, c) => {
+        const b = el('button', t, c);
+        b.append(el('small', sub));
+        b.onclick = () => (close(), f());
+        row.append(b);
+      };
+    row.className = 'ways';
+    [0, 1, 3].forEach((g) => add(P[g][0], time(far / P[g][1]), () => omakase.to(eye, to, g), g ? '' : 'main'));
+    if (who === 'mari') add('飛んで行く', time(d / 22 + 4), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, 3, { sky: true }));
+    if (who === 'kumo') add('跳び越えて行く', time(d / 24 + 3), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, 3, { bound: true }));
   }
   const j = el('button', 'すぐ移る');
   j.onclick = () => jump(to);
@@ -358,9 +372,19 @@ cv.onpointerup = cv.onpointercancel = (e) => {
   P.delete(e.pointerId);
   if (e.type !== 'pointerup' || !one || moved > 8) return;
   pick = marks.map((m) => [hypot(m.sx - e.clientX, m.sy - e.clientY), m]).filter((q) => q[0] < 26).sort((a, b) => a[0] - b[0])[0]?.[1] || null;
+  if (!pick) anywhere(V.x + (e.clientX - cv.clientWidth / 2) / V.s, V.z + (e.clientY - cv.clientHeight / 2) / V.s);
   show();
   draw();
 };
+// 印の無い所を押した時：そこから近い道の上を、行き先にする。呼び名は、近くの名所のあたり
+async function anywhere(x, z) {
+  const p = await omakase.stand(x, z);
+  if (!p || pick || !isOpen()) return;
+  const n = marks.filter((m) => m.kind !== 'quest').map((m) => [hypot(m.x - p[0], m.z - p[1]), m.name]).sort((a, b) => a[0] - b[0])[0];
+  pick = { kind: 'free', name: n && n[0] < 420 ? `${n[1]}のあたり` : '指した所', x: p[0], z: p[1], look: [p[0], p[1] - 40] };
+  show();
+  draw();
+}
 cv.onwheel = (e) => (e.preventDefault(), zoom(Math.exp(-e.deltaY * 0.0014), e.clientX, e.clientY));
 ui.querySelectorAll('[data-a]').forEach((b) => {
   b.onclick = () => {
