@@ -317,6 +317,8 @@ export default String.raw`
 文麻呂の頼みの続き。口添えのできる人を、大学寮の門のあたりで探そう	More of Fumimaro’s errand. Look around the gate of the Daigaku-ryo for someone who can vouch for you
 内裏の衛士	Inner Palace guard
 後宮の女官	Court lady of the rear palace
+女官	court lady
+衛士	palace guard
 {}の楼上へ上がった。{}	Climbed up to the top of {}. {}
 楼上	Gate top
 大路	Avenue

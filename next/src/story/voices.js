@@ -67,8 +67,11 @@ const ALIAS = { suzakuRoad: 'suzaku', daigokudenWalk: 'daigokuden', burakudenWal
   rank = (a) => (a === 'any' ? 0 : WIDE.test(a) ? 1 : 2);
 // 敷地の広い所は、中にいれば必ずその印（x, z, 幅の半分, 奥行きの半分）
 const SITES = { eastMarket: [728, 3299, 120, 120], westMarket: [-728, 3299, 120, 120], toji: [436, 4250, 127, 256], saiji: [-436, 4250, 127, 256] };
-let SPOTS = [];
-export function tagsAt(x, z) {
+let SPOTS = [],
+  SHIRUSHI = { rects: [], rounds: [] }; // 役所の敷地・公卿の邸・辻の祠・双六の盤など（data/shirushi.json は tools/export_shirushi.mjs）
+export const mark = (d) => (SHIRUSHI = d);
+// hour を渡すと、その時刻だけの印（双六・蹴鞠）も付く。立っている所が変わらない人は、時刻なしで一度だけ引く
+export function tagsAt(x, z, hour) {
   const t = new Set(['any']),
     palace = Math.abs(x) < 563 && Math.abs(z) < 690;
   t.add(palace ? 'daidairi' : 'street');
@@ -82,6 +85,8 @@ export function tagsAt(x, z) {
   }
   if (z > 4555) t.add('south');
   for (const id in SITES) if (Math.abs(x - SITES[id][0]) < SITES[id][2] && Math.abs(z - SITES[id][1]) < SITES[id][3]) t.add(id);
+  for (const [names, cx, cz, w, d] of SHIRUSHI.rects) if (Math.abs(x - cx) < w && Math.abs(z - cz) < d) for (const n of names) t.add(n);
+  for (const [n, cx, cz, r, from, to] of SHIRUSHI.rounds) if (hypot(x - cx, z - cz) < r && (from == null || (hour >= from && hour < to))) t.add(n);
   let best = null,
     bd = 110;
   for (const s of SPOTS) {
@@ -173,7 +178,7 @@ function collect(eye) {
     const v = place(w),
       d = hypot(v.x - eye.x, v.z - eye.z);
     if (d > VOICE.reach) continue;
-    const tags = tagsAt(v.x, v.z);
+    const tags = tagsAt(v.x, v.z, clock.now().hour);
     cands.push((w.p = Object.assign(w.p || { key: w.key, pos: () => place(w), hidden: () => indoors(w.o) || (cowers(w.v.x, w.v.z)), body: w.o }, { d, tags, who: roleOf(w, tags), female: w.look === '女', ware: w.o.ware })));
     w.p.name = w.p.who === '庶民' ? '町の人' : w.p.who;
   }
@@ -182,7 +187,7 @@ function collect(eye) {
     const v = p.pos();
     p.d = hypot(v.x - eye.x, v.z - eye.z);
     if (p.d > VOICE.reach) continue;
-    p.tags = tagsAt(v.x, v.z);
+    p.tags = tagsAt(v.x, v.z, clock.now().hour);
     const h = clock.now().hour;
     if (p.id) p.doing = h >= 5 && h < 11 ? '朝' : h >= 11 && h < 16 ? '昼' : h >= 16 && h < 19 ? '夕' : '夜';
     cands.push(p);
@@ -193,12 +198,12 @@ function collect(eye) {
       const v = p.pos();
       p.d = hypot(v.x - eye.x, v.z - eye.z);
       if (p.d > VOICE.reach) continue;
-      p.tags = tagsAt(v.x, v.z);
+      p.tags = tagsAt(v.x, v.z, clock.now().hour);
       cands.push(p);
     }
   for (const n of cast.near) {
     if (n.d > VOICE.reach || n.now.doing === '寝る') continue;
-    const tags = tagsAt(n.now.x, n.now.z);
+    const tags = tagsAt(n.now.x, n.now.z, clock.now().hour);
     if (n.now.place) tags.add(ALIAS[n.now.place] || n.now.place);
     const id = n.p.id,
       v = new THREE.Vector3(n.now.x, n.y, n.now.z);
@@ -216,7 +221,7 @@ function collect(eye) {
       hidden: () => !cast.near.some((q) => q.p.id === id),
     });
   }
-  kishitsu.assign(cands, tagsAt(eye.x, eye.z), clock.now().day);
+  kishitsu.assign(cands, tagsAt(eye.x, eye.z, clock.now().hour), clock.now().day);
 }
 
 // ── 選ぶ ──
@@ -356,7 +361,7 @@ export const said = () => total;
 export const after = (n) => last.find((q) => q.n > n)?.t || null;
 export function overhear(eye) {
   const near = cands.filter((p) => !p.id && p.d < 45).sort((a, b) => a.d - b.d);
-  for (const p of [...near, { who: '庶民', key: 'yuura', tags: tagsAt(eye.x, eye.z) }]) {
+  for (const p of [...near, { who: '庶民', key: 'yuura', tags: tagsAt(eye.x, eye.z, clock.now().hour) }]) {
     const t = lineFor(p, clock.now().hour);
     if (t) return t;
   }

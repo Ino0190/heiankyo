@@ -437,6 +437,8 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       orei.load(L);
       hajimari.ready(L);
       uranai.load(L);
+      const shirushi = await (await fetch('data/shirushi.json')).json();
+      voices.mark(shirushi);
       voices.load(L, places, life.crowd);
       town.load(L);
       dekigoto.load(L);
@@ -460,7 +462,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       hakobu.load(eye);
       voices.more(itonami.folk);
       itonami.partner(talk.partner);
-      await itonami.load();
+      await itonami.load(shirushi);
       await sugo.load();
       await shigusa.load();
       await fune.load();
