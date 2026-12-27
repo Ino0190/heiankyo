@@ -188,7 +188,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   m.updateMatrixWorld();
   jets(clip === 'fly' ? thrust() : 0, dt);
   pool(eye, feet);
-  const aloft = !!air || !!(kumo() && /air|drop/.test(nobori?.state()?.m)); // 降り立った時の砂埃
+  const aloft = !!air || !!(kumo() && /air|drop|reel/.test(nobori?.state()?.m)); // 降り立った時の砂埃
   if (flown && !aloft && time - flown > 0.35) suna.land(eye.x, feet, eye.z, kumo() ? 1 : mari() ? 0.2 : 0.6);
   flown = aloft ? flown || time : 0;
   suna.tick(dt, eye.x, feet, eye.z, yaw, speed, clip === 'hover' ? 1 : 0);
@@ -222,7 +222,7 @@ function crawl(dt, d, nobori) {
   const go = d + dy;
   if (go > 0.002 || want || C) (rest5 = null), (restAt = time + 2.2 + Math.random() * 4);
   if (want) return [want.clip, want.t];
-  if (C?.m === 'drop') return ['hang', 0];
+  if (C?.m === 'drop' || C?.m === 'reel') return ['hang', 0];
   if (C?.m === 'air') return ['jump', 0.45 * (B.H.clips.jump?.dur || 1)];
   if (C) {
     phase += min(go / 1.5, dt * 1.9);

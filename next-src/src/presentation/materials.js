@@ -45,7 +45,7 @@ else if(M>11.5){C=mix(C*.62*(.78+.5*g1),vec3(.105,.055,.035)*(.8+.4*g1),1.-smoot
 else if(M>10.5){C*=.80+.45*g1;}
 else if(M>9.5){float v=abs(wn.y)<.6?1.:0.,k=v*(1.-smoothstep(.1,.5,px/.30));float j=fract(Q.x/.30+.5*mod(floor(Q.y/.08),2.));C*=(.80+.45*g1)*mix(1.,(.93+.12*h21(vec2(floor(Q.x/.30),floor(Q.y/.08))))*(.84+.16*smoothstep(0.,.05,min(j,1.-j))),k);} // 熨斗瓦の継ぎ目
 else if(M>8.5){C=mix(vec3(.38,.305,.20),vec3(.20,.21,.085),smoothstep(.35,.9,g1)*.3);}
-if(uNight>.05&&M>4.5&&M<5.5){float on=step(.70,h21(floor(vW.xz/9.)));vec2 q=vec2(fract(Q.x/9.)*9.-4.5,Q.y-1.2);glow+=vec3(1.,.46,.14)*on*uNight*exp(-dot(q,q)*.9)*.5;}`;
+if(uNight>.05&&M>4.5&&M<5.5){float on=step(.90,h21(floor(vW.xz/9.)));vec2 q=vec2(fract(Q.x/9.)*9.-4.5,Q.y-1.2);glow+=vec3(1.,.46,.14)*on*uNight*exp(-dot(q,q)*.9)*.5;}`;
 // 瓦当の文様。軒丸瓦は蓮華文、軒平瓦は唐草文。高さで返し、影の向きに使う
 const CREST = `
 float lotus(vec2 p){float r=length(p),a=atan(p.y,p.x),h=smoothstep(.86,.92,r);

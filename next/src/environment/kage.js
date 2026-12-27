@@ -5,10 +5,12 @@ const { tan } = Math;
    影を落とすのは建物の遠い形だけ（world/tiles.js の shade）。都の建物は動かないので、日が動いた時と、大きく移った時だけ描き直す
    2枚の境目は air.js の fragment で少しずつ混ぜる */
 const SIZE = 2048,
-  WIDE = [900, 1700, 3200], // 地図の幅の半分(m)。歩く時・低く飛ぶ時・高く飛ぶ時
+  WIDE = [900, 1700, 3200, 4600], // 地図の幅の半分(m)。歩く時・低く飛ぶ時・高く飛ぶ時・都ぜんぶを見下ろす時
+  RISE = [450, 750, 950], // この高さ(m)を越えたら、ひとつ広い地図へ
+  CITY = [0, 1650], // 都の真ん中。いちばん広い地図は、目の先ではなく、ここに合わせて都をすっぽり覆う（目の先に合わせると、影のある所が四角く切れて見えた。井内さん 2026-12-27）
   TURN = Math.cos(0.006); // 日の向きがこれだけ動いたら描き直す（約0.35度。都の時で1分あまり）
 export const set = new THREE.Scene(); // 影を落とす物
-const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 10, 9000),
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 10, 15000),
   at = new THREE.Vector3(),
   X = new THREE.Vector3(),
   Z = new THREE.Vector3(),
@@ -31,11 +33,12 @@ export const ahead = (eye, most) => (eye.fly && eye.pitch < -0.02 ? min(most, ey
 export function tick(R, eye, ground) {
   const sun = U.uSun.value,
     up = eye.fly ? eye.up : 0;
-  while (n < WIDE.length - 1 && up > WIDE[n] * 0.5) n++;
-  while (n > 0 && up < WIDE[n - 1] * 0.4) n--;
+  while (n < WIDE.length - 1 && up > RISE[n]) n++;
+  while (n > 0 && up < RISE[n - 1] * 0.8) n--;
   const half = WIDE[n],
     a = ahead(eye, half * 0.55);
-  at.set(eye.x - sin(eye.yaw) * a, ground, eye.z - cos(eye.yaw) * a);
+  if (n === WIDE.length - 1) at.set(CITY[0], 0, CITY[1]);
+  else at.set(eye.x - sin(eye.yaw) * a, ground, eye.z - cos(eye.yaw) * a);
   if (last.n === n && last.sun.dot(sun) > TURN && last.at.distanceTo(at) < half * 0.16) return;
   if (!set.children.length) return;
   last.n = n;
@@ -49,7 +52,7 @@ export function tick(R, eye, ground) {
   snap(W.copy(at), sun, texel);
   cam.left = cam.bottom = -half;
   cam.right = cam.top = half;
-  cam.position.copy(W).addScaledVector(sun, 4500);
+  cam.position.copy(W).addScaledVector(sun, 7000);
   cam.up.set(0, 1, 0);
   cam.lookAt(W);
   cam.updateMatrixWorld();

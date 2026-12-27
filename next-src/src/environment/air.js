@@ -57,7 +57,8 @@ const KAGE = `
 uniform highp sampler2D uKage;uniform mat4 uKageM;uniform float uKageT;
 float kage(vec3 n){
   vec3 w=cameraPosition+(-vViewPosition)*mat3(viewMatrix);w+=n*mat3(viewMatrix)*(uKageT*1.3+.35)+uSun*(uKageT*1.1+.35);
-  vec3 q=(uKageM*vec4(w,1.)).xyz;vec2 e=abs(q.xy-.5);float out_=smoothstep(.42,.495,max(e.x,e.y));if(out_>=1.)return 1.;
+  vec3 q=(uKageM*vec4(w,1.)).xyz;vec2 e=abs(q.xy-.5);float out_=smoothstep(.42,.495,max(e.x,e.y));if(out_>=1.||q.z>=1.)return 1.; // 地図の奥行きの外は、影ではない
+  
   vec2 p=q.xy*2048.-.5,f=fract(p);ivec2 i=ivec2(floor(p));
   #define KG(x,y) step(q.z,texelFetch(uKage,clamp(i+ivec2(x,y),ivec2(0),ivec2(2047)),0).r)
   float s=mix(mix(KG(0,0),KG(1,0),f.x),mix(KG(0,1),KG(1,1),f.x),f.y);return mix(s,1.,out_);}
