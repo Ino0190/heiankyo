@@ -303,6 +303,8 @@ export default String.raw`
 描画 {}回　三角形 {}万　{}fps　起動 {}秒	{} draws　{}0k triangles　{} fps　start {} s
 年表	Timeline
 楼へ上る	Climb the gate
+中へ入る	Go inside
+土蜘蛛には、梯子が狭くて登れない	The ladder is too narrow for Tsuchigumo
 下りる	Climb down
 動画	Video
 録画する	Record

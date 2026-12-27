@@ -73,6 +73,14 @@ const LOOK = [
   { id: 'comb', x: -3.2, z: 4.6, r: 2.2, name: '古い櫛を調べる', t: ['古い櫛が落ちている。歯が欠けていて、誰かが長く使ったようだ。', '櫛の背に小さな刻みがある。柱の字と、手が似ているような気もする。', '櫛は、変わらずそこにある。'] },
   { id: 'cloth', x: -2.4, z: -2.2, r: 1.8, name: '布切れを調べる', t: ['小さな布切れだ。巣の材料にしたのだろう。'] },
 ];
+// 楼の上の部屋。宿として借りていなくても、縁の戸口から入れる（player/rou.js）。朱雀門と応天門は、見るだけ
+const ROU = {
+  suzaku: { name: '朱雀門の楼上', floor: 'wood', wall: 5914154 },
+  oten: { name: '応天門の楼上', floor: 'wood', wall: 5914154 },
+};
+const homeOf = (id) => HOMES[id] || ROU[id];
+let view = null; // 窓と戸口の外の景色を写す関数（main.js）。(場所, 向き, 縦の画角, 横縦の比) → { map, k }
+export const outside = (f) => (view = f);
 const say = (t) => bus.emit('notice', { t });
 let meta = null,
   I = null, // いま入っている部屋
@@ -168,7 +176,7 @@ async function build(id) {
     a = await floats(id),
     s = new THREE.Scene(),
     [w, d, h] = M.size,
-    R = { id, M, s, photos: [], shafts: [], fires: [], hills: [], looked: {} },
+    R = { id, M, s, photos: [], windows: [], shafts: [], fires: [], hills: [], looked: {} },
     pics = await Promise.all(M.maps.map((q) => new THREE.TextureLoader().loadAsync('data/yado/' + q.f)));
   pics.forEach((t, i) => {
     const q = M.maps[i];
@@ -190,15 +198,15 @@ async function build(id) {
     s.add(m);
     if (p.light) (m.userData.o = p.o), R.shafts.push(m);
   }
-  const tex = await new THREE.TextureLoader().loadAsync('data/yado/' + id + '.jpg');
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = ROU[id] ? null : await new THREE.TextureLoader().loadAsync('data/yado/' + id + '.jpg');
+  if (tex) tex.colorSpace = THREE.SRGBColorSpace;
   for (const p of M.photos) {
-    const t = tex.clone();
-    if (p.uv) t.offset.set(p.uv[0], p.uv[1]), t.repeat.set(p.uv[2], p.uv[3]);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.h), new THREE.MeshBasicMaterial({ map: t, fog: false }));
+    const t = tex?.clone();
+    if (t && p.uv) t.offset.set(p.uv[0], p.uv[1]), t.repeat.set(p.uv[2], p.uv[3]);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.h), new THREE.MeshBasicMaterial({ map: t || null, fog: false }));
     m.position.set(...p.at);
     s.add(m);
-    R.photos.push(m);
+    (tex ? R.photos : R.windows).push(m);
   }
   shell(R, w, d, h);
   R.sky = new THREE.HemisphereLight(0xffffff, 0x6a5238, 1);
@@ -235,7 +243,7 @@ function shell(R, w, d, h) {
       g.push(b);
     },
     ruin = R.id === 'rajo',
-    wall = { rajo: 6965814, ichi: 8020552, tei: 9073494 }[R.id],
+    wall = { rajo: 6965814, ichi: 8020552, tei: 9073494 }[R.id] || ROU[R.id].wall,
     DARK = 3812386,
     door = ruin ? 2.2 : 1.7, // 戸口の幅の半分
     top = ruin ? 3.6 : 3;
@@ -250,6 +258,18 @@ function shell(R, w, d, h) {
   }
   // 板の継ぎ目の後ろ（空が線になって見えないように）
   for (const s of [-1, 1]) box((s * (hw + door)) / 2, h / 2, hd + 0.25, hw - door, h, 0.05, 0x20140c);
+  if (ROU[R.id]) {
+    // 南の戸口の外：いまの都の眺めを写した板。目を動かすと少しずれて見えるよう、戸口から離して置く
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(30, 18), new THREE.MeshBasicMaterial({ fog: false }));
+    m.rotation.y = Math.PI;
+    m.position.set(0, 1.6, hd + 9);
+    // 縁の欄干
+    for (const y of [0.3, 0.62, 0.95]) box(0, y, hd + 1.9, door * 2 + 3, y > 0.9 ? 0.13 : 0.08, y > 0.9 ? 0.13 : 0.08, 0x8a2f1c);
+    for (let x = -4; x <= 4; x += 2) box(x, 0.48, hd + 1.9, 0.12, 0.96, 0.12, 0x8a2f1c);
+    R.s.add(m);
+    R.windows.push(m);
+    box(0, -0.1, hd + 1.1, door * 2 + 3, 0.1, 1.9, 0x6a4a30); // 縁の床
+  }
   if (ruin) {
     // 戸口から見える、京の外の野と山
     box(0, -20, 1500, 7000, 0.5, 2960, 0x8c8a5c);
@@ -269,7 +289,7 @@ function shell(R, w, d, h) {
   box(0, top, hd + 0.1, door * 2 + 0.3, 0.24, 0.3, DARK);
   box(0, h - 0.2, hd, w, 0.36, 0.36, DARK);
   // 屋根裏。楼は平らな板、小屋は棟の上がった板屋根
-  const rise = ruin ? 0.5 : 2.4,
+  const rise = ruin ? 0.5 : ROU[R.id] ? 1.2 : 2.4,
     a = Math.atan2(rise, hd),
     L = hypot(rise, hd) + 0.5;
   for (const s of [-1, 1]) {
@@ -385,35 +405,48 @@ function chest() {
 // ── 出入り ──
 export const scene = () => (I ? I.s : null);
 export const has = (id) => !!S.at[id];
-export async function enter(id) {
-  if (I || asleep || !S.at[id]) return;
+// from＝楼の縁から入る時の { x, z（部屋の真ん中）, y, at（部屋の中の、立つ所） }
+export async function enter(id, from = null) {
+  if (I || asleep || !(S.at[id] || from)) return false;
   doorBtn.disabled = true;
   try {
     decoPos ||= await floats('deco');
     I = built[id] ||= await build(id);
   } catch (e) {
     console.error('部屋を読めません', e);
-    return;
+    return false;
   } finally {
     doorBtn.disabled = false;
   }
   I.back = [eye.yaw, eye.pitch];
-  const [x, z] = I.M.spawn;
-  eye.room = { x, z, y: 0, floor: HOMES[id].floor, move };
-  eye.yaw = 0;
+  if (from && view)
+    for (const m of I.windows) {
+      // 北の窓は北を、戸口は南を写す
+      const south = m.rotation.y !== 0,
+        q = m.geometry.parameters,
+        w = view([from.x + (south ? 0 : m.position.x), from.y + 1.6, from.z + (south ? 1 : -1) * (I.M.size[1] / 2 + 2)], south ? Math.PI : 0, south ? 74 : 40, q.width / q.height);
+      m.material.map?.dispose?.();
+      m.material.map = w.map;
+      m.material.color.setScalar(w.k);
+      m.material.needsUpdate = true;
+    }
+  const [x, z] = from?.at || I.M.spawn;
+  eye.room = { x, z, y: 0, floor: homeOf(id).floor, move };
+  eye.yaw = from?.yaw ?? 0;
   eye.pitch = -0.08;
   document.body.classList.add('indoors');
   keys.hidden = false;
   talk.hush();
-  rojo.enter(id, I.s, I.M.blocks, S.at[id]);
+  rojo.enter(id, I.s, I.M.blocks, S.at[id] || from);
   show();
   lamp(true);
   bus.emit('yado.in', { id });
-  if (!S.seen?.[id]) {
+  if (S.at[id] && !S.seen?.[id]) {
     (S.seen ||= {})[id] = 1;
     save();
     say(HOMES[id].first);
   }
+  return true;
 }
 export function leave() {
   if (!I || asleep) return;
@@ -482,7 +515,7 @@ async function line(t) {
   p.style.opacity = 1;
 }
 export async function rest() {
-  if (!I || asleep) return;
+  if (!I || asleep || !S.at[I.id]) return; // 借りていない部屋では休まない
   asleep = true;
   panel.hidden = keys.hidden = true;
   const dusk = !night(),
@@ -548,13 +581,14 @@ export function tick(now, dt) {
       if (d < bd) (bd = d), (b = i);
     });
     if (b !== slot) (slot = b), panel.dataset.k === 'deco' && (panel.hidden = true);
-    const chestNear = hypot(r.x - I.M.box[0], r.z - I.M.box[1]) < 3.2;
+    const chestNear = !!S.at[I.id] && hypot(r.x - I.M.box[0], r.z - I.M.box[1]) < 3.2;
     boxBtn.hidden = !chestNear;
     if (!chestNear && panel.dataset.k === 'box') panel.hidden = true;
-    decoBtn.hidden = slot < 0;
+    decoBtn.hidden = slot < 0 || !S.at[I.id];
     spot = I.id === 'rajo' ? LOOK.findIndex((q) => (q.id !== 'cloth' || rosu.cloth()) && hypot(r.x - q.x, r.z - q.z) < q.r) : -1;
     lookBtn.hidden = spot < 0;
     if (spot >= 0 && lookBtn.textContent !== LOOK[spot].name) lookBtn.textContent = LOOK[spot].name;
+    restBtn.hidden = !S.at[I.id];
     restBtn.textContent = night() ? '朝まで休む' : '日暮れまで休む';
     return;
   }

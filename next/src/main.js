@@ -270,6 +270,31 @@ tick.every('射場', 0, (f) => yumi.tick(f.dt, f.eye, f.cam), told);
 tick.every('独楽', 0, (f) => koma.tick(f.dt, f.eye), told);
 tick.every('盤双六', 0, (f) => sugo.tick(f.dt, f.eye), told);
 tick.every('しぐさ', 0, (f) => shigusa.tick(f.dt, f.eye, f.cam), told);
+rou.room(yado.enter);
+// 楼の部屋の、窓と戸口の外の景色を1枚写す
+const outCam = new THREE.PerspectiveCamera(60, 1, 0.3, cam.far);
+yado.outside((at, yaw, fov, aspect) => {
+  const T = new THREE.WebGLRenderTarget(aspect > 1.9 ? 1024 : 768, Math.round((aspect > 1.9 ? 1024 : 768) / aspect), { type: THREE.HalfFloatType, samples: 4 }),
+    look = U.uSee.value.w;
+  outCam.position.set(...at);
+  outCam.rotation.set(0, yaw, 0, 'YXZ');
+  outCam.fov = fov;
+  outCam.aspect = aspect;
+  outCam.updateProjectionMatrix();
+  outCam.updateMatrixWorld();
+  U.uSee.value.w = 0;
+  const body = sugata.body()?.mesh,
+    vis = body?.visible;
+  if (body) body.visible = false;
+  R.setRenderTarget(T);
+  R.render(scene, outCam);
+  R.setRenderTarget(null);
+  if (body) body.visible = vis;
+  U.uSee.value.w = look;
+  const k = R.toneMappingExposure / 1.05; // 部屋の中の明るさに合わせる
+  T.texture.addEventListener('dispose', () => T.dispose());
+  return { map: T.texture, k };
+});
 tick.every('門の楼', 0, (f) => rou.tick(f.dt, f.eye), told);
 tick.every('飛ぶ', 0, (f) => tobu.tick(f.dt, f.eye), told);
 tick.every('登る', 0, (f) => ((U.uKumo.value = kind() === 'kumo' ? 1 : 0), noboru.tick(f.dt, f.eye)), told);

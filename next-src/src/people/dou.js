@@ -53,8 +53,8 @@ async function read(kind) {
     const a = new T(z.buffer.slice(o, (o += len * T.BYTES_PER_ELEMENT)));
     return a;
   };
-  const idx = cut(Uint32Array, ni),
-    fr = cut(Float32Array, H.frames * B * 12),
+  const idx = cut(Uint32Array, ni);
+  let fr = cut(Float32Array, H.frames * B * 12),
     pos = cut(Int16Array, nv * 3),
     bone = Float32Array.from(cut(Uint16Array, nv), (v) => v / 256), // 動きの番号。小数は、次の動きとの間
     nor = cut(Int8Array, nv * 3),
@@ -124,6 +124,7 @@ glow=vM>5.?C*.85:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.5
     }),
     onLeg = new Set((H.wheels || []).flatMap((w) => ix(new RegExp('^' + w.key + '(腿|脛|膝|車輪)'))));
   steady(kind, H, fr, mid, ix);
+  if (kind !== 'kumo') fr = ladder(H, fr, mid);
   if (kind === 'tin') brace(H, fr, mid);
   mesh.add(outline(kind, H, g, uni, { pos, nor, idx, part }));
   return {
@@ -217,6 +218,50 @@ function brace(H, fr, mid) {
   }
   const up = new THREE.Matrix4().makeTranslation(0, 30 - BRACE.down, 13 - BRACE.back).multiply(W2.makeRotationX(BRACE.lean)).multiply(W3.makeTranslation(0, -30, -13));
   for (let j = 0; j < H.slots; j++) if (!legs.has(j) && (fr[f + j * 12] || fr[f + j * 12 + 1] || fr[f + j * 12 + 2])) put(fr, f + j * 12, get(fr, f + j * 12, M).premultiply(up));
+}
+// 梯子を上る動き：手と足を、左右かわるがわる一段ずつ掛け替える。体の前 DZ の所に、桟が STEP ごとに並んでいるとして作る（1周で一段上がる。player/rou.js）
+function ladder(H, fr, mid) {
+  const N = 16,
+    STEP = 25,
+    DZ = 27,
+    S = H.slots * 12,
+    out = new Float32Array(fr.length + N * S),
+    at = fr.length / S;
+  out.set(fr);
+  const M = new THREE.Matrix4(),
+    of = (re, s) => H.bones.filter((b) => re.test(b.name) && Math.sign(mid[b.slot][0]) === s).map((b) => b.slot),
+    far = (p) => (a, b) => Math.hypot(...mid[a].map((v, i) => v - p[i])) - Math.hypot(...mid[b].map((v, i) => v - p[i])),
+    grip = (u) => (u < 0.62 ? 1 - u / 0.62 : (1 - cos_((u - 0.62) / 0.38)) / 2), // 桟をつかんでいる間は下がり、離して上へ伸ばす
+    cos_ = (v) => Math.cos(v * Math.PI);
+  for (let n = 0; n < N; n++) {
+    const f = (at + n) * S;
+    out.copyWithin(f, H.clips.idle.at * S, (H.clips.idle.at + 1) * S);
+    for (const s of [1, -1]) {
+      const u = (n / N + (s > 0 ? 0 : 0.5)) % 1,
+        limb = (balls, tip, K, E, rot) => {
+          const A = mid[balls[0]],
+            e = mid[balls.at(-1)];
+          balls.forEach((j, i) => {
+            const t = i / (balls.length - 1);
+            put(out, f + j * 12, M.makeTranslation(...[0, 1, 2].map((c) => A[c] * (1 - t) ** 2 + 2 * K[c] * t * (1 - t) + E[c] * t * t - mid[j][c])));
+          });
+          for (const j of tip) put(out, f + j * 12, M.makeTranslation(...E).multiply(W2.makeRotationX(rot)).multiply(W3.makeTranslation(-e[0], -e[1], -e[2])));
+        },
+        arm = of(/^腕玉/, s),
+        sh = mid[of(/^肩半球/, s)[0]],
+        hand = of(/^(手首ブロック|ジョー|中指|薬指|親指)/, s),
+        leg = of(/^脚玉/, s).sort((a, b) => mid[b][1] - mid[a][1]),
+        foot = of(/^(足|つま先)/, s),
+        hy = 84 + STEP * grip(u),
+        fy = 6 + STEP * grip((u + 0.5) % 1); // 足は、反対の手といっしょに動く
+      arm.sort(far(sh));
+      limb(arm, hand, [s * 46, hy - 24, 10], [s * 22, hy - 9, DZ - 8], -2.5);
+      limb(leg, foot, [s * 27, fy + 20, 20], [s * 17, fy + 9, DZ - 16], -0.12);
+    }
+  }
+  H.clips.climb = { at, n: N, dur: 1, loop: true };
+  H.frames += N;
+  return out;
 }
 // 体のまわりの黒い線：裏返した同じ形を、画面の上で 1.5 画素だけ太らせて、うしろに描く（色・太さ・除く部品は、今の版の tinRobotOutline のまま）
 const LINE = { px: 1.5, color: 1709072, no: { tin: /バネ|目|口|顔|メーター|リベット|^PC/, kumo: /目|口|線|グリル|排気|スリット|レンズ|ランプ|ボルト|穴|羽|ヒンジ|取っ手/ } };

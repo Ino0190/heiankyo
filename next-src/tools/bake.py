@@ -97,23 +97,19 @@ def thin(P, err): # 形のずれを err（元の単位）以内に保って、�
     u, inv = np.unique(np.round(P.reshape(-1, 3), 3).astype('f4'), axis=0, return_inverse=True); src = np.ascontiguousarray(inv.reshape(-1).astype('u4')); dst = np.empty_like(src); u = np.ascontiguousarray(u)
     k = mo.simplify(dst, src, u, target_index_count=0, target_error=err, options=mo.SIMPLIFY_ERROR_ABSOLUTE); return u[dst[:k]].reshape(-1, 3, 3).astype(float)
 # ---- 柱の足もと。都の地面は水平でないので、短い柱は宙に浮く。立つ床が無い柱は、実際の地面まで伸ばす（井内さん 2026-12-26）
-# 床があるかは、前に焼いた歩ける床の表（data/w_*.gz。bake_land.py）で見る。表がまだ無い時は伸ばさず、bake_land.py のあとにもう一度焼く
-FLOORS = {}; feet = [0, 0]
-def floors(x, z): # その点の床の高さ（地面から。通れない所は nan）
-    out = np.full(len(x), np.nan); a = np.floor(x / TILE).astype(int); b = np.floor(z / TILE).astype(int)
-    for u, v in set(zip(a.tolist(), b.tolist())):
-        if (u, v) not in FLOORS: f = f'{HOME}/w_{u}_{v}.gz'; FLOORS[u, v] = np.frombuffer(gzip.open(f).read(), 'u1').reshape(480, 480) if os.path.exists(f) else None
-        m = (a == u) & (b == v); w = FLOORS[u, v]
-        if w is not None: q = w[((z[m] - v * TILE) * 2).astype(int).clip(0, 479), ((x[m] - u * TILE) * 2).astype(int).clip(0, 479)].astype(float); q[q == 255] = np.nan; out[m] = q * .015
-        else: out[m] = 0
-    return out
-def plant(P, lab, m): # P: (置く数, 三角形, 3, 3)、lab: 三角形ごとの部品の番号
+feet = [0, 0]
+PLANT = re.compile('row body|official body|fence|wall・|壁|塀|築地|垣') # 地面から立っている壁。床より上の壁（plaster・shutter）は入れない
+def plant(P, lab, m, kind=None): # P: (置く数, 三角形, 3, 3)、lab: 三角形ごとの部品の番号、kind: '石'＝基壇・石段、'壁'＝土の壁や塀
     I, T = P.shape[:2]; g = (np.arange(I)[:, None] * m + lab[None]).reshape(-1); V = P.reshape(-1, 3, 3); k = I * m; lo = np.full((k, 3), 1e9); hi = -lo
     for a in range(3): np.minimum.at(lo[:, a], g, V[:, :, a].min(1)); np.maximum.at(hi[:, a], g, V[:, :, a].max(1))
-    d = hi - lo; c = (lo + hi) / 2; h = np.full(k, 9.); ok = (d[:, 0] < 1.1) & (d[:, 2] < 1.1) & (d[:, 0] > .08) & (d[:, 2] > .08) & (d[:, 1] > 1.2) & (d[:, 1] < 30); h[ok] = lo[ok, 1] - ground(c[ok, 0], c[ok, 2]); ok &= (h > .04) & (h < 1.3); i = np.flatnonzero(ok)
+    d = hi - lo; c = (lo + hi) / 2; full = hi[:, 0] > -1e8; post = full & (d[:, 0] < 1.1) & (d[:, 2] < 1.1) & (d[:, 0] > .08) & (d[:, 2] > .08) & (d[:, 1] > 1.2) & (d[:, 1] < 30)
+    # 基壇・石段・土の壁・塀は、下の端を地面に刺さるまで伸ばす。敷地の土台の板が無い遠い形でも、土台が宙に見えないように（井内さん 2026-12-27「基礎を地面に刺さるくらい伸ばすといい」）
+    base = full & (np.maximum(d[:, 0], d[:, 2]) >= 1.1) & (d[:, 1] > (.1 if kind == '石' else .9)) if kind else np.zeros(k, bool); i = np.flatnonzero(post | base)
     if not len(i): return P
-    near = np.stack([floors(c[i, 0] + x, c[i, 2] + z) for x in (-.9, -.5, 0, .5, .9) for z in (-.9, -.5, 0, .5, .9)]); ok[i[(abs(near - h[i]) < .13).any(0)]] = False # その高さに床か基壇があれば、立っている
-    feet[0] += len(i); feet[1] += int(ok.sum()); low = ok[g][:, None] & (V[:, :, 1] < lo[g, 1][:, None] + .07); q = V[low]; V[low, 1] = ground(q[:, 0], q[:, 2]) - .06; return V.reshape(P.shape)
+    e = np.array([0, .25, .5, .75, 1]); X = lo[i, 0][:, None, None] + d[i, 0][:, None, None] * e[:, None]; Z = lo[i, 2][:, None, None] + d[i, 2][:, None, None] * e; X, Z = np.broadcast_arrays(X, Z); G = ground(X.reshape(len(i), -1), Z.reshape(len(i), -1)); deep = np.zeros(k); deep[i] = G.min(1); gap = np.full(k, 9.); gap[i] = lo[i, 1] - G.min(1)
+    ok = (gap > .02) & (post & (gap < 1.9) | base & (gap < (2.6 if kind == '石' else 1.1))); feet[0] += int(((gap > .02) & (gap < 1.9)).sum()); feet[1] += int(ok.sum())
+    if not ok.any(): return P
+    low = ok[g][:, None] & (V[:, :, 1] < lo[g, 1][:, None] + .07); V[low, 1] = np.repeat(deep[g][:, None], 3, 1)[low] - .25; return V.reshape(P.shape)
 stats = collections.Counter(); solids = []; water = []
 def run(kind):
     H = json.load(open(f'{EXP}/{kind}.json')); B = np.memmap(f'{EXP}/{kind}.bin', np.uint8, 'r'); G = {h['id']: h for h in H if h['k'] == 'g'}
@@ -140,7 +136,7 @@ def run(kind):
         for s in range(0, len(M), 4000):
             Q = M[s:s + 4000]; R = Q[:, :3, :3]; P = (np.einsum('iab,tvb->itva', R, p) + Q[:, None, None, :3, 3]) / 10; Ni = np.linalg.inv(R).transpose(0, 2, 1); N = np.einsum('iab,tvb->itva', Ni, n); N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9
             flip = np.linalg.det(R) < 0; P[flip] = P[flip][:, :, ::-1]; N[flip] = N[flip][:, :, ::-1]
-            if piece is not None and sf != S['瓦']: P = plant(P, *piece)
+            if piece is not None and sf not in (S['瓦'], S['檜皮'], S['板葺'], S['水'], S['地']) and not lying(m, kind): P = plant(P, *piece, '石' if sf == S['石'] or re.search('基壇|石段|礎石', m['name']) else '壁' if sf == S['土壁'] or PLANT.search(m['name']) else None)
             C = (base * IC[s:s + 4000])[:, None, None] * (c[None] if c is not None else 1.0); C = np.broadcast_to(C, P.shape); C8 = np.round(srgb(C) * 255)
             th = np.sort(dims[None] * np.linalg.norm(R, axis=1)[:, None] / 10, -1).reshape(-1, 3) # 部品の寸法 × 置くときの倍率
             P, N, C8 = (a.reshape(-1, 3, 3) for a in (P, N, C8)); sv = np.full(len(P), sf)
@@ -169,7 +165,7 @@ def run(kind):
             if m['name'] in ('row body', 'official body'): # 家の遠い形：壁4面だけ（屋根はそのまま）
                 e = p.reshape(-1, 3); lo, hi = e.min(0), e.max(0); X = [(lo[0], hi[2], hi[0], hi[2]), (hi[0], lo[2], lo[0], lo[2]), (hi[0], hi[2], hi[0], lo[2]), (lo[0], lo[2], lo[0], hi[2])]
                 bp = np.array([[(a, lo[1], b), (d, lo[1], e2), (d, hi[1], e2), (a, lo[1], b), (d, hi[1], e2), (a, hi[1], b)] for a, b, d, e2 in X]).reshape(-1, 3, 3)
-                bP = (np.einsum('iab,tvb->itva', R, bp) + Q[:, None, None, :3, 3]) / 10; bN = np.cross(bP[:, :, 1] - bP[:, :, 0], bP[:, :, 2] - bP[:, :, 0]); bN /= np.linalg.norm(bN, axis=-1, keepdims=True); mc = C.reshape(len(Q), -1, 3).mean(1); bC = np.round(srgb(mc) * 255)[:, None, None]
+                bP = (np.einsum('iab,tvb->itva', R, bp) + Q[:, None, None, :3, 3]) / 10; bP = plant(bP, np.zeros(bp.shape[0], int), 1, '壁'); bN = np.cross(bP[:, :, 1] - bP[:, :, 0], bP[:, :, 2] - bP[:, :, 0]); bN /= np.linalg.norm(bN, axis=-1, keepdims=True); mc = C.reshape(len(Q), -1, 3).mean(1); bC = np.round(srgb(mc) * 255)[:, None, None]
                 emit(2, bP.reshape(-1, 3, 3), np.repeat(bN.reshape(-1, 3)[:, None], 3, 1), np.broadcast_to(bC, bP.shape).reshape(-1, 3, 3), np.full(len(bP) * 8, sf))
             elif '側溝' not in m['name']: k2 = keep & (th[:, 2] >= 2.2) & (th[:, 1] >= (.28 if timber else 1.2)); emit(2, P[k2], N[k2], C8[k2], sv[k2])
             stats[kind, 0] += keep.sum(); stats[kind, 1] += k1.sum()
@@ -192,7 +188,7 @@ small = np.stack([cv2.resize(p, (2560, 3200), interpolation=cv2.INTER_AREA) for 
 H = json.load(open(f'{EXP}/shisetsu.json')); B = np.memmap(f'{EXP}/shisetsu.bin', np.uint8, 'r'); m = next(m for m in H if '竜尾壇の旗' in (m.get('name') or '')); g = next(q for q in H if q['k'] == 'g' and q['id'] == m['g'])
 p, c = [np.frombuffer(B[g[k][0]:g[k][0] + g[k][1] * 4].tobytes(), '<f4').reshape(-1, 91, 3) for k in 'pc']; lo, hi = p.min(1) / 10, p.max(1) / 10
 json.dump([[round(float(v), 4) for v in (*lo[i, :2], *hi[i, :2], lo[i, 2], *c[i, 0])] for i in range(len(p))], open(f'{OUT}/hata.json', 'w')); print('旗', len(p))
-print('地面から浮いていた柱', feet[0], '　床に立っていないので伸ばした', feet[1])
+print('地面から浮いていた部品', feet[0], '　地面まで伸ばした', feet[1])
 # ---- 棟・鴟尾・鬼瓦。全部の施設の部品が出そろってから、端の納まりを決める
 def add(lod, q, c, sf, flat=False, dark=None):
     n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); g = np.linalg.norm(n, axis=1); ok = g > 1e-9; q = q[ok]; N = np.repeat((n[ok] / g[ok][:, None])[:, None], 3, 1) if flat else crease(roof.weld(q), q).reshape(-1, 3, 3); C = np.array(clay(c), float) * np.ones(q.shape)

@@ -112,7 +112,7 @@ const F = new THREE.Vector3(),
   P = new THREE.Vector3();
 export function camera(cam, eye, feet, dt, zoom) {
   const show = S.back && !!B && !!eye.walk && !eye.room && !eye.ride && !eye.tour && !talk.isOpen() && !carry.holding() && !document.body.classList.contains('playing');
-  if (!eye.walk) k = 0;
+  if (!eye.walk || eye.room) k = 0; // 部屋の中では、すぐに自分の目で見る（体の場所は都の側に残っているので、混ぜると目が部屋の外へ飛ぶ）
   k += ((show ? 1 : 0) - k) * min(1, dt * 7);
   if (k < 0.004) k = 0;
   if (show && k > 0.996) k = 1;
@@ -145,6 +145,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   last = now;
   if (yaw == null || d > 3) yaw = eye.yaw + PI; // 場所のボタンで飛んだ時は、見ているほうを向く
   speed += ((d < 3 ? d / max(dt, 0.001) : 0) - speed) * min(1, dt * 12);
+  if (want?.yaw != null) yaw += Math.atan2(sin(want.yaw - yaw), cos(want.yaw - yaw)) * min(1, dt * 9);
   if (d > 0.004 && d < 3 && !want?.fix && !/wall|eave/.test(nobori?.state()?.m)) {
     const a = Math.atan2(dx, dz) - yaw;
     yaw += Math.atan2(sin(a), cos(a)) * min(1, dt * 10);
@@ -181,6 +182,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   const z = B.scale * q;
   m.scale.set(z * (1 + br), z * (1 - br * 0.6), z * (1 + br));
   if (kumo()) lean(m, eye, dt, nobori);
+  else if (want?.lean != null) m.rotation.x = tp = tp + (want.lean - tp) * min(1, dt * 7); // 梯子の傾きに合わせる
   else if (mari()) upright(m, clip === 'fly', dt);
   else stand(m, eye.hover && !air ? { p: 0, r: 0 } : tilt(eye, yaw), dt); // 浮いている間は、地面の傾きを追わない
   m.updateMatrixWorld();
