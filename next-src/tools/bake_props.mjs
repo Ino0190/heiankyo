@@ -1,15 +1,15 @@
 // 暮らしの小物（箱・筒・球・籠・円錐）と牛舎の牛を、240m のタイルごとに「種類・位置・向き・大きさ・色」だけ書く。形は数種類なので焼かない
-// 使い方: node tools/bake_props.mjs <exp> <data>   （exp は tools/export.mjs が書き出した物。jutaku.json と jutaku.bin、terrain.bin と meta.json を読む）
+// 道端のごみ・小石、祠、繋いだ牛、薪炭の荷車、市の品などは exp/ochi.json（tools/export_ochi.mjs）から読む
+// 使い方: node tools/bake_props.mjs <exp> <data>   （bake.py のあと。床の高さを読む。exp は tools/export.mjs が書き出した物。jutaku.json と jutaku.bin、terrain.bin と meta.json を読む）
 // 出す物: data/props.json.gz（形の表）、data/q_a_b.gz（タイルごとの並び。1つ 20 バイト）。src/world/props.js が読む
 // 高さは今の版の地面からの高さ（dy）で持ち、新しい土台の地面 Y(x,z) に足す（地面の作り方が違い、そのままだと浮いたり沈んだりする）
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 const [EXP, OUT] = process.argv.slice(2).map((p) => path.resolve(p));
-const H = JSON.parse(fs.readFileSync(path.join(EXP, 'jutaku.json'), 'utf8')),
-  B = fs.readFileSync(path.join(EXP, 'jutaku.bin')),
-  G = new Map(H.filter((h) => h.k === 'g').map((h) => [h.id, h])),
-  f32 = (r) => new Float32Array(B.buffer.slice(B.byteOffset + r[0], B.byteOffset + r[0] + r[1] * 4)),
+let B; // いま読んでいる .bin
+const loose = []; // 足もとを地面に合わせ直す物
+const f32 = (r) => new Float32Array(B.buffer.slice(B.byteOffset + r[0], B.byteOffset + r[0] + r[1] * 4)),
   u32 = (r) => new Uint32Array(B.buffer.slice(B.byteOffset + r[0], B.byteOffset + r[0] + r[1] * 4));
 // 今の版の地面（1単位＝0.1m）
 const meta = JSON.parse(fs.readFileSync(path.join(EXP, 'meta.json'), 'utf8')),
@@ -25,30 +25,46 @@ const meta = JSON.parse(fs.readFileSync(path.join(EXP, 'meta.json'), 'utf8')),
       y = (i, j) => ys[j * meta.cols + i];
     return (y(c0, r0) * (1 - fc) + y(c0 + 1, r0) * fc) * (1 - fr) + (y(c0, r0 + 1) * (1 - fc) + y(c0 + 1, r0 + 1) * fc) * fr;
   };
-// 形の表。far＝この距離(m)より遠いと描かない
+// 形の表。far＝この距離(m)より遠いと描かない。flat＝影を落とさない小さな物。when＝その市が開いている間だけ
 const KIND = [
+  [/鳥羽津/, null], // 津の荷車と牛は tools/bake_tsu.py
+  [/東市小型露店・品/, 'shina', 160, { when: 'eastMarket' }],
+  [/西市小型露店・品/, 'shina', 160, { when: 'westMarket' }],
+  [/薪炭の荷車・/, 'niguruma', 120],
+  [/道端の小石|道端のごみ|塵の山のくず/, 'gomi', 28, { flat: 1 }],
+  [/塵の山|牛の糞/, 'gomi', 45, { flat: 1 }],
+  [/小さな社|岐神/, 'hokora', 160],
+  [/^祠|高御座/, 'hokora', 200],
+  [/大岩/, 'iwa', 200],
   [/暮らしの小道具・box|小規模用途・box/, 'box', 90],
   [/暮らしの小道具・cyl/, 'cyl', 90],
   [/暮らしの小道具・sphere|小規模用途・sphere/, 'sphere', 90],
   [/暮らしの小道具・basket/, 'basket', 90],
   [/小規模用途・cone/, 'cone', 90],
-  [/牛舎の牛/, 'cow', 60],
+  [/牛舎の牛|繋いだ牛|荷車の牛/, 'cow', 60],
 ];
 const shapes = [],
   shapeOf = new Map(),
   tiles = new Map(),
   stat = {};
+const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+for (const file of ['jutaku', 'ochi']) {
+const H = JSON.parse(fs.readFileSync(path.join(EXP, file + '.json'), 'utf8')),
+  G = new Map(H.filter((h) => h.k === 'g').map((h) => [h.id, h]));
+B = fs.readFileSync(path.join(EXP, file + '.bin'));
 for (const m of H) {
   if (m.k !== 'm' || !m.vis) continue;
   const kind = KIND.find((k) => k[0].test(m.name));
-  if (!kind) continue;
-  const g = G.get(m.g);
-  if (!shapeOf.has(m.g)) {
+  if (!kind?.[1]) continue;
+  const g = G.get(m.g),
+    id = file + m.g + JSON.stringify(kind.slice(1)),
+    paint = file === 'ochi' && m.col != null ? [16, 8, 0].map((s) => lin(((m.col >> s) & 255) / 255)) : [1, 1, 1]; // 形そのものの色
+  if (!shapeOf.has(id)) {
     // 形は今の版の単位のまま（置くときの倍率で m にする）
-    shapeOf.set(m.g, shapes.length);
-    shapes.push({ name: m.name.replace(/[0-9]+$/, ''), kind: kind[1], far: kind[2], p: [...f32(g.p)].map((v) => +v.toFixed(3)), n: g.n ? [...f32(g.n)].map((v) => +v.toFixed(3)) : null, c: g.c ? [...f32(g.c)].map((v) => +v.toFixed(3)) : null, i: g.i ? [...u32(g.i)] : null });
+    shapeOf.set(id, shapes.length);
+    shapes.push({ name: m.name.replace(/[0-9]+$/, ''), kind: kind[1], far: kind[2], ...kind[3], p: [...f32(g.p)].map((v) => +v.toFixed(3)), n: g.n ? [...f32(g.n)].map((v) => +v.toFixed(3)) : null, c: g.c ? [...f32(g.c)].map((v) => +v.toFixed(3)) : null, i: g.i ? [...u32(g.i)] : null });
   }
-  const si = shapeOf.get(m.g),
+  const si = shapeOf.get(id),
     W = m.mw,
     n = m.count || 1,
     IM = m.count ? f32(m.im) : new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
@@ -74,10 +90,63 @@ for (const m of H) {
       x = ux / 10, z = uz / 10, dy = (uy - ground(ux, uz)) / 10,
       a = Math.floor(x / 240), b = Math.floor(z / 240), key = a + '_' + b;
     if (!tiles.has(key)) tiles.set(key, []);
-    const rgb = IC ? [...IC.subarray(k * 3, k * 3 + 3)] : [1, 1, 1];
-    tiles.get(key).push([(x - a * 240) / 240, (z - b * 240) / 240, dy, q, s.map((v) => v / 10), rgb, si]);
+    const rgb = (IC ? [...IC.subarray(k * 3, k * 3 + 3)] : [1, 1, 1]).map((v, c) => v * paint[c]);
+    const row = [(x - a * 240) / 240, (z - b * 240) / 240, dy, q, s.map((v) => v / 10), rgb, si];
+    tiles.get(key).push(row);
+    if (file === 'ochi') loose.push({ row, x, z, kind: kind[1], name: m.name });
     stat[kind[1]] = (stat[kind[1]] || 0) + 1;
   }
+}
+}
+// 今の版の道と敷地は、地形より数十cm高く盛ってある。新しい土台の地面に置くと浮くので、足もとを地面に合わせ直す
+const floors = new Map(),
+  floor = (x, z) => {
+    // まわりの歩ける床の高さ（w_*.gz。0.5m のマス、255 は壁）
+    const v = [];
+    for (let i = -4; i <= 4; i++)
+      for (let j = -4; j <= 4; j++) {
+        const X = x + i / 2, Z = z + j / 2, a = Math.floor(X / 240), b = Math.floor(Z / 240), k = a + '_' + b, f = path.join(OUT, 'w_' + k + '.gz');
+        if (!floors.has(k)) floors.set(k, fs.existsSync(f) ? zlib.gunzipSync(fs.readFileSync(f)) : null);
+        const c = floors.get(k)?.[Math.floor((Z - b * 240) * 2) * 480 + Math.floor((X - a * 240) * 2)] ?? 0;
+        if (c < 255) v.push(c * 0.015);
+      }
+    return v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 0;
+  };
+const low = ({ row: [, , , q, s, , si] }) => {
+    // 回して大きさを掛けた後の、いちばん低い点
+    const P = shapes[si].p,
+      [X, Y, Z, w] = q;
+    let y = 1e9;
+    for (let i = 0; i < P.length; i += 3) y = Math.min(y, 2 * (X * Y + w * Z) * P[i] * s[0] + (1 - 2 * (X * X + Z * Z)) * P[i + 1] * s[1] + 2 * (Y * Z - w * X) * P[i + 2] * s[2]);
+    return y;
+  },
+  near = new Map(),
+  cell = (x, z) => Math.floor(x / 4) + '_' + Math.floor(z / 4),
+  heaps = loose.filter((o) => /塵の山（/.test(o.name));
+for (const o of heaps) near.set(cell(o.x, o.z), [...(near.get(cell(o.x, o.z)) || []), o]);
+for (const o of heaps) o.was = o.row[2];
+for (const o of loose) {
+  if (/塵の山のくず/.test(o.name)) {
+    // 塵の山に散らしたくずは、山との上下を保つ
+    let best = null, d = 9;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const h of near.get(cell(o.x + i * 4, o.z + j * 4)) || []) { const e = Math.hypot(h.x - o.x, h.z - o.z); if (e < d) (d = e), (best = h); }
+    if (best) o.row[2] -= best.was;
+  } else if (o.kind === 'gomi') o.row[2] = /塵の山（/.test(o.name) ? 0 : -low(o) - 0.004;
+  else if (o.kind === 'cow') o.row[2] = 0;
+  else if (/小さな社|岐神/.test(o.name)) o.row[2] = floor(o.x, o.z); // 形の原点が足もと。邸の庭は一段高い
+  else if (o.kind === 'iwa') o.row[2] = o.row[4][1] * 0.35;
+  else if (/^祠/.test(o.name)) o.row[2] -= 0.4; // 山頂の土の盛り上がりが、新しい土台では低い
+}
+// 荷車は、1台ぶん（つながった所）ごとに下ろす
+const carts = loose.filter((o) => o.kind === 'niguruma'),
+  seen = new Set();
+for (const o of carts) {
+  if (seen.has(o)) continue;
+  const set = [o];
+  seen.add(o);
+  for (let i = 0; i < set.length; i++) for (const p of carts) if (!seen.has(p) && Math.hypot(p.x - set[i].x, p.z - set[i].z) < 5) seen.add(p), set.push(p);
+  const d = Math.min(...set.map((p) => p.row[2] + low(p)));
+  for (const p of set) p.row[2] -= d;
 }
 // タイルごとに書く。1つ 20 バイト: x・z（タイルの中の位置 0〜65535）、dy（mm）、四元数（−127〜127 ×4）、大きさ（mm ×3。負は左右反転）、色（sRGB ×3）、形の番号
 const cl = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
