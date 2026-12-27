@@ -129,7 +129,8 @@ let pr = min(devicePixelRatio, settei.quality().max),
   since = 0,
   fps = 60,
   boot = 0,
-  deck = 0;
+  deck = 0,
+  glide = 0; // ならした足もとの高さ
 const stat = { calls: 0, tris: 0 },
   look = new THREE.Vector3();
 function resize() {
@@ -173,14 +174,19 @@ export function frame(now, still) {
   U.uMist.value = light.sky.mist * (1 - z * 0.8);
   R.toneMappingExposure = light.sky.exposure;
   deck += ((eye.walk ? floorAt(eye.x, eye.z) : 0) - deck) * min(1, dt * 9);
-  cam.position.set(eye.x, (eye.y ?? ground + deck) + eye.up - (eye.dip || 0) + (eye.lift || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
+  // 浮いて走る間・六輪で走る間は、地面の細かな起伏と段を、そのまま体に伝えない（井内さん 2026-12-27「ホバー中ガタガタ揺らさないで」）
+  const flat = ground + deck,
+    play = sugata.kumo() ? 0.14 : 0.32; // 本当の高さから、これより離れない
+  if (eye.hover && eye.walk && eye.y == null && abs(flat - glide) < 1.5) glide = max(flat - play, min(flat + play, glide + (flat - glide) * min(1, dt * 4)));
+  else glide = eye.y == null && abs(flat - glide) < 0.4 ? glide + (flat - glide) * min(1, dt * 12) : flat;
+  cam.position.set(eye.x, (eye.y ?? glide) + eye.up - (eye.dip || 0) + (eye.lift || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
   cam.rotation.set(eye.pitch + (eye.nod || 0), eye.yaw, 0, 'YXZ');
   cam.fov = lerp(eye.fov * (cam.aspect < 1 && !eye.tour ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
   cam.near = far ? max(0.5, min(12, eye.up * 0.02)) : sugata.out() && !eye.room ? 0.4 : 0.15; // 高い空ほど手前を省く。省かないと、遠くの面の前後が見分けられず、屋根の下の朱い梁が瓦の上に出た（井内さん 2026-12-27「瓦屋根があかい」）
   if (eye.room) yado.camera(cam);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
-  const feet = (eye.y ?? ground + deck) + (eye.lift || 0); // 足の高さ
+  const feet = (eye.y ?? glide) + (eye.lift || 0); // 足の高さ
   U.uEye.value.copy(cam.position);
   if (sugata.camera(cam, eye, feet, dt, z)) cam.updateMatrixWorld();
   hajimari.tick(dt, eye);
@@ -220,6 +226,7 @@ const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿', '�
 let MEGURI = null; // 部屋の中にいる間も動かす仕事
 tick.every('時計', 0, (f) => clock.tick(f.dt));
 tick.every('雨', 250, () => rain.tick());
+hoshi.behind(yane.solid); // 建物のうしろの星の名は出さない
 tick.every('星', 0, (f) => hoshi.tick(f.dt, f.cam));
 tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom, f.half));
 tick.every('軒先の瓦', 0, (f) => eaves.tick(f.cam.position)); // 目が4m動いたときだけ詰め直す（eaves.js）
@@ -485,6 +492,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       await questlist.load(L, places, eye);
       hito.load(L, places, eye);
       machi.load(L, places);
+      sugata.flame(() => max(tobu.thrust(), uku.level() * 0.75));
       sugata.load();
       omakase.load(places, shigusa.act);
       await chizu.load(places);

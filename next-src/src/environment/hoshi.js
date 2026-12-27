@@ -168,9 +168,9 @@ export async function load() {
     g,
     new THREE.ShaderMaterial(
       like({
-        uniforms: { ...UNI, uK: { value: -1 }, uShow: { value: 0 }, uC: { value: new THREE.Color(D.line) } },
-        vertexShader: `attribute float k;uniform float uK;varying float o;${SKY}void main(){vec3 v=(uSpin*vec4(position,0.)).xyz;gl_Position=put(v);o=step(abs(k-uK),.5)*step(0.,v.y);}`,
-        fragmentShader: 'uniform vec3 uC;uniform float uShow;varying float o;void main(){gl_FragColor=vec4(uC*uShow*o,1.);\n#include <colorspace_fragment>\n}',
+        uniforms: { ...UNI, uK: { value: -1 }, uAll: { value: 0 }, uShow: { value: 0 }, uC: { value: new THREE.Color(D.line) } },
+        vertexShader: `attribute float k;uniform float uK,uAll,uShow;varying float o;${SKY}void main(){vec3 v=(uSpin*vec4(position,0.)).xyz;gl_Position=put(v);o=max(step(abs(k-uK),.5)*uShow,uAll)*step(0.,v.y);}`,
+        fragmentShader: 'uniform vec3 uC;varying float o;void main(){gl_FragColor=vec4(uC*o,1.);\n#include <colorspace_fragment>\n}',
       }),
     ),
   );
@@ -248,13 +248,75 @@ export function point(px, py, cam) {
   lines.material.uniforms.uK.value = best.k;
   return true;
 }
+// ── 星座を出す ── 二十の星官の線と、星官・名のある星の名（今の版の「星座を出す」）。☰ で切り替える
+let all = false,
+  box = null,
+  tags = [],
+  turnN = 0,
+  solid = () => false;
+export const behind = (f) => (solid = f);
+export const seiza = () => all;
+export function setSeiza(v) {
+  all = !!v;
+  if (all && UNI.uLamp.value < 0.6) clock.setHour(21); // 昼に出したら、夜にする（今の版と同じ）
+  lines.visible = all || shown > 0;
+}
+document.head.insertAdjacentHTML('beforeend', `<style>#seiza{position:fixed;inset:0;overflow:hidden;pointer-events:none}#seiza[hidden]{display:none}#seiza div{position:absolute;left:0;top:0;white-space:nowrap;text-align:center;font-size:14px;line-height:1.3;color:#d6e3ff;text-shadow:0 1px 4px rgba(0,0,0,.95);transition:opacity .3s}#seiza .k{color:#eef3ff;font-weight:700}#seiza small{display:block;font-size:13px;font-weight:400;color:#a9bde0}</style>`);
+// 目からその向きへ、建物に当たるか
+function hiddenBy(o, d) {
+  const f = hypot(d.x, d.z);
+  for (let t = 1; t < 150; t += 0.8 + t * 0.05) {
+    const y = o.y + d.y * t;
+    if (y > o.y + 45) return false;
+    if (solid(o.x + d.x * t, o.z + d.z * t, y - 0.2, y + 0.2)) return true;
+  }
+  return f > 0.999;
+}
+function labels(cam) {
+  const lamp = UNI.uLamp.value * (1 - U.uCloud.value) ** 2,
+    on = all && lamp > 0.02;
+  lines.material.uniforms.uAll.value = on ? 0.42 * lamp ** 1.4 : 0;
+  if (!on) return box && (box.hidden = true);
+  if (!box) {
+    box = document.body.insertBefore(Object.assign(document.createElement('div'), { id: 'seiza' }), $('view').nextSibling); // ボタンや吹き出しより下
+    tags = names.map((e) => {
+      const el = box.appendChild(document.createElement('div')),
+        t = en && EN[e.n] ? EN[e.n][0].split(' · ') : [e.n, e.wa || e.mod || ''];
+      el.className = e.k >= 0 ? 'k' : '';
+      el.append(t[0]);
+      if (t[1]) el.append(Object.assign(document.createElement('small'), { textContent: t[1] }));
+      return { e, el, hid: true, w: 0 };
+    });
+  }
+  box.hidden = false;
+  turnN = (turnN + 3) % tags.length;
+  const taken = [];
+  tags.forEach((g, i) => {
+    V.copy(g.e.v).transformDirection(spin);
+    const up = V.y > 0.035;
+    if (up && (i - turnN + tags.length) % tags.length < 3) g.hid = hiddenBy(cam.position, V);
+    V.add(cam.position).project(cam);
+    let show = up && !g.hid && V.z < 1 && Math.abs(V.x) < 0.98 && Math.abs(V.y) < 0.94;
+    if (show) {
+      const x = (V.x * 0.5 + 0.5) * innerWidth + (g.e.k >= 0 ? 0 : 22),
+        y = (0.5 - V.y * 0.5) * innerHeight + (g.e.k >= 0 ? 18 : 14);
+      // 名が重なる時は、先の物（星官）だけ出す
+      g.w ||= g.el.offsetWidth;
+      if (g.at && !g.on ? taken.some((q) => Math.abs(q[0] - x) < (q[2] + g.w) / 2 + 6 && Math.abs(q[1] - y) < 40) : taken.some((q) => Math.abs(q[0] - x) < (q[2] + g.w) / 2 && Math.abs(q[1] - y) < 34)) show = false;
+      else taken.push([x, y, g.w]), (g.el.style.transform = `translate(${x}px,${y}px) translate(-50%,0)`), (g.at = true);
+    }
+    g.on = show;
+    g.el.style.opacity = show ? lamp * (g.e.k >= 0 ? 1 : 0.88) : 0;
+  });
+}
 export function tick(dt, cam) {
   if (!D) return;
   UNI.uPx.value = $('view').width / innerWidth;
+  labels(cam);
   if (shown <= 0) return;
   shown -= dt;
   const k = clamp(Math.min(shown, 1, (6 - shown) * 3), 0, 1);
-  lines.visible = shown > 0;
+  lines.visible = shown > 0 || all;
   lines.material.uniforms.uShow.value = 0.42 * k * UNI.uLamp.value;
   V.copy(who.v).transformDirection(spin).add(cam.position).project(cam);
   const on = shown > 0 && V.z < 1;
@@ -263,4 +325,4 @@ export function tick(dt, cam) {
 }
 // いま高さ9度より上に見えている星官と星の名（story/hito.js の星の話）
 export const visible = () => names.filter((e) => V.copy(e.v).transformDirection(spin).y > 0.15).map((e) => e.n);
-export const info = () => ({ lamp: +UNI.uLamp.value.toFixed(2), moon: { ...moon, dir: moon.dir.toArray().map((v) => +v.toFixed(3)) }, planets: planets.map((p) => [p.n, ...V.copy(p.v).transformDirection(spin).toArray().map((v) => +v.toFixed(2))]), stars: sky?.geometry.attributes.position.count, who: who?.n, shown, at: (n) => names.find((e) => e.n === n)?.v.clone().transformDirection(spin).toArray() });
+export const info = () => ({ lamp: +UNI.uLamp.value.toFixed(2), moon: { ...moon, dir: moon.dir.toArray().map((v) => +v.toFixed(3)) }, planets: planets.map((p) => [p.n, ...V.copy(p.v).transformDirection(spin).toArray().map((v) => +v.toFixed(2))]), stars: sky?.geometry.attributes.position.count, who: who?.n, shown, all, labels: tags.filter((g) => g.on).map((g) => g.e.n), at: (n) => names.find((e) => e.n === n)?.v.clone().transformDirection(spin).toArray() });

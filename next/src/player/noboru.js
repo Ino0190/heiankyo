@@ -58,9 +58,15 @@ export function jumpTo(eye, p) {
   if (!can() || (C && C.m !== 'roof')) return false;
   const y = footY(eye);
   if (!yane.ready(p.x, p.z) || !leap.reach(eye, y, p)) return false;
-  C = { m: 'air', y, vy: 0, d: null, s: C?.s, leap: leap.plan(eye, y, p) };
+  C = { m: 'air', y, vy: 0, d: null, s: C?.s, leap: leap.arc(eye, y, p, [], leap.HEAVY) };
   bus.emit('sfx', { k: 'kumo.haneru' });
   return true;
+}
+// 弧の途中で、行き先を替える
+export function loosen() {
+  if (!C?.leap) return;
+  const q = leap.loose(C.leap);
+  Object.assign(C, { leap: null, vy: q.vy, slide: q.go });
 }
 export const footY = (eye) => (C ? C.y : ground(eye.x, eye.z));
 const clear = (x, z, y) => {
@@ -279,7 +285,7 @@ export function tick(dt, eye) {
     C.vy = C.leap.vy;
     if (end) {
       const [g, roof] = footing(eye.x, eye.z, C.y + 0.3);
-      bus.emit('sfx', { k: 'kumo.ochiru', v: 0.6 });
+      bus.emit('sfx', { k: 'kumo.ochiru', v: 1 });
       if (!roof) return off(eye);
       Object.assign(C, { leap: null, m: 'roof', y: g, vy: 0 });
     }

@@ -8,8 +8,22 @@ export function plan(eye, y, p) {
   const d = hypot(p.x - eye.x, p.z - eye.z);
   return { x: eye.x, z: eye.z, y, to: p, t: 0, T: min(1.6, 0.55 + d * 0.035 + abs(p.y - y) * 0.035), h: min(4.5, 1.3 + d * 0.13) + abs(p.y - y) * 0.5 };
 }
+// 鞠の童の弧：背のロケットで、途中にある物（tops＝[進んだ割合 u, 越える高さ y] の並び）を越える、いちばん低い放物線。
+// 落ちる速さ GRAV を一定にして、高く跳ぶほど長く、遠いほど高くする（どの弧も、同じ重さの物が飛ぶ形になる）
+const GRAV = 9,
+  FAST = 17; // 横の速さの上限（m/秒）
+// 土蜘蛛は重い：ぐっと沈んでから、低く速い弧で跳び、どすんと降りる（井内さん 2026-12-27「浮遊感はなく重たい物体がジャンプする放物線」）
+export const HEAVY = { g: 26, fast: 24, up: 0.7, wait: 0.11 };
+export function arc(eye, y, p, tops = [], { g = GRAV, fast = FAST, up = 1.3, wait = 0 } = {}) {
+  const d = hypot(p.x - eye.x, p.z - eye.z),
+    slow = (g * (d / fast) ** 2) / 8;
+  let h = max(up + abs(p.y - y) * 0.62, slow);
+  for (const [u, t] of tops) h = max(h, (t - y - (p.y - y) * u) / (4 * u * (1 - u)));
+  return { x: eye.x, z: eye.z, y, to: p, t: 0, T: Math.sqrt((8 * h) / g), h, wait };
+}
 // 弧の上を dt だけ進む。着いたら true
 export function along(L, dt, eye) {
+  if (L.wait > 0) return (L.wait -= dt), (L.now = L.y), (L.vy = 0), false; // 踏み切る前の沈み込み
   L.t = min(1, L.t + dt / L.T);
   const u = L.t;
   eye.x = L.x + (L.to.x - L.x) * u;
@@ -18,6 +32,8 @@ export function along(L, dt, eye) {
   L.vy = ((L.to.y - L.y) + 4 * L.h * (1 - 2 * u)) / L.T;
   return u >= 1;
 }
+// 弧の途中でやめる：いまの勢い { vy, go: [x, z] }
+export const loose = (L) => ({ vy: L.vy ?? 0, go: [(L.to.x - L.x) / L.T, (L.to.z - L.z) / L.T] });
 // 動いている向きへの勢い：跳ぶ時に使う。at が前の場所を覚える
 export function pace() {
   let x = null,

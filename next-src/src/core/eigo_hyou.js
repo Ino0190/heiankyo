@@ -352,6 +352,9 @@ export default String.raw`
 都へ	To the capital
 メニュー	Menu
 画質	Picture quality
+夜空	Night sky
+星だけ	Stars only
+星座も出す	Show constellations
 町の声	Voices in town
 出さない	Off
 控えめ	Few
