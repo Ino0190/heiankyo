@@ -517,6 +517,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       await questlist.load(L, places, eye);
       hito.load(L, places, eye);
       machi.load(L, places);
+      sugata.deflate(tobu.falling);
       sugata.flame(() => max(tobu.thrust(), uku.level() * 0.75));
       sugata.load();
       omakase.load(places, shigusa.act);

@@ -11,6 +11,7 @@ import * as noboru from './noboru.js';
 import * as rou from './rou.js';
 import * as leap from './leap.js';
 import * as hashira from './hashira.js';
+import * as soju from './soju.js';
 import * as talk from '../story/talk.js';
 import * as hoshi from '../environment/hoshi.js';
 /* 指した所へ行く：地面を押すと、そこへ向かう。向かっている間にもう一度押すたびに、歩く → 走る → 浮いて走る → もっと速く、と加速する
@@ -19,12 +20,10 @@ import * as hoshi from '../environment/hoshi.js';
      鞠の童　＝行く手にある物を、背のロケットで放物線を描いて越える（hop）。屋根へも、屋根から屋根へも放物線。同じ屋根の上は歩くか走る
      土蜘蛛　＝塀・屋根・川の向こうへ跳び移っていく。跳んで届かない高い壁は、脚で登る（noboru.js）
    屋根を押すと、三つの姿とも屋根へ跳び乗る。空中で押すと、その向きへ進む（空を押しても、向きとして受け取る）。自分で動けば、そこで終わる */
-export const GEAR = [4.2, 8, 12, 20], // 押すたびの速さ（m/秒）
-  WHEEL = [5.2, 14.4, 25.6, 32], // 土蜘蛛
-  FAR = 160, // ここまでは、壁や屋根も指せる(m)
+const FAR = 160, // ここまでは、壁や屋根も指せる(m)
   END = 500; // 地面だけなら、ここまで指せる
 let cam = null,
-  G = null; // { x, z, y と roof（屋根の時）, gear, v いまの速さ, via 先に降りる所, route 道をたどっている間, dir 向きだけ }
+  G = null; // { x, z, y と roof（屋根の時）, gear, v いまの速さ, via 先に降りる所, route 道をたどっている間 }
 const kumo = () => sugata.kumo(),
   legs = () => (kumo() ? noboru : tobu);
 export const cam_ = (c) => (cam = c);
@@ -36,6 +35,17 @@ export const stop = () => {
   G = null;
   eye.rushTo = false;
   if (r && omakase.one()) omakase.stop();
+};
+// 左右・前後のキーと棒（controls.js が毎フレーム呼ぶ）。true＝自動で進んでいる間の舵として受け取った
+//   速く走る間と飛ぶ間は、左右で曲がり、うしろで速さをゆるめる。目的地は捨てない。土蜘蛛は、走る間に前後を押すと、手動の運転に替わる
+//   歩いている間は受け取らず、目的地をやめて自分で歩く（今の版と同じ）
+eye.wheel = (f, s, stick) => {
+  Object.assign(soju.input, { f, s, stick });
+  if (soju.driving()) return true;
+  if (!G || eye.room || !(f || s) || busy()) return false;
+  const fast = (G.route ? omakase.gait() : G.gear) > 1;
+  if (kumo() && fast && !noboru.state() && abs(f) > 0.5 && abs(f) >= abs(s)) return stop(), soju.ride(), true;
+  return fast || aloft();
 };
 const busy = () => !(eye.walk || eye.room) || eye.ride || eye.tour || eye.fly || eye.dizzy || rou.on() || view.zoom > 0.1 || talk.isOpen() || document.body.matches('.playing,.riding,.hajimari,.meguri');
 const aloft = () => (kumo() ? /air|drop|reel/.test(noboru.state()?.m || '') : !!tobu.air());
@@ -108,16 +118,19 @@ function beyond() {
   const p = at(320);
   return { ...p, y: Y(p.x, p.z) };
 }
-// o.sky＝鞠の童が、屋根より高く飛んで行く
+// o.sky＝鞠の童が、屋根より高く飛んで行く。o.bound＝土蜘蛛が、塀と家をまとめて跳び越えて行く。o.road＝道を通って行く（値は行き先の名前）
 export function to(p, fast = 0, o = {}) {
   if (busy()) return;
-  const gear = min(GEAR.length - 1, typeof fast === 'number' ? fast : fast ? 1 : 0),
-    v = G?.v || 0;
+  const gear = min(3, typeof fast === 'number' ? fast : fast ? 1 : 0),
+    v = G || soju.driving() ? soju.speed() : 0;
+  if (v < 0.5) soju.start(sugata.heading() ?? eye.yaw + Math.PI);
+  else if (gear > 1) soju.kick();
+  soju.leave();
   stop();
   if (omakase.on()) omakase.stop();
-  if (!eye.room && !p.dir) shine(p), yane.warm(p.x, p.z, 1);
+  if (!eye.room) shine(p), yane.warm(p.x, p.z, 1);
   if (!eye.room && aloft()) legs().loosen(); // 弧の途中でも、押した向きへ替える
-  G = { sky: !!o.sky, bound: !!o.bound, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z), roof: !!p.roof, dir: !!p.dir, gear, v, px: null, yaw: eye.yaw, free: !!eye.room, near: p.near || 0.35, best: 1e9, still: 0 };
+  G = { road: o.road, sky: !!o.sky, bound: !!o.bound, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z), roof: !!p.roof, gear, v, px: null, yaw: eye.yaw, free: !!eye.room, near: p.near || 0.35, best: 1e9, still: 0 };
 }
 const shine = (p) => hashira.show(p.x, p.roof ? p.y + 0.06 : ground(p.x, p.z), p.z);
 {
@@ -130,8 +143,7 @@ const shine = (p) => hashira.show(p.x, p.roof ? p.y + 0.06 : ground(p.x, p.z), p
     d = null;
     if (!q || q.bad || e.button || !cam || hypot(e.clientX - q.x, e.clientY - q.y) > (e.pointerType === 'mouse' ? 9 : 16) || performance.now() - q.t > 600 || busy()) return;
     let p = pick(e.clientX, e.clientY);
-    if (!p && !eye.room && aloft()) p = { x: eye.x + (D.x / hypot(D.x, D.z)) * 60, z: eye.z + (D.z / hypot(D.x, D.z)) * 60, dir: true }; // 空中で空を押した：その向きへ
-    if (!p && !eye.room && (D.y < 0.24 || (!hoshi.point(e.clientX, e.clientY, cam) && D.y < 0.6))) p = beyond();
+    if (!p && !eye.room) hoshi.point(e.clientX, e.clientY, cam), (p = beyond()); // 空を押しても、その向きへ進む。星に当たっていれば、名前も出る
     // 押すたびに一段ずつ速くなり、四回目がいちばん速い。そのあとは、行き先だけが替わる
     if (p) to(p, G ? (G.route ? Math.max(G.gear, omakase.gait()) : G.gear) + 1 : omakase.one() ? omakase.gait() + 1 : performance.now() - last.t < 1500 && hypot(eye.x - last.x, eye.z - last.z) < 3 ? last.gear + 1 : 0);
   });
@@ -156,7 +168,7 @@ function first(ux, uz, L, tall) {
 }
 // 指した所の上に屋根がかぶさっている時に、先に降りる所：こちら側へ少しずつ戻って、空が開いている所
 function openSide(p) {
-  if (p.roof || p.dir) return null;
+  if (p.roof) return null;
   const t = yane.top(p.x, p.z);
   if (t == null || t < p.y + 1) return null;
   const d = hypot(eye.x - p.x, eye.z - p.z) || 1;
@@ -290,6 +302,7 @@ function edge(ux, uz, L, y) {
 }
 export function tick(dt) {
   hashira.tick(dt, !!G);
+  if (soju.driving()) return drive(dt);
   if (!G) return;
   if (busy()) return stop();
   dt = min(dt, 0.1);
@@ -318,13 +331,22 @@ export function tick(dt) {
   const flying = K === 'kumo' ? !!noboru.state()?.leap || !!noboru.state()?.hop || noboru.state()?.m === 'reel' : tobu.leaping();
   if (!flying && G.px != null && up === G.was && hypot(eye.x - G.px, eye.z - G.pz) > 0.03) return stop(); // 自分で動いた（跳んだ・降りたコマは、勢いで動くので見ない）
   G.px = null;
-  if (G.dir && !up) return stop(); // 向きだけを指した時は、降りたら終わり
-  if (flying) return look(G, dt, 1.8);
+  if (flying) {
+    if (K === 'mari' && soju.input.s) tobu.loosen(); // 弧で跳んでいる間も、左右で曲がれる
+    else return look(G, dt, 1.8);
+  }
   if ((K !== 'tin' || G.over) && !G.seen && hypot(G.x - eye.x, G.z - eye.z) < 60 && yane.ready(G.x, G.z)) (G.seen = true), (G.via = openSide(G));
   const T = G.via || G,
     d = hypot(T.x - eye.x, T.z - eye.z),
-    [ux, uz] = dirTo(T),
+    aim = dirTo(T),
     onTop = !up && y - ground(eye.x, eye.z) > 1.2;
+  if (K === 'mari' && up) {
+    // 飛んでいる間：曲がり方・傾き・速さは soju.js の fly()、体を運ぶのは tobu.js
+    tobu.guide(T, G);
+    G.still = 0;
+    G.best = 1e9;
+    return look(T, dt, 1.8);
+  }
   if (d < (G.via ? 0.6 : G.near)) {
     if (kumo() && T.roof && !up && G.u && y < T.y - 1.5 && !noboru.state()) {
       G.thread = true; // 屋根の真下まで来てしまった：外へ出て、糸で上がる
@@ -338,24 +360,32 @@ export function tick(dt) {
     }
     return;
   }
-  if (d > 1.5) G.u = [ux, uz];
+  if (d > 1.5) G.u = aim;
   look(T, dt, 1.8);
-  const wheel = K === 'kumo' ? WHEEL : GEAR,
-    grab = /wall|eave/.test(noboru.state()?.m || '');
+  if (G.road && !up && !onTop && d > 8 && (G.tries || 0) < 5) {
+    G.tries = (G.tries || 0) + 1;
+    G.route = true;
+    return omakase.to(eye, { name: G.road, spawn: [G.x, G.z] }, G.gear);
+  }
+  const grab = /wall|eave/.test(noboru.state()?.m || '');
   eye.rushTo = G.gear > 1 && !grab;
-  G.v += (min(wheel[G.gear], 2.4 + d * 2.2) - G.v) * min(1, dt * 4); // なめらかに速くなり、着く前にゆるめる
+  const go = soju.drive(dt, Math.atan2(aim[0], aim[1]), d, { gear: grab ? 1 : G.gear, end: true, slope: soju.slope(dt, eye, aim[0], aim[1], G.gear > 1), clear: (h, L) => first(sin(h), cos(h), L) == null }),
+    { ux, uz } = go;
+  G.v = go.v;
+  if (go.yaw != null) eye.pose = { yaw: go.yaw };
+  if (soju.turning()) (G.best = d), (G.still = 0);
   // 進めているか
   if (d < G.best - 0.25 || grab) (G.best = min(G.best, d)), (G.still = 0);
   else G.still += dt;
-  if (G.sky && K === 'mari' && !up && d > 25 && tobu.cruise(eye, T)) return;
+  if (G.sky && !up && d > 15 && tobu.lift(eye)) return;
   if (K === 'tin' && !G.over) {
     if (!up) {
       if (G.roof && !(onTop && roofWay(G)) && tobu.jumpTo(eye, G)) return;
       if (onTop && G.still > 0.6 && tobu.jumpTo(eye, G)) return void (G.still = 0);
       G.scan = (G.scan || 0) - dt;
-      if (!onTop && G.scan <= 0) {
+      if (!onTop && G.scan <= 0 && !soju.turning()) {
         G.scan = 0.35;
-        if (G.still > 0.5 || first(ux, uz, d - 0.4) != null) {
+        if (G.still > 0.5 || first(...aim, d - 0.4) != null) {
           if ((G.tries || 0) > 2) return void (G.over = true);
           G.route = true;
           G.still = 0;
@@ -396,6 +426,20 @@ export function tick(dt) {
   G.pz = eye.z;
   G.was = aloft();
 }
+// 土蜘蛛の手動運転（soju.js の car）。壁に取りついた時と、止まってしばらくした時に終わる
+function drive(dt) {
+  dt = min(dt, 0.1);
+  if (busy() || eye.room || !kumo() || noboru.state()) return soju.leave(), (eye.rushTo = false);
+  const q = soju.car(dt);
+  if (q.over) return soju.leave(), (eye.rushTo = false);
+  eye.rushTo = abs(q.v) > 0.5;
+  (eye.step || move)(eye, q.ux * q.v * dt, q.uz * q.v * dt);
+  eye.pose = { yaw: q.yaw };
+  // 目は、体のうしろへゆっくり回りこむ。見回している間は回さない
+  drive.free = abs(eye.yaw - drive.yaw) > 0.002 ? 1.5 : (drive.free || 0) - dt;
+  if (!(drive.free > 0) && q.v > 1) eye.yaw += Math.atan2(sin(q.yaw + Math.PI - eye.yaw), cos(q.yaw + Math.PI - eye.yaw)) * min(1, dt * 1.4);
+  drive.yaw = eye.yaw;
+}
 const dirTo = (p) => {
   const x = p.x - eye.x,
     z = p.z - eye.z,
@@ -420,7 +464,7 @@ function inRoom(dt) {
     d = hypot(dx, dz);
   if ((G.px != null && hypot(p.x - G.px, p.z - G.pz) > 0.03) || d < G.near) return stop();
   look(G, dt, 1.8);
-  const v = min(d, GEAR[min(1, G.gear)] * 0.7 * dt),
+  const v = min(d, (G.gear ? 5.6 : 2.9) * dt),
     [x, z] = [p.x, p.z];
   p.move((dx / d) * v, (dz / d) * v);
   G.still = hypot(p.x - x, p.z - z) < v * 0.25 ? G.still + dt : 0;

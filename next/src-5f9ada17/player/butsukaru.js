@@ -2,15 +2,25 @@ import { THREE, sin, cos, min, PI } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import { scene } from '../presentation/scatter.js';
 import * as sugata from './sugata.js';
+import { move } from '../world/solid.js';
 /* ぶつかる：走っていて壁などに正面から当たると、よろけて、頭のまわりを星が回る（今の版の HEIAN_CRASH。2.6秒動けない）
-   鉄の童と鞠の童だけ。土蜘蛛は壁を登る。飛んでいる間と、歩いている時は起きない（井内さん 2026-12-27） */
+   鞠の童は風船なので、よろけずに、ボヨヨンと弾んで戻る（今の版の HEIAN_BOUNCE）。土蜘蛛は壁を登る。飛んでいる間と、歩いている時は起きない（井内さん 2026-12-27） */
 const STUN = 2.6,
   COOL = 1.2;
 let t = 99, // ぶつかってからの秒
   stars = null,
   n = 0;
 export const dizzy = () => t < STUN;
-bus.on('butsukaru', () => {
+let B = null; // 弾んでいる間 { t, dur, x, z 戻る向き, dist, done, hop }
+bus.on('butsukaru', ({ go }) => {
+  if (sugata.mari() && go) {
+    const v = Math.hypot(...go) || 1,
+      dist = min(7, 1.4 + Math.max(0, v - 2) * 0.3),
+      u = (dist - 1.4) / 5.6;
+    B = { t: 0, dur: 0.5 + 0.35 * u, x: -go[0] / v, z: -go[1] / v, dist, done: 0, hop: 0.4 + 0.9 * u };
+    sugata.boing(0.17 * (0.75 + 0.5 * u), 16, 2.8);
+    return bus.emit('sfx', { k: 'mari.ochiru', v: 1 });
+  }
   if (t < STUN + COOL || sugata.kumo()) return;
   t = 0;
   n++;
@@ -45,6 +55,13 @@ function build() {
 // 姿（sugata.js）より先に呼ぶ
 export function tick(dt, eye, feet) {
   t += dt;
+  eye.pop = 0;
+  if (B) {
+    const q = min(1, (B.t += min(dt, 0.1)) / B.dur),
+      s = B.dist * (1 - (1 - q) ** 3) - B.done;
+    if (!eye.walk || eye.room || eye.y != null || q >= 1) B = null;
+    else move(eye, B.x * s, B.z * s), (B.done += s), (eye.pop = B.hop * sin(q * PI)), (eye.pose = { yaw: Math.atan2(-B.x, -B.z) });
+  }
   eye.dizzy = t < STUN && !!eye.walk && !eye.room;
   if (!eye.dizzy) return stars && (stars.visible = false);
   sugata.act({ clip: 'crash', t, fix: true });
