@@ -64,6 +64,71 @@ export function childShape() {
   }
   return out;
 }
+// 重ねた衣の裾（下の衣ほど長くのぞく）と、腰から後ろへ引く裳。top は個体の色で染める
+function kasane(mid, light) {
+  const skirt = (y1, y0, r) => new THREE.CylinderGeometry(0.27 - r, 0.27 + (0.95 - y0) * 0.21 - r, y1 - y0, 26, 1, true).translate(0, (y0 + y1) / 2, 0),
+    n = 14,
+    m = 18,
+    g = new THREE.PlaneGeometry(1, 1, n, m),
+    p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) * 2,
+      t = 0.5 - p.getY(i),
+      a = Math.min(1, t / 0.45), // 腰から裾まで
+      b = Math.max(0, (t - 0.45) / 0.55), // 床を引く所
+      y = 0.93 - 0.85 * a * (0.55 + 0.45 * a) - 0.03 * Math.min(1, b * 3),
+      R = 0.295 + (0.95 - y) * 0.21,
+      x = u * (0.15 + 0.17 * a + 0.2 * b);
+    p.setXYZ(i, x, y + 0.01 * sin(u * 17) * (0.3 + 0.7 * t), -Math.sqrt(Math.max(0.01, R * R - x * x)) - 1.05 * b - 0.012 * (1 + sin(u * 17)));
+  }
+  g.computeVertexNormals();
+  return [[skirt(0.95, 0.2, 0), null], [skirt(0.4, 0.11, 0.014), mid], [skirt(0.3, 0.02, 0.028), light], [g, light]];
+}
+// 後宮の女官の形：外を歩く時の笠を外し、重ねた衣と裳を着せる。つながった面のかたまりごとに見て、頭より広く張り出した物を笠とみなす
+export function courtShape(mid, light) {
+  const g = nearShape('女', 0),
+    a = g.attributes,
+    p = a.position,
+    n = p.count,
+    up = new Map(),
+    root = (k) => {
+      while (up.get(k) !== k) up.set(k, (k = up.get(up.get(k))));
+      return k;
+    },
+    key = (i) => Math.round(p.getX(i) * 500) + ',' + Math.round(p.getY(i) * 500) + ',' + Math.round(p.getZ(i) * 500);
+  for (let i = 0; i < n; i++) up.has(key(i)) || up.set(key(i), key(i));
+  for (let i = 0; i < n; i += 3) for (const k of [1, 2]) up.set(root(key(i + k)), root(key(i)));
+  const wide = new Map();
+  for (let i = 0; i < n; i++) {
+    const w = wide.get(root(key(i))) || [0, 9];
+    wide.set(root(key(i)), [Math.max(w[0], Math.hypot(p.getX(i), p.getZ(i))), Math.min(w[1], p.getY(i))]);
+  }
+  const keep = [];
+  for (let i = 0; i < n; i += 3) {
+    const [r, low] = wide.get(root(key(i)));
+    if (!(r > 0.34 && low > 1.3)) keep.push(i, i + 1, i + 2);
+  }
+  // 着物の面（いちばん多い「個体の色で染める」面）と同じ染め方にする
+  const dye = keep.filter((i) => a.aM.getX(i) >= 30 && a.aM.getX(i) < 32),
+    robeM = a.aM.getX(dye[0]),
+    robeRGB = [a.color.getX(dye[0]), a.color.getY(dye[0]), a.color.getZ(dye[0])],
+    wear = kasane(mid && new THREE.Color(mid), new THREE.Color(light)).map(([q, c]) => [q.toNonIndexed(), c]);
+  const out = new THREE.BufferGeometry();
+  for (const k in a) {
+    const z = a[k].itemSize,
+      v = [];
+    for (const i of keep) for (let c = 0; c < z; c++) v.push(a[k].array[i * z + c]);
+    for (const [q, c] of wear)
+      for (let i = 0; i < q.attributes.position.count; i++) {
+        if (k === 'color') v.push(...(c ? [c.r, c.g, c.b] : robeRGB));
+        else if (k === 'aM') v.push(c ? 0 : robeM);
+        else if (q.attributes[k]) for (let e = 0; e < z; e++) v.push(q.attributes[k].array[i * z + e]);
+        else for (let e = 0; e < z; e++) v.push(0);
+      }
+    out.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), z));
+  }
+  return out;
+}
 export const farShape = (type) => person(type, true).geo();
 // 描くための形の入れ物。歩き方 iW（速さ・道のり・ずらし・横幅）と色 iC（rgb・どう動くか）と坂 iW2 を、1人ずつ持つ
 // iC.a：1=道を往復する人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人・場面の人） 4=置いた場所で片足を振り上げる人（蹴鞠）

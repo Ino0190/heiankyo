@@ -4,7 +4,7 @@ import { PERSON } from '../core/ledger.js';
 import { U } from '../environment/air.js';
 import * as clock from '../environment/clock.js';
 import { scene } from '../presentation/scatter.js';
-import { bodies, childShape, nearShape, variants, standY, ROBES, dancing } from './body.js';
+import { bodies, childShape, courtShape, nearShape, variants, standY, ROBES, dancing } from './body.js';
 import { person } from './people.js';
 import { near as named } from './cast.js';
 import { wallAt } from '../world/solid.js';
@@ -16,12 +16,13 @@ const DRAW = 65,
   NEAR = 17, // 今の版の姿で見せる距離
   CAP = 56, // 同時に描く人
   ARM = 0.35, // 近くの姿の、腕の付け根から手のひらまで
-  KINDS = ['女', '庶', '官', '童'];
+  KINDS = ['女', '庶', '官', '童', '房0', '房1', '房2', '房3']; // 房＝後宮の女官（重ねの色ごと）
 // 仕事 → [しぐさの番号, 座る・しゃがむ深さ(m), 道具, 雨でも外にいる]
 const JOB = {
   talk: [4, 0], play: [0, 0], wash: [1, 0.3, 'tub'], well: [3, 0, 'pail'], gaze: [0, 0], groom: [6, 0], sweep: [2, 0, 'broom'], cook: [1, 0.26, 0, 1], drill: [5, 0, 'spear'], drillLead: [4, 0], meal: [6, 0.42, 'bowl', 1],
   unload: [7, 0, 'sack'], commute: [0, 0], kid: [0, 0], potter: [6, 0.4, 0, 1], stack: [6, 0], saw: [6, 0], hammer: [3, 0.26, 'mallet'], carry: [7, 0, 'sack'], raft: [6, 0], paper: [1, 0], dry: [1, 0], herb: [1, 0.3], wait: [0, 0], sit: [0, 0.42],
   weave: [6, 0.42, 0, 1], sew: [6, 0.42, 0, 1], riceCarry: [7, 0, 'sack'], 'carry-timber': [7, 0, 'beam'], 'carry-sake': [7, 0, 'sack'], 'carry-leaf': [7, 0, 'sack'], sakeStir: [6, 0, 0, 1], gateClerk: [6, 0], messenger: [0, 0], chop: [3, 0, 'axe'],
+  guard: [0, 0, 'hoko', 1], court0: [0, 0, 0, 1], court1: [0, 0, 0, 1], court2: [0, 0, 0, 1], court3: [0, 0, 0, 1],
 };
 export const jobOf = (role) => JOB[role] || DESK;
 const DESK = [6, 0.42, 'desk', 1]; // 役所の書き物・読み物・薬など、ほかの仕事はみな手もとの仕事
@@ -32,8 +33,25 @@ let D = null,
   tools = null,
   shown = [],
   nextPick = 0;
-export async function load() {
+// 重ねの色 [表着, 中, 裳]（今の版の layerColors）
+const KASANE = [[9390701, 12750198, 14267533], [5860176, 9016172, 12691565], [7034491, 10319249, 13673101], [5401976, 7967904, 12365454]];
+// 門と陣に立つ衛士36人と、後宮の渡廊を行き来する女官8人（data/shirushi.json）。町の営みの名簿の後ろに足す
+function miyabito(d, { eji, nyokan }) {
+  const names = Object.keys(d.roles),
+    all = [[0, 24]],
+    add = (role, who, ...rest) => {
+      if (!d.roles[role]) (d.roles[role] = { h: all, who }), names.push(role);
+      d.list.push([names.indexOf(role), ...rest]);
+    };
+  for (const [, x, z, face] of eji) add('guard', '衛士', x, z, face, 0, 0, 13616296, 0, 0, 0, 0, 0);
+  nyokan.forEach(([ax, az, bx, bz], i) => {
+    const k = i >> 1; // 1つの廊に2人
+    add('court' + k, '女房', (ax + bx) / 2, (az + bz) / 2, 0, 0, 1, KASANE[k][0], 0, 0, 0, { w: [ax, az, bx, bz, 1], half: i % 2 }, 0);
+  });
+}
+export async function load(shirushi) {
   const d = JSON.parse(new TextDecoder().decode(await gunzip('itonami.json.gz')));
+  miyabito(d, shirushi);
   const names = Object.keys(d.roles);
   const away = names.indexOf('riceCarry'); // 米を運ぶ人は、動いて運ぶ（story/hakobu.js）
   list = d.list.filter((q) => q[0] !== away).map(([r, x, z, face, y, f, c, shift, who, hours, mv, say], i) => {
@@ -42,10 +60,11 @@ export async function load() {
       kid = !!(f & 2),
       lady = !!(f & 1),
       call = who || d.roles[role].who || (kid ? '童' : lady ? '女' : '庶民'),
-      type = kid ? '童' : lady || /女/.test(call) ? '女' : /官|舎人|兵|衛士|史生|博士|生$|師$|教官/.test(call) ? '官' : '庶',
+      type = kid ? '童' : /^court/.test(role) ? '房' + role[5] : lady || /女/.test(call) ? '女' : /官|舎人|兵|衛士|史生|博士|生$|師$|教官/.test(call) ? '官' : '庶',
       o = { i, role, J, x, z, y, face, kid, type, who: kid ? '童' : lady && !/女/.test(call) ? '女' : call, servant: !!(f & 8), elder: !!(f & 4), h: hours || d.roles[role].h, shift: shift * 0.8, mv, seed: hash(x, z, 3), seed2: hash(x, z, 11), c: c >= 0 ? col(c) : null, v: new THREE.Vector3() };
     o.p = {
-      key: 'i' + i, who: o.who, name: { 庶民: '町の人', 施しを受ける人: '施しを受ける人' }[o.who] || o.who, life: say || role, servant: o.servant, tags: new Set(['any']), up: (kid ? 1.4 : 2) - J[1], pos: () => o.v, hidden: () => !o.on,
+      key: 'i' + i, who: o.who, name: { 庶民: '町の人', 施しを受ける人: '施しを受ける人', 女房: '女官' }[o.who] || o.who, life: /^(guard|court)/.test(role) ? null : say || role, // 仕事の無い人（門の衛士・女官）は、役と場所の会話が出る
+      servant: o.servant, ...(/^court/.test(role) && { called: '女官' }), tags: new Set(['any']), up: (kid ? 1.4 : 2) - J[1], pos: () => o.v, hidden: () => !o.on,
     };
     const k = floor(x / 60) + '_' + floor(z / 60);
     cell.has(k) ? cell.get(k).push(o) : cell.set(k, [o]);
@@ -57,9 +76,11 @@ export async function load() {
 function build() {
   pools = {};
   for (const t of KINDS) {
-    const T = t === '童' ? '庶' : t,
-      nv = t === '童' ? 1 : min(2, variants(T));
-    pools[t] = { near: Array.from({ length: nv }, (_, v) => bodies(t === '童' ? childShape() : nearShape(T, v), 14)), far: bodies(person(T).geo(), 40) };
+    const lady = t[0] === '房' && KASANE[t[1]],
+      T = t === '童' ? '庶' : lady ? '女' : t,
+      own = t === '童' ? childShape : lady ? () => courtShape(lady[1], lady[2]) : null,
+      nv = own ? 1 : min(2, variants(T));
+    pools[t] = { near: Array.from({ length: nv }, (_, v) => bodies(own ? own() : nearShape(T, v), 14)), far: bodies(person(T).geo(), 40) };
     for (const m of [...pools[t].near, pools[t].far]) (m.frustumCulled = false), (m.count = 0);
     pools[t].far.castShadow = false;
   }
@@ -72,6 +93,7 @@ function build() {
       sack: [join([new THREE.CylinderGeometry(0.17, 0.17, 0.58, 12).rotateZ(PI / 2), 0xb79a5a], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(-0.15, 0, 0), 0x6e5a34], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(0.15, 0, 0), 0x6e5a34])],
       beam: [join([new THREE.BoxGeometry(0.14, 0.14, 2.6), 0xa9824c])],
       desk: [join([new THREE.BoxGeometry(0.72, 0.035, 0.36).translate(0, 0.27, 0), 0x6d4526], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(-0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.34, 0.006, 0.24).translate(-0.05, 0.291, 0), 0xefe8d6], [new THREE.BoxGeometry(0.09, 0.02, 0.12).translate(0.24, 0.297, 0), 0x25211f])],
+      hoko: [join([new THREE.CylinderGeometry(0.016, 0.018, 2.5, 8).translate(0, 1.25, 0), 0x5a3a22], [new THREE.CylinderGeometry(0.022, 0.022, 0.1, 8).translate(0, 2.5, 0), 0x3a3a3c], [new THREE.ConeGeometry(0.04, 0.3, 4).scale(1, 1, 0.45).translate(0, 2.7, 0), 0x8f979c])],
       bowl: [join([new THREE.SphereGeometry(0.075, 12, 6, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.07, 0), 0x6e2a1c], [new THREE.CircleGeometry(0.07, 12).rotateX(-PI / 2).translate(0, 0.065, 0), 0xefe6d0])],
     };
   tools = {};
@@ -169,7 +191,7 @@ function where(o, T) {
   if (o.mv?.w) {
     const [ax, az, bx, bz, s] = o.mv.w,
       L = hypot(bx - ax, bz - az) || 1,
-      u = ((T * s) / L + o.seed * 2) % 2,
+      u = ((T * s) / L + (o.mv.half ?? o.seed * 2)) % 2,
       k = u < 1 ? u : 2 - u;
     x = ax + (bx - ax) * k;
     z = az + (bz - az) * k;
@@ -296,7 +318,8 @@ function hold(o, x, y, z, face, T) {
   } else if (o.J[2] === 'spear') {
     const a = max(0, sin(w * 1.7)) ** 2;
     (f = 0.75 + 0.28 * a), (r = -0.12), (up = 0.95), (rx = -0.06);
-  } else if (o.J[2] === 'mallet') {
+  } else if (o.J[2] === 'hoko') (f = 0.16), (r = -0.34);
+  else if (o.J[2] === 'mallet') {
     const k = 0.94 + o.seed * 0.1;
     [f, up, rx] = palm(w);
     (f *= k), (r = -0.3 * k), (up = up * k - o.J[1]);
@@ -310,7 +333,7 @@ function hold(o, x, y, z, face, T) {
   m.setMatrixAt(m.count++, M.compose(P, Q.setFromEuler(E), S.setScalar(1)));
 }
 export const folk = (r) => shown.filter((o) => o.on && hypot(o.v.x - U.uEye.value.x, o.v.z - U.uEye.value.z) < r).map((o) => o.p);
-export const robeOf = (o) => o.c || col(ROBES[o.type === '童' ? '庶' : o.type][floor(o.seed * 50) % 5]); // 衣の色
+export const robeOf = (o) => o.c || col(ROBES[{ 童: '庶', 房: '女' }[o.type[0]] || o.type][floor(o.seed * 50) % 5]); // 衣の色
 export const all = () => list; // 家をまとめるのに使う（story/machi.js）
 export const byKey = (k) => (/^i\d+$/.test(k) ? list[+k.slice(1)] : null);
 export const info = () => ({ all: list.length, shown: shown.length, jobs: shown.reduce((m, o) => ((m[o.role] = (m[o.role] || 0) + 1), m), {}) });
