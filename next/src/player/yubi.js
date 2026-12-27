@@ -1,4 +1,4 @@
-import { THREE, sin, cos, hypot, min, abs } from '../core/core.js';
+import { THREE, sin, cos, hypot, min, max, abs } from '../core/core.js';
 import { scene } from '../presentation/scatter.js';
 import { Y } from '../world/terrain.js';
 import { floorAt, wallAt, move } from '../world/solid.js';
@@ -38,7 +38,7 @@ export const stop = () => {
   if (r && omakase.one()) omakase.stop();
 };
 const busy = () => !(eye.walk || eye.room) || eye.ride || eye.tour || eye.fly || eye.dizzy || rou.on() || view.zoom > 0.1 || talk.isOpen() || document.body.matches('.playing,.riding,.hajimari,.meguri');
-const aloft = () => (kumo() ? noboru.state()?.m === 'air' || noboru.state()?.m === 'drop' : !!tobu.air());
+const aloft = () => (kumo() ? /air|drop|reel/.test(noboru.state()?.m || '') : !!tobu.air());
 const feet = () => (eye.room ? 0 : kumo() ? noboru.footY(eye) : (tobu.footY() ?? Y(eye.x, eye.z) + floorAt(eye.x, eye.z)));
 const ground = (x, z) => Y(x, z) + floorAt(x, z);
 const D = new THREE.Vector3();
@@ -67,6 +67,17 @@ function pick(px, py) {
         b = z + (D.z / f) * 0.6,
         q = yane.top(a, b);
       return q != null && abs(q - top) < 1.5 ? { x: a, z: b, y: q, roof: true } : { x, z, y: top, roof: true };
+    }
+    // 土蜘蛛と鞠の童は、高い軒や壁の上のほうを指しても、その屋根へ上がる
+    if (sugata.kind() !== 'tin' && y - g > 2.4) {
+      const f = hypot(D.x, D.z) || 1,
+        roofAt = (a) => yane.top(x + (D.x / f) * a, z + (D.z / f) * a);
+      for (let a = 0; a < 7; a += 0.5) {
+        const q = roofAt(a),
+          r = roofAt(a + 0.8),
+          m = roofAt(a + 0.4);
+        if (q != null && r != null && m != null && q > y - 1 && abs(q - r) < 0.9) return { x: x + (D.x / f) * (a + 0.4), z: z + (D.z / f) * (a + 0.4), y: m, roof: true };
+      }
     }
     return y - g < 14 ? { x: x - D.x * 0.8, z: z - D.z * 0.8, y: g } : null;
   }
@@ -204,6 +215,54 @@ function perch(ux, uz, r0, y, T, d) {
   }
   return null;
 }
+// 土蜘蛛が屋根 T へ上がる：届けば重い弧で跳び、届かなければ壁を伝い、壁の無い所では軒先から糸で上がる。動かした時は true
+function scale(T, y, d, ux, uz, dt) {
+  const at = (r) => [eye.x + ux * r, eye.z + uz * r],
+    roofAt = (r) => yane.top(...at(r));
+  if (d < 18) {
+    const tops = [];
+    for (let r = 0.5; r < d - 0.8; r += 0.5) {
+      const t = roofAt(r);
+      if (t != null) tops.push([r / d, t + 0.5 * min(1, (d - r) / 2)]);
+    }
+    const L = leap.heavy(eye, y, T, tops);
+    if (L && noboru.jumpTo(eye, T, L)) return true;
+  }
+  if (y > ground(eye.x, eye.z) + 1.2) return false;
+  const high = (r) => {
+    const t = roofAt(r);
+    return t != null && t > y + 1.8 ? t : null;
+  };
+  let e = null; // 軒先までの長さ。すでに軒の下なら、うしろへ負の長さ
+  if (high(0) != null && high(0.9) != null) {
+    for (let r = -0.4; r > -9 && e == null; r -= 0.4) if (high(r) == null) e = r;
+  } else for (let r = 0.4; r < min(d + 1, 14) && e == null; r += 0.4) if (high(r) != null && high(r + 0.9) != null) e = r; // 塀の笠のような細い物は数えない
+  if (e == null) return false;
+  if (!G.wall) (G.wall = true), (G.still = 0); // ここからは、跳び越えずに、壁へ寄って登る
+  if (!G.thread) {
+    let wall = false; // 軒の奥に、登れる壁があるか
+    for (let r = max(0, e); r < max(0, e) + 9 && !wall; r += 0.4) wall = yane.solid(...at(r), y + 1, y + 1.7) && yane.solid(...at(r), y + 2.4, y + 3);
+    if (wall && G.still < 1.4) return false; // 押していけば、noboru.js が壁に取りつく
+    G.thread = true;
+  }
+  // 糸：軒の少し外に立って、巻き上げる
+  const out = e < 0 ? e - 0.5 : e - 0.9;
+  if (abs(out) > 0.35) {
+    const v = min(abs(out), 7 * dt) * Math.sign(out);
+    eye.x += ux * v;
+    eye.z += uz * v;
+    G.px = null;
+    return true;
+  }
+  for (let r = max(0.4, e); r < max(0.4, e) + 3; r += 0.3) {
+    const t = high(r),
+      n = high(r + 0.7),
+      m = roofAt(r + 0.4),
+      [x, z] = at(r + 0.4);
+    if (t != null && n != null && m != null && abs(n - t) < 0.8) return noboru.reel(eye, { x, z, y: m, roof: true });
+  }
+  return false;
+}
 // 屋根の上を行く時、段や軒の切れ目までの長さ
 function edge(ux, uz, L, y) {
   for (let r = 0.5, h = y; r < L; r += 0.35) {
@@ -240,10 +299,10 @@ export function tick(dt) {
       }
     }
   }
-  if (G.px != null && up === G.was && hypot(eye.x - G.px, eye.z - G.pz) > 0.03) return stop(); // 自分で動いた（跳んだ・降りたコマは、勢いで動くので見ない）
+  const flying = K === 'kumo' ? !!noboru.state()?.leap || !!noboru.state()?.hop || noboru.state()?.m === 'reel' : tobu.leaping();
+  if (!flying && G.px != null && up === G.was && hypot(eye.x - G.px, eye.z - G.pz) > 0.03) return stop(); // 自分で動いた（跳んだ・降りたコマは、勢いで動くので見ない）
   G.px = null;
   if (G.dir && !up) return stop(); // 向きだけを指した時は、降りたら終わり
-  const flying = K === 'kumo' ? !!noboru.state()?.leap || !!noboru.state()?.hop : tobu.leaping();
   if (flying) return look(G, dt, 1.8);
   if ((K !== 'tin' || G.over) && !G.seen && hypot(G.x - eye.x, G.z - eye.z) < 60 && yane.ready(G.x, G.z)) (G.seen = true), (G.via = openSide(G));
   const T = G.via || G,
@@ -251,6 +310,10 @@ export function tick(dt) {
     [ux, uz] = dirTo(T),
     onTop = !up && y - ground(eye.x, eye.z) > 1.2;
   if (d < (G.via ? 0.6 : G.near)) {
+    if (kumo() && T.roof && !up && G.u && y < T.y - 1.5 && !noboru.state()) {
+      G.thread = true; // 屋根の真下まで来てしまった：外へ出て、糸で上がる
+      if (scale(T, y, d, ...G.u, dt)) return;
+    }
     if (!up && G.via) (G.via = null), (G.low = true), (G.best = 1e9);
     else if (!up) return stop();
     else if (K === 'kumo' || !G.via) {
@@ -259,6 +322,7 @@ export function tick(dt) {
     }
     return;
   }
+  if (d > 1.5) G.u = [ux, uz];
   look(T, dt, 1.8);
   const wheel = K === 'kumo' ? WHEEL : GEAR,
     grab = /wall|eave/.test(noboru.state()?.m || '');
@@ -295,8 +359,9 @@ export function tick(dt) {
       }
     }
   } else if (!up && !grab && !G.low) {
+    if (T.roof && !(onTop && roofWay(T)) && scale(T, y, d, ux, uz, dt)) return;
     const L = 2 + G.v * 0.4,
-      r = onTop ? (T.roof && roofWay(T) ? null : edge(ux, uz, min(L, d), y)) : T.roof && leap.reach(eye, y, T) ? d : first(ux, uz, min(L, d + 0.3));
+      r = onTop ? (T.roof && roofWay(T) ? null : edge(ux, uz, min(L, d), y)) : G.wall ? null : first(ux, uz, min(L, d + 0.3));
     if (r != null && (onTop || yane.top(eye.x, eye.z) == null)) {
       const p = r >= d - 0.3 ? T : perch(ux, uz, r, y, T, d);
       if (p && noboru.jumpTo(eye, p)) return;

@@ -4,6 +4,12 @@ import { hypot, min, max, abs } from '../core/core.js';
 export const REACH = 22, // 届く横の長さ(m)
   RISE = 14; // 届く高さの差(m)
 export const reach = (eye, y, p) => hypot(p.x - eye.x, p.z - eye.z) <= REACH && abs(p.y - y) <= RISE;
+// 土蜘蛛が一跳びで上がれる屋根か。途中の軒を越える弧が、重い体には高すぎる時は、壁を伝う
+export function heavy(eye, y, p, tops) {
+  if (hypot(p.x - eye.x, p.z - eye.z) > 18 || p.y - y > 8 || y - p.y > RISE) return null;
+  const L = arc(eye, y, p, tops, HEAVY);
+  return L.h <= 7.5 ? L : null;
+}
 export function plan(eye, y, p) {
   const d = hypot(p.x - eye.x, p.z - eye.z);
   return { x: eye.x, z: eye.z, y, to: p, t: 0, T: min(1.6, 0.55 + d * 0.035 + abs(p.y - y) * 0.035), h: min(4.5, 1.3 + d * 0.13) + abs(p.y - y) * 0.5 };

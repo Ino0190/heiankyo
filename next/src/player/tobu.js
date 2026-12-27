@@ -240,6 +240,8 @@ export function tick(dt, eye) {
     if (!A.fed && A.go && hypot(...A.go) > 0.3) step(eye, A.go[0] * dt, A.go[1] * dt, true), (A.go = A.go.map((v) => v * Math.exp(-dt * 0.35)));
     A.fed = false;
     hold += dt;
+    // 息：押している間だけ減り、離して降りている間はたまる（井内さん 2026-12-27）
+    if (sugata.mari() && !held && A.vy < 0) fuel = min(1, fuel + R.charge * 1.5 * dt);
     if (sugata.mari() && held && hold > R.after && fuel > 0) {
       fuel = max(0, fuel - R.burn * dt);
       if (A.vy < R.vy) A.vy = min(R.vy, A.vy + (R.acc + R.g) * dt);

@@ -4,7 +4,7 @@ import { base } from '../presentation/materials.js';
 import { scene } from '../presentation/scatter.js';
 /* 童の体：鉄の童・鞠の童・土蜘蛛の形と動き（data/dou_tin.bin.gz・dou_mari.bin.gz・dou_kumo.bin.gz。tools/export_dou.mjs が今の版から書き出す）。
    85個の部品を、コマごとの動き（3行4列）で動かす。コマは今の版の姿勢そのもの。体は1つだけ描く
-   aM：9＝光る所（目・口）、0〜1＝夜に中から灯る強さ（今の版の HEIAN_MARU_LANTERN） */
+   aM：9＝光る所（目・口）、7＝胸の計器、6＝触角の先の玉、0〜1＝夜に中から灯る強さ（今の版の HEIAN_MARU_LANTERN） */
 const SCALE = 0.02, // 今の版の大きさのまま（背丈 2.6m）
   LAMP = [[/^胴\s/, 1], [/^頭\s/, 0.55], [/^腰\s/, 0.3], [/^肩半球/, 0.4], [/^腕玉/, 0.28], [/^脚玉/, 0.28], [/^ランドセル/, 0.2]];
 // 鞠の童の塗り分け：胴の前と頭のてっぺん・手のひら・腕と脚の付け根のうず・背の筒（今の版の tinRobotTone の式のまま。p＝動かす前の場所、単位も今の版のまま）
@@ -34,6 +34,11 @@ const num = (v) => (+v).toFixed(5),
     });
     return out + `float w=max(fwidth(s),1e-4);C=mix(${v3(0xece4d0)},${v3(0xebb446)},smoothstep(-w,w,s));}`;
   };
+// 胸の計器：へこみの奥で、緑の光がゆっくり明滅する（色・速さ・目盛りは今の版の tinRobotMeterGlow のまま）
+const METER = `vec3 meter=vec3(0.);if(vM>6.5&&vM<7.5){vec2 q=(vL.xy*uUnit-uMeter.xy)/uMeter.z;float r=length(q),a=atan(q.y,q.x),k=clamp(.5+.5*sin(uT*2.4)*(.8+.2*sin(uT*7.3+1.1)),0.,1.),w=fwidth(r)+.015;
+vec3 g=mix(${v3(0xeaffef)},${v3(0x6cf29a)},smoothstep(.0,.22,r));g=mix(g,${v3(0x1c8a44)},smoothstep(.35,.8,r));g=mix(g,${v3(0x0b3a1c)},smoothstep(.8,1.,r));
+float t=abs(fract(a*3.81972+.5)-.5)/3.81972*r,l=(1.-smoothstep(0.,w,t))*step(.76,r)*step(r,.88);l=max(l,1.-smoothstep(0.,w,abs(r-.62)));l=max(l,(1.-smoothstep(0.,w,min(abs(q.x),abs(q.y))))*step(r,.55));
+C=g*.4;meter=g*.3+mix(${v3(0x0a2e17)},${v3(0x3fe07a)},k)*(1.15-.5*r)+vec3(.8,1.,.85)*l*.35;}`;
 const all = new Map(); // tin・mari → 読み込んだ体
 export async function load(kind) {
   if (all.has(kind)) return all.get(kind);
@@ -62,7 +67,7 @@ async function read(kind) {
     m = new Float32Array(nv),
     tone = new Float32Array(nv), // 塗り分けの番号（TONE の順。0＝頂点の色のまま）
     face = kind === 'kumo' ? /^(右目|左目|口|[右左](笑い|閉じ|驚き|じと|困り)目|開いた口|驚き口|むっ口|困り口)\s/ : /^(目|閉じ目|笑い目|ピンチ目|口スリット|話す口|困り口)\s/,
-    glow = H.bones.map((b) => (face.test(b.name) ? 9 : kind === 'kumo' ? (/ライトのレンズ|アンテナ球/.test(b.name) ? 3 : /テールランプ/.test(b.name) ? 4 : 0) : kind === 'mari' ? LAMP.find((q) => q[0].test(b.name))?.[1] || 0 : 0));
+    glow = H.bones.map((b) => (face.test(b.name) ? 9 : kind === 'kumo' ? (/ライトのレンズ|アンテナ球/.test(b.name) ? 3 : /テールランプ/.test(b.name) ? 4 : 0) : /^アンテナ球/.test(b.name) ? 6 : /^メーター( |盤)/.test(b.name) ? 7 : kind === 'mari' ? LAMP.find((q) => q[0].test(b.name))?.[1] || 0 : 0));
   const part = new Uint8Array(nv);
   H.bones.reduce((v, b, k) => (part.fill(k, v, v + b.n), v + b.n), 0);
   const opts = H.bones.filter((b) => b.opt),
@@ -70,7 +75,7 @@ async function read(kind) {
   for (let i = 0; i < nv; i++) (m[i] = glow[part[i]]), (tone[i] = kindOf[part[i]]);
   // 鞠の童の目と口は、色が黒で光だけ持つ。光の色を塗っておく（今の版の色 #b8f0ff）
   const eye = hex(0xb8f0ff).toArray().map((v) => Math.round(Math.sqrt(v) * 255));
-  for (let i = 0; i < nv; i++) if (m[i] > 5 && !(col[i * 3] + col[i * 3 + 1] + col[i * 3 + 2])) col.set(eye, i * 3);
+  for (let i = 0; i < nv; i++) if (m[i] > 8 && !(col[i * 3] + col[i * 3 + 1] + col[i * 3 + 2])) col.set(eye, i * 3);
   const g = new THREE.BufferGeometry();
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3, true));
@@ -82,16 +87,16 @@ async function read(kind) {
   const now = new Float32Array(B * 12),
     tex = new THREE.DataTexture(now, B * 3, 1, THREE.RGBAFormat, THREE.FloatType);
   tex.needsUpdate = true;
-  const uni = { uPose: { value: tex }, uUnit: { value: H.unit } },
+  const uni = { uMeter: { value: new THREE.Vector3(0, 0, 1) }, uPose: { value: tex }, uUnit: { value: H.unit } },
     mat = dress(base({ side: 2 }), {
       see: false,
       head: 'attribute float aB,aT;varying float vT;uniform highp sampler2D uPose;uniform float uUnit;',
-      fhead: 'varying float vT;uniform float uUnit;',
+      fhead: 'varying float vT;uniform float uUnit;uniform vec3 uMeter;',
       move: `vT=aT;int b0=int(aB+.002)*3;float bu=max(0.,aB-float(b0/3));vec4 p4=vec4(P*uUnit,1.),r0=texelFetch(uPose,ivec2(b0,0),0),r1=texelFetch(uPose,ivec2(b0+1,0),0),r2=texelFetch(uPose,ivec2(b0+2,0),0);
 if(bu>.003){r0=mix(r0,texelFetch(uPose,ivec2(b0+3,0),0),bu);r1=mix(r1,texelFetch(uPose,ivec2(b0+4,0),0),bu);r2=mix(r2,texelFetch(uPose,ivec2(b0+5,0),0),bu);}
 P=vec3(dot(r0,p4),dot(r1,p4),dot(r2,p4));objectNormal=normalize(vec3(dot(r0.xyz,objectNormal),dot(r1.xyz,objectNormal),dot(r2.xyz,objectNormal))+vec3(0.,1e-5,0.));`,
       paint: `C*=C;${kind === 'mari' ? PAINT : kind === 'kumo' ? kumoPaint(H.bones) : ''}C*=.82;vec3 v0=normalize(cameraPosition-vW);float sp=max(dot(wn,normalize(v0+uSun)),0.);
-glow=vM>5.?C*.85:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.53,.16)*vM*uNight*.75+C*vec3(1.,.8,.62)*.05*(1.-uNight)+uSunC*(pow(sp,${kind === 'tin' ? '26.)*.30' : '70.)*.22'});`,
+${METER}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.25*sin(uT*2.4))+vec3(1.,.42,.16)*uNight*1.1:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.53,.16)*vM*uNight*.75+C*vec3(1.,.8,.62)*.05*(1.-uNight)+uSunC*(pow(sp,${kind === 'tin' ? '26.)*.30' : '70.)*.22'});`,
       uni,
     }),
     mesh = new THREE.Mesh(g, mat);
@@ -123,6 +128,14 @@ glow=vM>5.?C*.85:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.5
       return { thigh, shin: ix(new RegExp('^' + w.key + '(脛|膝)')), knee: ix(new RegExp('^' + w.key + '膝'))[0], wheel: ix(new RegExp('^' + w.key + '車輪'))[0], hip: [0, 1, 2].map((c) => top.reduce((s, q) => s + q[c], 0) / top.length), axle: w.p };
     }),
     onLeg = new Set((H.wheels || []).flatMap((w) => ix(new RegExp('^' + w.key + '(腿|脛|膝|車輪)'))));
+  H.bones.forEach((b, k) => {
+    if (!/^メーター( |盤)/.test(b.name)) return;
+    const lo = [1e9, 1e9],
+      hi = [-1e9, -1e9];
+    for (let i = 0; i < nv; i++) if (part[i] === k) for (const c of [0, 1]) (lo[c] = min(lo[c], pos[i * 3 + c])), (hi[c] = max(hi[c], pos[i * 3 + c]));
+    const q = H.unit / 32767 / 2;
+    uni.uMeter.value.set((lo[0] + hi[0]) * q, (lo[1] + hi[1]) * q, (hi[0] - lo[0]) * q);
+  });
   steady(kind, H, fr, mid, ix);
   if (kind !== 'kumo') fr = ladder(H, fr, mid);
   if (kind === 'tin') brace(H, fr, mid);

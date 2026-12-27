@@ -99,10 +99,12 @@ def thin(P, err): # 形のずれを err（元の単位）以内に保って、�
 # ---- 柱の足もと。都の地面は水平でないので、短い柱は宙に浮く。立つ床が無い柱は、実際の地面まで伸ばす（井内さん 2026-12-26）
 feet = [0, 0]
 PLANT = re.compile('row body|official body|fence|wall・|壁|塀|築地|垣') # 地面から立っている壁。床より上の壁（plaster・shutter）は入れない
-def plant(P, lab, m, kind=None): # P: (置く数, 三角形, 3, 3)、lab: 三角形ごとの部品の番号、kind: '石'＝基壇・石段、'壁'＝土の壁や塀
+pillars = [] # 門・回廊・殿舎の柱 [x0, y0, z0, x1, y1, z1]。歩く時も跳ぶ時もぶつからないよう、当たりの表から外す（bake_land.py・bake_yane.py。井内さん 2026-12-27「柱は当たり判定から除外」）
+def plant(P, lab, m, kind=None, marked=False): # P: (置く数, 三角形, 3, 3)、lab: 三角形ごとの部品の番号、kind: '石'＝基壇・石段、'壁'＝土の壁や塀
     I, T = P.shape[:2]; g = (np.arange(I)[:, None] * m + lab[None]).reshape(-1); V = P.reshape(-1, 3, 3); k = I * m; lo = np.full((k, 3), 1e9); hi = -lo
     for a in range(3): np.minimum.at(lo[:, a], g, V[:, :, a].min(1)); np.maximum.at(hi[:, a], g, V[:, :, a].max(1))
     d = hi - lo; c = (lo + hi) / 2; full = hi[:, 0] > -1e8; post = full & (d[:, 0] < 1.1) & (d[:, 2] < 1.1) & (d[:, 0] > .08) & (d[:, 2] > .08) & (d[:, 1] > 1.2) & (d[:, 1] < 30)
+    if marked: pillars.append(np.c_[lo, hi][post & (d[:, 1] > 1.8)])
     # 基壇・石段・土の壁・塀は、下の端を地面に刺さるまで伸ばす。敷地の土台の板が無い遠い形でも、土台が宙に見えないように（井内さん 2026-12-27「基礎を地面に刺さるくらい伸ばすといい」）
     base = full & (np.maximum(d[:, 0], d[:, 2]) >= 1.1) & (d[:, 1] > (.1 if kind == '石' else .9)) if kind else np.zeros(k, bool); i = np.flatnonzero(post | base)
     if not len(i): return P
@@ -136,7 +138,7 @@ def run(kind):
         for s in range(0, len(M), 4000):
             Q = M[s:s + 4000]; R = Q[:, :3, :3]; P = (np.einsum('iab,tvb->itva', R, p) + Q[:, None, None, :3, 3]) / 10; Ni = np.linalg.inv(R).transpose(0, 2, 1); N = np.einsum('iab,tvb->itva', Ni, n); N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9
             flip = np.linalg.det(R) < 0; P[flip] = P[flip][:, :, ::-1]; N[flip] = N[flip][:, :, ::-1]
-            if piece is not None and sf not in (S['瓦'], S['檜皮'], S['板葺'], S['水'], S['地']) and not lying(m, kind): P = plant(P, *piece, '石' if sf == S['石'] or re.search('基壇|石段|礎石', m['name']) else '壁' if sf == S['土壁'] or PLANT.search(m['name']) else None)
+            if piece is not None and sf not in (S['瓦'], S['檜皮'], S['板葺'], S['水'], S['地']) and not lying(m, kind): P = plant(P, *piece, '石' if sf == S['石'] or re.search('基壇|石段|礎石', m['name']) else '壁' if sf == S['土壁'] or PLANT.search(m['name']) else None, kind in ('shisetsu', 'kizoku'))
             C = (base * IC[s:s + 4000])[:, None, None] * (c[None] if c is not None else 1.0); C = np.broadcast_to(C, P.shape); C8 = np.round(srgb(C) * 255)
             th = np.sort(dims[None] * np.linalg.norm(R, axis=1)[:, None] / 10, -1).reshape(-1, 3) # 部品の寸法 × 置くときの倍率
             P, N, C8 = (a.reshape(-1, 3, 3) for a in (P, N, C8)); sv = np.full(len(P), sf)
@@ -188,6 +190,7 @@ small = np.stack([cv2.resize(p, (2560, 3200), interpolation=cv2.INTER_AREA) for 
 H = json.load(open(f'{EXP}/shisetsu.json')); B = np.memmap(f'{EXP}/shisetsu.bin', np.uint8, 'r'); m = next(m for m in H if '竜尾壇の旗' in (m.get('name') or '')); g = next(q for q in H if q['k'] == 'g' and q['id'] == m['g'])
 p, c = [np.frombuffer(B[g[k][0]:g[k][0] + g[k][1] * 4].tobytes(), '<f4').reshape(-1, 91, 3) for k in 'pc']; lo, hi = p.min(1) / 10, p.max(1) / 10
 json.dump([[round(float(v), 4) for v in (*lo[i, :2], *hi[i, :2], lo[i, 2], *c[i, 0])] for i in range(len(p))], open(f'{OUT}/hata.json', 'w')); print('旗', len(p))
+Q = np.concatenate(pillars).astype('f4'); np.save(f'{EXP}/hashira.npy', Q); print('当たりから外す柱', len(Q))
 print('地面から浮いていた部品', feet[0], '　地面まで伸ばした', feet[1])
 # ---- 棟・鴟尾・鬼瓦。全部の施設の部品が出そろってから、端の納まりを決める
 def add(lod, q, c, sf, flat=False, dark=None):

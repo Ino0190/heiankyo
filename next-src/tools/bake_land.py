@@ -45,11 +45,12 @@ t = np.concatenate(trees); t = np.unique(np.round(t, 2), axis=0); save('trees.gz
 # ---- 歩ける床：0.5mのマスごとに1バイト。255=通れない、それ以外=地面からの床の高さ(1.5cm単位)。建物の形から自動で出る
 idx = json.load(open(f'{OUT}/tiles.json')); total = 0; N = 480; BIN = .3
 for f in glob.glob(f'{OUT}/w_*.gz'): os.remove(f)
+from hashira import Posts; post = Posts(f'{EXP}/hashira.npy') # 門や殿舎の柱は、通り抜けられる
 near = {} # タイル → 地面に近い三角形（世界の座標）。隣のタイルからはみ出した基壇や塀も拾うため、先に全部ほどく
 for f in glob.glob(f'{OUT}/0_*.bin.gz'):
     b = gzip.open(f).read(); nv, ni = np.frombuffer(b[:8], '<u4'); o = 16 + 4 * int(np.frombuffer(b[8:12], '<u4')[0]); dl = np.frombuffer(b[o:o + nv * 8], np.uint8).reshape(8, nv).T; o += nv * 15
     v = np.cumsum(np.ascontiguousarray(dl).view('<i2').reshape(-1, 4), axis=0, dtype='<i2'); zz = np.frombuffer(b[o:o + ni * 3], np.uint8).reshape(3, ni).astype(np.int64); zz = zz[0] | zz[1] << 8 | zz[2] << 16; i = np.cumsum((zz >> 1) ^ -(zz & 1)).reshape(-1, 3)
-    name = f.split('/')[-1][:-7]; ox, _, oz, u = idx[name][:4]; hh = v[i, 3] / 100; m = (hh.min(1) < 4.2) & (hh.max(1) > .04); near[tuple(map(int, name.split('_')[1:]))] = ((v[i[m]][:, :, :3] * u + [ox, 0, oz]).astype('f4'), hh[m].astype('f4'))
+    name = f.split('/')[-1][:-7]; ox, _, oz, u = idx[name][:4]; hh = v[i, 3] / 100; i, hh = (q[~post((v[i][:, :, :3] * u + idx[name][:3]))] for q in (i, hh)); m = (hh.min(1) < 4.2) & (hh.max(1) > .04); near[tuple(map(int, name.split('_')[1:]))] = ((v[i[m]][:, :, :3] * u + [ox, 0, oz]).astype('f4'), hh[m].astype('f4'))
 for (a, b) in sorted(near):
     name = f'0_{a}_{b}'; lo2, hi2 = np.array([a, b]) * 240., np.array([a + 1, b + 1]) * 240.; Ps, Hs = [], []
     for da in (-1, 0, 1):

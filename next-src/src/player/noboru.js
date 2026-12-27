@@ -53,13 +53,22 @@ export function jump() {
   bus.emit('sfx', { k: 'kumo.haneru' });
 }
 // 指した所へ跳ぶ（yubi.js）
-export function jumpTo(eye, p) {
+export function jumpTo(eye, p, L = null) {
   eyeNow = eye;
   if (!can() || (C && C.m !== 'roof')) return false;
   const y = footY(eye);
   if (!yane.ready(p.x, p.z) || !leap.reach(eye, y, p)) return false;
-  C = { m: 'air', y, vy: 0, d: null, s: C?.s, leap: leap.arc(eye, y, p, [], leap.HEAVY) };
+  C = { m: 'air', y, vy: 0, d: null, s: C?.s, leap: L || leap.arc(eye, y, p, [], leap.HEAVY) };
   bus.emit('sfx', { k: 'kumo.haneru' });
+  return true;
+}
+// 登る壁が無い所（門の通り道など）：軒先へ糸をかけて、体を巻き上げ、屋根 p の縁へ乗る。eye は軒の外に立っている
+export function reel(eye, p) {
+  eyeNow = eye;
+  if (!can() || C) return false;
+  C = { m: 'reel', y: footY(eye), vy: 0, d: null, to: p };
+  rope();
+  C.anchor = p.y + 0.9;
   return true;
 }
 // 弧の途中で、行き先を替える
@@ -186,7 +195,7 @@ function climb(eye, dx, dz) {
 }
 export function step(eye, dx, dz) {
   if (C && (C.m === 'wall' || C.m === 'eave')) return climb(eye, dx, dz);
-  if (C?.hop || C?.leap) return;
+  if (C?.hop || C?.leap || C?.m === 'reel') return;
   if (C?.m === 'air') C.fed = true;
   const want = hypot(dx, dz),
     x0 = eye.x,
@@ -315,6 +324,21 @@ export function tick(dt, eye) {
       C.hop = null;
     }
     C.y = y;
+  } else if (C.m === 'reel') {
+    const up = C.to.y + 0.5;
+    C.vy = min(DOWN * 0.8, C.vy + dt * 9);
+    C.y = min(up, C.y + C.vy * dt);
+    if (thread) {
+      const h = max(0.05, C.anchor - C.y);
+      thread.visible = sugata.seen();
+      thread.position.set(eye.x, C.y + h / 2, eye.z);
+      thread.scale.y = h;
+    }
+    if (C.y >= up - 0.01) {
+      const p = C.to,
+        y = C.y;
+      C = { m: 'air', y, vy: 0, d: null, s: y, leap: leap.arc(eye, y, p, [], { ...leap.HEAVY, wait: 0 }) };
+    }
   } else if (C.m === 'drop') {
     C.vy = min(DOWN, C.vy + dt * 9);
     const [g, roof] = footing(eye.x, eye.z, C.y);
@@ -349,6 +373,7 @@ export function tilt(eye, yaw) {
   if (C?.m === 'wall') return { p: -1.43, r: 0, x: C.d, yaw: Math.atan2(C.d[0], C.d[1]) };
   if (C?.m === 'eave') return { p: -2.97, r: 0, up: TALL * 0.6, yaw: Math.atan2(C.d[0], C.d[1]) };
   if (C?.m === 'drop') return { p: 1.33, r: 0, up: 0.9 };
+  if (C?.m === 'reel') return { p: -1.2, r: 0, up: 0.6 };
   if (C?.m === 'air') return { p: -C.vy * 0.03, r: 0 };
   const y = C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z),
     g = (a, b) => (C ? footing(eye.x + a, eye.z + b, C.y)[0] : Y(eye.x + a, eye.z + b) + (wallAt(eye.x + a, eye.z + b) ? y - Y(eye.x, eye.z) : floorAt(eye.x + a, eye.z + b)));

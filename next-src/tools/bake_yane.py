@@ -1,11 +1,13 @@
 """屋根の高さの表を焼く。bake.py と bake_land.py のあとに動かす（gcc が要る）。
-使い方: python3 tools/bake_yane.py <data>  → data/y_A_B.gz
+使い方: python3 tools/bake_yane.py <data> <exp>  → data/y_A_B.gz
 鞠の童が屋根に降りるのと、うしろから見る目が建物にめり込まないために使う（src/world/yane.js）。
 0.5m のマスごとに、いちばん高い面と、床から1.9m より上でいちばん低い面（軒裏・天井）を、10cm 単位の16ビットで持つ（低い面は、軽くするため20cm刻みに丸める）。
 数は、区画のいちばん低い所（tiles.json の5つ目）より50m下を0とし、0＝何も無い。横の差分にして、上位と下位のバイトを分ける"""
 import sys, os, json, gzip, glob, subprocess, tempfile, numpy as np
 from multiprocessing import Pool
-OUT = sys.argv[1]; HERE = os.path.dirname(os.path.abspath(__file__)); N = 480
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hashira import Posts
+OUT = sys.argv[1]; POST = Posts(f'{sys.argv[2]}/hashira.npy'); HERE = os.path.dirname(os.path.abspath(__file__)); N = 480
 IDX = json.load(open(f'{OUT}/tiles.json')); EXE = os.path.join(tempfile.gettempdir(), 'bake_yane')
 def tile(k):
     f = f'{OUT}/0_{k[0]}_{k[1]}.bin.gz'
@@ -13,7 +15,7 @@ def tile(k):
     b = gzip.open(f).read(); nv, ni = np.frombuffer(b[:8], '<u4'); o = 16 + 4 * int(np.frombuffer(b[8:12], '<u4')[0]); dl = np.frombuffer(b[o:o + nv * 8], np.uint8).reshape(8, nv).T; o += nv * 15
     v = np.cumsum(np.ascontiguousarray(dl).view('<i2').reshape(-1, 4), axis=0, dtype='<i2'); z = np.frombuffer(b[o:o + ni * 3], np.uint8).reshape(3, ni).astype(np.int64); z = z[0] | z[1] << 8 | z[2] << 16
     i = np.cumsum((z >> 1) ^ -(z & 1)).reshape(-1, 3); ox, oy, oz, u = IDX[f'0_{k[0]}_{k[1]}'][:4]; w = v.astype('f4'); w[:, :3] *= u; w[:, :3] += np.array([ox, oy, oz], 'f4'); w[:, 3] /= 100
-    return w[i]
+    return w[i][~POST(w[i][:, :, :3])]
 def one(k):
     lo = np.array([k[0], k[1]]) * 240.; P = []
     for da in (-1, 0, 1): # 隣の区画からはみ出した軒も拾う
