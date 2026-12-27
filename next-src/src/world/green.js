@@ -1,6 +1,6 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { gunzip } from '../core/core.js';
-import { AVENUE } from '../core/ledger.js';
+import { AVENUE, TREES } from '../core/ledger.js';
 import { willow, crown, tuft, bush } from './plants.js';
 import { MAT, farTree } from '../presentation/materials.js';
 import { scatter } from '../presentation/scatter.js';
@@ -21,35 +21,37 @@ export async function load() {
   const T = (hue, tall) => [
     [crown(2, 7, hue, tall), 60],
     [crown(1, 6, hue, tall), 420],
-    [crown(0, 3, hue, tall), 1e9],
+    [crown(0, 3, hue, tall), TREES.dot],
+    [crown(-1, 3, hue, tall), 1e9],
   ];
   scatter(
     kinds[0],
     [
       [willow(330, 4, 0.24), 40],
       [willow(130, 3, 0.36), 150],
-      [willow(54, 2, 0.6), 1e9],
+      [willow(54, 2, 0.6), TREES.dot],
+      [willow(27, 1, 1.05), 1e9],
     ],
     MAT.柳,
-    { cell: 93, wide: 600 },
+    { cell: 93, wide: 600, join: 1800 },
   );
   scatter(
     kinds[1],
     T((t) => col(0xf0c4cc).lerp(col(0xfbe9e6), t)),
     farTree('sakura'), // 花・葉桜・紅葉（environment/season.js）
-    { cell: 300, wide: 900 },
+    { cell: 300, wide: 900, join: 1800 },
   );
   scatter(
     kinds[2],
     T((t) => col(0x2f4c2c).lerp(col(0x47633a), t), true),
     MAT.遠木, // 松は季節で変えない
-    { cell: 300, wide: 700 },
+    { cell: 300, wide: 700, join: 2100 },
   );
   scatter(
     kinds[3],
     T((t) => col(0x55722f).lerp(col(0x7f9444), t)),
     farTree('deciduous'),
-    { cell: 300, wide: 700 },
+    { cell: 300, wide: 700, join: 2100 },
   );
   scatter(
     kinds[4],

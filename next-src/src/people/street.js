@@ -221,6 +221,7 @@ function along(R, s) {
     k = clamp((s - R.s[i - 1]) / (R.s[i] - R.s[i - 1] || 1), 0, 1);
   return { x: a + (c - a) * k, z: b + (d - b) * k, yaw: Math.atan2(c - a, d - b) };
 }
+const boxOf = (p) => p.reduce((b, [x, z]) => [min(b[0], x), max(b[1], x), min(b[2], z), max(b[3], z)], [1e9, -1e9, 1e9, -1e9]);
 const used = new Map(); // 道順 → 最後に使った時（続けて同じ家から出ないように）
 // こちらのそば（150m以内）を通る道順を選び、見えていない所から歩かせる
 function depart(t, eye, now) {
@@ -229,6 +230,8 @@ function depart(t, eye, now) {
   let best = null;
   for (const R of D.routes[t.trip]) {
     if (R.busy || now - (used.get(R) ?? -1e9) < 60000) continue;
+    const B = (R.box ??= boxOf(R.p));
+    if (eye.x < B[0] - 150 || eye.x > B[1] + 150 || eye.z < B[2] - 150 || eye.z > B[3] + 150) continue; // そばを通らない道順は、たどらずに飛ばす
     let near = 150,
       at = -1;
     for (let s = R.in[0]; s < R.L - R.in[1]; s += 12) {
@@ -516,6 +519,7 @@ for (const k of ['hour', 'day']) bus.on(k, () => D && openMarkets());
 
 const allowed = (t, h) => h >= t.hours[0] && h <= t.hours[1];
 let tried = 0;
+const leaving = []; // これから出る先を探す一行
 export function tick(now, dt, eye) {
   if (!D) return;
   const c = clock.now(),
@@ -533,12 +537,21 @@ export function tick(now, dt, eye) {
     TRIPS.牛車 = band === 'day' ? Math.round(3 * share(h)) : max(0, NIGHT[band] - TROUPES.filter((t) => t.gyoretsu && !t.trip && t.out && t.form === 'm').length);
     // だれから出るかは毎回変える（いつも同じ一行ばかりにならないように）
     const from = floor(Math.random() * TROUPES.length);
+    leaving.length = 0;
     for (let i = 0; walk && i < TROUPES.length; i++) {
       const t = TROUPES[(i + from) % TROUPES.length];
-      if (!t.trip || t.R || !allowed(t, h) || busy[kind(t)] >= TRIPS[kind(t)]) continue;
-      depart(t, eye, now);
-      if (t.R) busy[kind(t)]++;
+      if (t.trip && !t.R && allowed(t, h)) leaving.push(t);
     }
+    leaving.busy = busy;
+  }
+  // 出る道順を探すのは、1コマに1組だけ（いちどに全部探すと、そのコマだけ動きが止まる）
+  while (leaving.length) {
+    const t = leaving.pop(),
+      k = TRIPS[t.trip] ? t.trip : 'ほか';
+    if (!walk || t.R || leaving.busy[k] >= TRIPS[k]) continue;
+    depart(t, eye, now);
+    if (t.R) leaving.busy[k]++;
+    break;
   }
   const dh = lastHour != null && h > lastHour && h - lastHour < 0.05 ? h - lastHour : 0, // 時刻の帯を動かした時は、その時刻の所へすぐ移る
     dark = h >= 19 || h < 4.5 || U.uNight.value > 0.65;
