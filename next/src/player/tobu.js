@@ -103,7 +103,25 @@ export function jumpTo(eye, p) {
   bus.emit('sfx', { k: sugata.mari() ? 'mari.fuku' : 'uku.off' });
   return true;
 }
+// 指した所へ行く途中の、鞠の童の飛び方（yubi.js が毎コマ呼ぶ）：高さ h まで上がって、そこを保つ。呼ばれなくなると、ふわりと降りる。息は使わない
+export function fly(eye, h) {
+  eyeNow = eye;
+  if (!can() || !sugata.mari() || !yane.ready(eye.x, eye.z)) return false;
+  const y = A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z);
+  if (!A || A.on) {
+    rise0(eye, y);
+    A.on = false;
+    A.leap = null;
+    A.vy = max(A.vy, 3);
+    A.go = way.push();
+    bus.emit('sfx', { k: 'mari.fuku' });
+    bus.emit('deed', { k: 'tobu' });
+  }
+  A.auto = h;
+  return true;
+}
 export const footY = () => (A ? A.y : null);
+export const leaping = () => !!A?.leap;
 export const onRoof = () => !!(A?.on && A.roof);
 // 足の下にある面の高さ。上から来た時は屋根、屋根の下にいる時は地面
 function under(x, z, y) {
@@ -225,8 +243,10 @@ export function tick(dt, eye) {
       if (A.vy < R.vy) A.vy = min(R.vy, A.vy + (R.acc + R.g) * dt);
       if ((huff -= dt) < 0) (huff = R.puff), bus.emit('sfx', { k: 'mari.iki' });
     }
-    if (A.lift != null && A.y < A.lift) A.vy = max(A.vy, min(LIFT, 2 + (A.lift - A.y) * 6)); // 息は使わない
+    if (A.auto != null && A.lift == null) A.vy += (max(-5, min(LIFT, (A.auto - A.y) * 2.6)) - A.vy) * min(1, dt * 7);
+    else if (A.lift != null && A.y < A.lift) A.vy = max(A.vy, min(LIFT, 2 + (A.lift - A.y) * 6)); // 息は使わない
     else A.vy = max(P().fall, A.vy - P().g * dt);
+    A.auto = null;
     let y = A.y + A.vy * dt;
     const u = yane.under(eye.x, eye.z);
     if (A.vy > 0 && u != null && A.y + 1.9 < u && y + TALL > u) (y = max(A.y, u - TALL)), (A.vy = 0); // 軒裏・天井に頭がつく

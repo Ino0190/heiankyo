@@ -13,26 +13,35 @@ import * as leap from './leap.js';
 import * as talk from '../story/talk.js';
 import * as hoshi from '../environment/hoshi.js';
 /* 指した所へ行く：地面を押すと、そこへ向かう。向かっている間にもう一度押すたびに、歩く → 走る → 浮いて走る → もっと速く、と加速する
-   屋根を押すと、跳び乗る（遠ければ、届く所まで近づいてから）。屋根の上から地面を押すと、跳び降りる
-   まっすぐ行ける所は自分で進み、途中に壁がある遠い所は、道をさがす仕組み（omakase.js）に渡す。自分で動けば、そこで終わる */
+   途中に壁・建物・川がある時は、姿ごとのやり方で越えていく（井内さん 2026-12-27）
+     鉄の童　＝地上を行く。まっすぐ行けなければ、道をさがす仕組み（omakase.js）でまわり道をする。行けない所なら、いちばん近い所まで
+     鞠の童　＝行く手にある物の高さを先に見て、飛び上がって越え、越えたら降りる（tobu.js の fly）
+     土蜘蛛　＝塀・屋根・川の向こうへ跳び移っていく。跳んで届かない高い壁は、脚で登る（noboru.js）
+   屋根を押すと、三つの姿とも屋根へ跳び乗る。空中で押すと、その向きへ進む（空を押しても、向きとして受け取る）。自分で動けば、そこで終わる */
 const GEAR = [4.2, 8, 12, 20], // 押すたびの速さ（m/秒）
   WHEEL = [5.2, 14.4, 25.6, 32], // 土蜘蛛
-  FAR = 160;
+  FAR = 160, // ここまでは、壁や屋根も指せる(m)
+  END = 500; // 地面だけなら、ここまで指せる
 let cam = null,
-  G = null, // { x, z, y と roof（屋根の時）, gear, v いまの速さ, left 止まっていた秒 }
-  later = null, // 道をたどって近づいてから、跳び乗る屋根
+  G = null, // { x, z, y と roof（屋根の時）, gear, v いまの速さ, via 先に降りる所, route 道をたどっている間, dir 向きだけ }
   at = null; // 光る印
 const kumo = () => sugata.kumo(),
   legs = () => (kumo() ? noboru : tobu);
 export const cam_ = (c) => (cam = c);
 export const going = () => !!G;
-export const stop = () => ((G = null), (eye.rushTo = false));
+export const stop = () => {
+  const r = G?.route;
+  G = null;
+  eye.rushTo = false;
+  if (r && omakase.one()) omakase.stop();
+};
 const busy = () => !(eye.walk || eye.room) || eye.ride || eye.tour || eye.fly || eye.dizzy || rou.on() || view.zoom > 0.1 || talk.isOpen() || document.body.matches('.playing,.riding,.hajimari,.meguri');
 const aloft = () => (kumo() ? noboru.state()?.m === 'air' || noboru.state()?.m === 'drop' : !!tobu.air());
 const feet = () => (eye.room ? 0 : kumo() ? noboru.footY(eye) : (tobu.footY() ?? Y(eye.x, eye.z) + floorAt(eye.x, eye.z)));
+const ground = (x, z) => Y(x, z) + floorAt(x, z);
 const D = new THREE.Vector3();
 // 画面の点が指している所。屋根の上なら { roof: true, y }。壁に当たったら、その足もと
-function ground(px, py) {
+function pick(px, py) {
   D.set((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2, 0.5).unproject(cam).sub(cam.position).normalize();
   const o = cam.position;
   if (eye.room) {
@@ -41,13 +50,13 @@ function ground(px, py) {
   }
   yane.warm(o.x, o.z);
   const skip = sugata.out() ? hypot(o.x - eye.x, o.z - eye.z) * 0.9 : 0; // うしろの目と体の間にある物は、透けているので指せない
-  for (let t = 0.6; t < FAR; t += 0.3 + t * 0.012) {
+  for (let t = 0.6; t < END; t += 0.3 + t * 0.012) {
     const x = o.x + D.x * t,
       y = o.y + D.y * t,
       z = o.z + D.z * t,
       g = Y(x, z) + floorAt(x, z);
     if (y <= g + 0.05) return { x, z, y: g };
-    if (t < skip || !yane.solid(x, z, y - 0.15, y + 0.15)) continue;
+    if (t > FAR || t < skip || !yane.solid(x, z, y - 0.15, y + 0.15)) continue;
     const top = yane.top(x, z);
     if (top != null && y > top - 0.8 - t * 0.012 && top - g > 1.2) {
       // 屋根の縁なら、少し奥へ
@@ -61,11 +70,6 @@ function ground(px, py) {
   }
   return null;
 }
-const clear = (p) => {
-  const d = hypot(p.x - eye.x, p.z - eye.z);
-  for (let r = 0.6; r < d - 0.6; r += 0.4) if (wallAt(eye.x + ((p.x - eye.x) * r) / d, eye.z + ((p.z - eye.z) * r) / d)) return false;
-  return true;
-};
 // 屋根の上を、段なしに歩いて行けるか
 const roofWay = (p) => {
   const d = hypot(p.x - eye.x, p.z - eye.z);
@@ -79,20 +83,12 @@ const roofWay = (p) => {
 };
 export function to(p, fast = 0) {
   if (busy()) return;
-  const gear = min(GEAR.length - 1, typeof fast === 'number' ? fast : fast ? 1 : 0);
-  if (omakase.on()) omakase.stop();
-  const d = eye.room ? 0 : hypot(p.x - eye.x, p.z - eye.z),
-    up = !eye.room && feet() - (Y(eye.x, eye.z) + floorAt(eye.x, eye.z)) > 1.2, // いま屋根の上か
-    v = G?.v;
+  const gear = min(GEAR.length - 1, typeof fast === 'number' ? fast : fast ? 1 : 0),
+    v = G?.v || 0;
   stop();
-  later = null;
-  if (!eye.room) shine(p);
-  if (p.roof || up) {
-    if (up && p.roof && roofWay(p)) p = { ...p, walk: true };
-    else if (!aloft() && legs().jumpTo(eye, p)) return;
-    else if (p.roof && d > leap.REACH && !clear(p)) return (later = { ...p, gear }), omakase.to(eye, { name: '指した所', spawn: [p.x, p.z] }, gear);
-  } else if (!eye.room && d > 8 && !clear(p)) return omakase.to(eye, { name: p.name || '指した所', spawn: [p.x, p.z] }, gear);
-  G = { x: p.x, z: p.z, y: p.y, roof: p.roof && !p.walk, gear, v: v || 0, left: 0, px: null, yaw: eye.yaw, free: !!eye.room, near: p.near || 0.35 };
+  if (omakase.on()) omakase.stop();
+  if (!eye.room && !p.dir) shine(p), yane.warm(p.x, p.z, 1);
+  G = { x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z), roof: !!p.roof, dir: !!p.dir, gear, v, px: null, yaw: eye.yaw, free: !!eye.room, near: p.near || 0.35, best: 1e9, still: 0 };
 }
 function shine(p) {
   if (!at) {
@@ -113,12 +109,86 @@ function shine(p) {
     const q = d;
     d = null;
     if (!q || q.bad || e.button || !cam || hypot(e.clientX - q.x, e.clientY - q.y) > 9 || performance.now() - q.t > 450 || busy()) return;
-    const p = ground(e.clientX, e.clientY);
-    if (p) to(p, G ? G.gear + 1 : omakase.one() ? omakase.gait() + 1 : 0);
+    let p = pick(e.clientX, e.clientY);
+    if (!p && !eye.room && aloft()) p = { x: eye.x + (D.x / hypot(D.x, D.z)) * 60, z: eye.z + (D.z / hypot(D.x, D.z)) * 60, dir: true }; // 空中で空を押した：その向きへ
+    if (p) to(p, G ? (G.route ? Math.max(G.gear, omakase.gait()) : G.gear) + 1 : omakase.one() ? omakase.gait() + 1 : 0);
     else hoshi.point(e.clientX, e.clientY, cam); // 空：星の名
   });
 }
-export const info = () => G && { gear: G.gear, v: +G.v.toFixed(1), roof: !!G.roof };
+export const info = () => G && { gear: G.gear, v: +G.v.toFixed(1), roof: G.roof, route: !!G.route, via: !!G.via };
+const SIDE = [0, 0.32, -0.32];
+// 地面の高さの所で、体が通れないか
+const shut = (x, z, tall) => {
+  const g = ground(x, z);
+  return wallAt(x, z) || yane.solid(x, z, g + tobu.STEP, g + tall);
+};
+// 向き [ux, uz] の、r メートル先がふさがっているか（体の幅も見る）
+const block = (ux, uz, r, tall = 1.7) => SIDE.some((s) => shut(eye.x + ux * r - uz * s, eye.z + uz * r + ux * s, tall));
+// まっすぐ L メートルの間で、最初にふさがっている所までの長さ。無ければ null
+function first(ux, uz, L, tall) {
+  for (let r = 0.6, h = ground(eye.x, eye.z); r < L; r += 0.35) {
+    const g = ground(eye.x + ux * r, eye.z + uz * r);
+    if (block(ux, uz, r, tall) || abs(g - h) > tobu.STEP + 0.1) return r;
+    h = g;
+  }
+  return null;
+}
+// 指した所の上に屋根がかぶさっている時に、先に降りる所：こちら側へ少しずつ戻って、空が開いている所
+function openSide(p) {
+  if (p.roof || p.dir) return null;
+  const t = yane.top(p.x, p.z);
+  if (t == null || t < p.y + 1) return null;
+  const d = hypot(eye.x - p.x, eye.z - p.z) || 1;
+  for (let r = 0.4; r < min(d, 16); r += 0.4) {
+    const x = p.x + ((eye.x - p.x) / d) * r,
+      z = p.z + ((eye.z - p.z) / d) * r;
+    if (wallAt(x, z)) return null;
+    if ([[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].every(([a, b]) => yane.top(x + a, z + b) == null)) return { x, z, y: ground(x, z) };
+  }
+  return null;
+}
+// ── 鞠の童：行く手 L メートルにある物を越える高さ。何も無ければ null
+function over(ux, uz, L, T) {
+  let h = null;
+  const need = (v) => (h = Math.max(h ?? -1e9, v));
+  for (let r = 0; r <= L; r += 0.4)
+    for (const s of SIDE) {
+      const x = eye.x + ux * r - uz * s,
+        z = eye.z + uz * r + ux * s;
+      if (!shut(x, z, 2.3)) continue;
+      const t = yane.top(x, z);
+      need(t != null ? t + 0.9 : Y(x, z) + 1.6); // 屋根や塀の上 ／ 川や溝の上
+    }
+  if (T.roof && L > 0.5) need(T.y + 0.9);
+  return h;
+}
+// ── 土蜘蛛：r0 メートル先の壁・川・軒の切れ目を越えて、降り立つ所。[どこ] か null
+function perch(ux, uz, r0, y, T, d) {
+  const roofAt = (r) => yane.top(eye.x + ux * r, eye.z + uz * r);
+  for (let r = r0 + 0.3; r < leap.REACH - 1; r += 0.3) {
+    if (r > d) return leap.reach(eye, y, T) ? T : null; // 指した所のほうが手前
+    const x = eye.x + ux * r,
+      z = eye.z + uz * r,
+      t = roofAt(r);
+    if (t != null) {
+      const a = roofAt(r - 0.5),
+        b = roofAt(r + 0.6);
+      if (abs(t - y) < leap.RISE - 4 && b != null && abs(b - t) < 0.7 && (a == null || abs(a - t) < 0.7)) return { x: x + ux * 0.3, z: z + uz * 0.3, y: t, roof: true };
+      continue;
+    }
+    if (!SIDE.some((s) => wallAt(x - uz * s, z + ux * s) || roofAt(r + 0.6) != null) && !wallAt(x + ux * 0.5, z + uz * 0.5) && y - ground(x, z) < leap.RISE) return { x, z, y: ground(x, z) };
+  }
+  return null;
+}
+// 屋根の上を行く時、段や軒の切れ目までの長さ
+function edge(ux, uz, L, y) {
+  for (let r = 0.5, h = y; r < L; r += 0.35) {
+    const t = yane.top(eye.x + ux * r, eye.z + uz * r);
+    if (t == null || abs(t - h) > tobu.STEP) return r;
+    h = t;
+  }
+  return null;
+}
 export function tick(dt) {
   if (at?.visible) {
     const t = (at.userData.t += dt);
@@ -126,53 +196,126 @@ export function tick(dt) {
     at.scale.setScalar(1 + t * 0.6);
     if (t > 1.3) at.visible = false;
   }
-  if (later && !omakase.one()) {
-    // 道をたどって近づいた。届けば跳び乗る
-    const p = later;
-    later = null;
-    if (!busy() && hypot(p.x - eye.x, p.z - eye.z) < leap.REACH + 6) to(p, p.gear);
-  } else if (later && !busy() && !aloft() && leap.reach(eye, feet(), later)) {
-    const p = later;
-    later = null;
-    omakase.stop();
-    if (!legs().jumpTo(eye, p)) to(p, p.gear);
-  }
   if (!G) return;
-  const p = eye.room || eye;
   if (busy()) return stop();
-  const dx = G.x - p.x,
-    dz = G.z - p.z,
-    d = hypot(dx, dz);
-  if (aloft()) return (G.px = null), void (G.air = [dx, dz]); // 跳んでいる間は、勢いにまかせる
-  if (G.air) {
-    if (G.air[0] * dx + G.air[1] * dz <= 0) return stop(); // 跳び越した
-    G.air = null;
-  }
-  if (G.px != null && hypot(p.x - G.px, p.z - G.pz) > 0.03) return stop(); // 自分で動いた
-  if (d < G.near) return stop();
-  if (G.roof && legs().jumpTo(eye, G)) return stop();
-  if (abs(eye.yaw - G.yaw) > 0.002) G.free = true; // 自分で見回している間は、向きを直さない
-  if (!G.free && d > 1.5) {
-    const a = Math.atan2(-dx, -dz) - eye.yaw;
-    eye.yaw += Math.atan2(sin(a), cos(a)) * min(1, dt * 1.8);
-  }
-  G.yaw = eye.yaw;
   dt = min(dt, 0.1);
-  eye.rushTo = !eye.room && G.gear > 1;
-  G.v += (min((kumo() ? WHEEL : GEAR)[G.gear], 2.4 + d * 2.2) - G.v) * min(1, dt * 4); // なめらかに速くなり、着く前にゆるめる
-  const v = min(d, G.v * dt * (eye.room ? 0.7 : 1)),
-    [x, z] = [p.x, p.z];
-  if (eye.room) eye.room.move((dx / d) * v, (dz / d) * v);
-  else if (eye.step) eye.step(eye, (dx / d) * v, (dz / d) * v);
-  else move(eye, (dx / d) * v, (dz / d) * v);
-  const climbing = kumo() && /wall|eave/.test(noboru.state()?.m || '');
-  G.left = hypot(p.x - x, p.z - z) < v * 0.25 && !climbing ? G.left + dt : 0;
-  if (G.left > (kumo() ? 0.9 : 0.4)) {
-    const q = { ...G };
-    stop();
-    if (!eye.room && d > 6 && eye.y == null) omakase.to(eye, { name: '指した所', spawn: [q.x, q.z] }, q.gear), q.roof && (later = q);
+  if (eye.room) return inRoom(dt);
+  if (G.at && hypot(eye.x - G.at[0], eye.z - G.at[1]) > 6) return stop(); // 場所のボタンなどで、よそへ移った
+  G.at = [eye.x, eye.z];
+  const up = aloft(),
+    K = sugata.kind(),
+    y = feet();
+  // 道をたどっている間（鉄の童）
+  if (G.route) {
+    if (omakase.one()) {
+      if (G.roof && leap.reach(eye, y, G)) (G.route = false), omakase.stop();
+      else return;
+    } else {
+      const why = omakase.ended();
+      G.route = false;
+      G.px = null;
+      if (why === 'moved' || why === null) return stop();
+      if (why !== 'air') {
+        G.tries = (G.tries || 0) + 1;
+        if (!(G.roof && tobu.jumpTo(eye, G)) && (why === 'none' || G.tries > 1 || first(...dirTo(G), hypot(G.x - eye.x, G.z - eye.z) - 0.4) != null)) return stop();
+      }
+    }
+  }
+  if (G.px != null && up === G.was && hypot(eye.x - G.px, eye.z - G.pz) > 0.03) return stop(); // 自分で動いた（跳んだ・降りたコマは、勢いで動くので見ない）
+  G.px = null;
+  if (G.dir && !up) return stop(); // 向きだけを指した時は、降りたら終わり
+  const flying = K === 'kumo' ? !!noboru.state()?.leap || !!noboru.state()?.hop : tobu.leaping();
+  if (flying) return look(G, dt, 1.8);
+  if (K !== 'tin' && !G.seen && hypot(G.x - eye.x, G.z - eye.z) < 60 && yane.ready(G.x, G.z)) (G.seen = true), (G.via = openSide(G));
+  const T = G.via || G,
+    d = hypot(T.x - eye.x, T.z - eye.z),
+    [ux, uz] = dirTo(T),
+    onTop = !up && y - ground(eye.x, eye.z) > 1.2;
+  if (d < (G.via ? 0.6 : G.near)) {
+    if (!up && G.via) (G.via = null), (G.low = true), (G.best = 1e9);
+    else if (!up) return stop();
+    else if (K === 'kumo' || !G.via) {
+      eye.step?.(eye, 0, 0); // 真下へ降りる
+      return;
+    }
     return;
   }
+  look(T, dt, 1.8);
+  const wheel = K === 'kumo' ? WHEEL : GEAR,
+    grab = /wall|eave/.test(noboru.state()?.m || '');
+  eye.rushTo = G.gear > 1 && !grab;
+  G.v += (min(wheel[G.gear], 2.4 + d * 2.2) - G.v) * min(1, dt * 4); // なめらかに速くなり、着く前にゆるめる
+  // 進めているか
+  if (d < G.best - 0.25 || grab) (G.best = min(G.best, d)), (G.still = 0);
+  else G.still += dt;
+  if (K === 'tin') {
+    if (!up) {
+      if (G.roof && !(onTop && roofWay(G)) && tobu.jumpTo(eye, G)) return;
+      if (onTop && G.still > 0.6 && tobu.jumpTo(eye, G)) return void (G.still = 0);
+      G.scan = (G.scan || 0) - dt;
+      if (!onTop && G.scan <= 0) {
+        G.scan = 0.35;
+        if (G.still > 0.5 || first(ux, uz, d - 0.4) != null) {
+          if ((G.tries || 0) > 2) return stop();
+          G.route = true;
+          G.still = 0;
+          G.best = 1e9;
+          eye.rushTo = false;
+          return omakase.to(eye, { name: '指した所', spawn: [G.x, G.z], near: true }, G.gear);
+        }
+      }
+    }
+  } else if (K === 'mari') {
+    if (!(onTop && T.roof && roofWay(T)) && !G.low) {
+      if (T.roof && !up && tobu.jumpTo(eye, T)) return;
+      const h = G.still > 1.2 ? y + 3 : over(ux, uz, min(d, 5 + G.v * 2.4), T);
+      if (h != null) tobu.fly(eye, h);
+    }
+  } else if (!up && !grab && !G.low) {
+    const L = 2 + G.v * 0.4,
+      r = onTop ? (T.roof && roofWay(T) ? null : edge(ux, uz, min(L, d), y)) : T.roof && leap.reach(eye, y, T) ? d : first(ux, uz, min(L, d + 0.3));
+    if (r != null && (onTop || yane.top(eye.x, eye.z) == null)) {
+      const p = r >= d - 0.3 ? T : perch(ux, uz, r, y, T, d);
+      if (p && noboru.jumpTo(eye, p)) return;
+    }
+  }
+  if (G.still > 3.5) return K !== 'tin' && !up && !G.hard && ((G.hard = true), (G.still = 0), legs().jumpTo(eye, T)) ? undefined : stop();
+  const v = min(d, G.v * dt);
+  if (eye.step) eye.step(eye, ux * v, uz * v);
+  else move(eye, ux * v, uz * v);
+  G.px = eye.x;
+  G.pz = eye.z;
+  G.was = aloft();
+}
+const dirTo = (p) => {
+  const x = p.x - eye.x,
+    z = p.z - eye.z,
+    d = hypot(x, z) || 1;
+  return [x / d, z / d];
+};
+// 行く手を向く。自分で見回している間は、向きを直さない
+function look(p, dt, k) {
+  const q = eye.room || eye;
+  if (abs(eye.yaw - G.yaw) > 0.002) G.free = true;
+  if (!G.free && hypot(p.x - q.x, p.z - q.z) > 1.5) {
+    const a = Math.atan2(q.x - p.x, q.z - p.z) - eye.yaw;
+    eye.yaw += Math.atan2(sin(a), cos(a)) * min(1, dt * k);
+  }
+  G.yaw = eye.yaw;
+}
+// 部屋の中では、まっすぐ歩くだけ
+function inRoom(dt) {
+  const p = eye.room,
+    dx = G.x - p.x,
+    dz = G.z - p.z,
+    d = hypot(dx, dz);
+  if ((G.px != null && hypot(p.x - G.px, p.z - G.pz) > 0.03) || d < G.near) return stop();
+  look(G, dt, 1.8);
+  const v = min(d, GEAR[min(1, G.gear)] * 0.7 * dt),
+    [x, z] = [p.x, p.z];
+  p.move((dx / d) * v, (dz / d) * v);
+  G.still = hypot(p.x - x, p.z - z) < v * 0.25 ? G.still + dt : 0;
+  if (G.still > 0.4) return stop();
   G.px = p.x;
   G.pz = p.z;
 }

@@ -42,7 +42,8 @@ function snap(m, x, z) {
   return -1;
 }
 // 道を探す（A*）。道の外は4倍遠いとみなす。長い道でも止まらないよう、少しずつ進める
-async function find(m, a, b) {
+// near＝そこまで行ける道が無い時に、行ける所のうち、いちばん近いマスまでの道を返す。most＝調べるマスの数の上限
+async function find(m, a, b, near = false, most = 1e9) {
   const { g, nx } = m,
     N = g.length,
     cost = new Float32Array(N).fill(Infinity),
@@ -80,23 +81,26 @@ async function find(m, a, b) {
     }
     return k;
   };
-  const done = new Uint8Array(N);
-  cost[a] = 0;
-  put(a, H(a));
-  let t = performance.now();
-  for (let c = 0; hk.length; c++) {
-    if (!(c & 1023) && performance.now() - t > 5) await new Promise((r) => setTimeout(r)), (t = performance.now());
-    const k = take();
-    if (k === b) {
+  const done = new Uint8Array(N),
+    back = (k) => {
       const out = [];
-      for (let q = b; ; ) {
+      for (let q = k; ; ) {
         out.push(q);
         if (q === a) return out.reverse();
         q += [0, -1, 1, -nx, nx][from[q]];
       }
-    }
+    };
+  let close = a;
+  cost[a] = 0;
+  put(a, H(a));
+  let t = performance.now();
+  for (let c = 0; hk.length && c < most; c++) {
+    if (!(c & 1023) && performance.now() - t > 5) await new Promise((r) => setTimeout(r)), (t = performance.now());
+    const k = take();
+    if (k === b) return back(b);
     if (done[k]) continue;
     done[k] = 1;
+    if (near && H(k) < H(close)) close = k;
     for (let d = 1; d < 5; d++) {
       const ok = d === 1 ? g[k] & 2 : d === 2 ? g[k - 1] & 2 : d === 3 ? g[k] & 4 : g[k - nx] & 4;
       if (!ok) continue;
@@ -105,7 +109,7 @@ async function find(m, a, b) {
       if (v < cost[q]) (cost[q] = v), (from[q] = d), put(q, v + H(q));
     }
   }
-  return null;
+  return near && close !== a ? back(close) : null;
 }
 // 二つのマスの間を、まっすぐ歩けるか（road＝道から出ない）
 function sight(m, a, b, road) {
@@ -182,6 +186,8 @@ const show = () => {
 };
 export const on = () => !!O;
 export const gait = () => O?.fast || 0;
+let end = null; // 地図・指した所へ歩くのが終わったわけ：'arrive' 着いた・'air' 跳んだ・'moved' 自分で動いた・'none' 道が無い
+export const ended = () => end;
 export const one = () => !!O?.one; // 地図で選んだ所へ歩いているか
 export async function toggle(eye) {
   if (O) return stop();
@@ -202,6 +208,7 @@ export function stop(why) {
 // 地図（story/chizu.js）で選んだ所へ歩く。着いたら終わる
 export function to(eye, p, fast = 0) {
   stop();
+  end = null;
   tsuite.stop();
   O = { one: true, fast: min(fast, GAIT.length - 1), phase: 'find', recent: [], watched: new Set(), seen: [], heard: null, sightAt: 0, t: 0, x: eye.x, z: eye.z, free: 9, yaw: eye.yaw, legs: 0, went: 0 };
   O.to = p;
@@ -229,10 +236,11 @@ async function next(eye, again) {
       a = snap(m, eye.x, eye.z),
       b = snap(m, ...p.spawn);
     list = list.filter((q) => q !== p);
-    const L = a >= 0 && b >= 0 && (await find(m, a, b));
+    const L = a >= 0 && b >= 0 && (await find(m, a, b, !!p.near, p.near ? 400000 : undefined));
     if (O !== me) return;
     if (!L) {
-      if (O.one) return stop(`${p.name}へは、歩いて行ける道が無い`);
+      end = 'none';
+      if (O.one) return stop(p.near ? undefined : `${p.name}へは、歩いて行ける道が無い`);
       continue;
     }
     if (!again) {
@@ -270,12 +278,22 @@ function look(eye, dx, dz, dt, k = 1.5) {
   }
   O.yaw = eye.yaw;
 }
+let continueLater = null; // 脇へ寄ったあと、道を探し直す先
 export function tick(dt, eye) {
   if (!O) return;
   dt = min(dt, 0.1);
   O.t += dt;
   if (!eye.walk || eye.room || eye.ride || talk.isOpen() || document.body.classList.contains('playing')) return stop();
-  if (hypot(eye.x - O.x, eye.z - O.z) > 0.03 || eye.y != null) return stop('おまかせをやめた'); // 自分で動いた
+  if (hypot(eye.x - O.x, eye.z - O.z) > 0.03 || eye.y != null) return (end = eye.y != null ? 'air' : 'moved'), stop(O.to?.near ? undefined : 'おまかせをやめた'); // 自分で動いた
+  if (O.side) {
+    const q = O.side;
+    (eye.step || ((e, a, b) => move(e, a, b)))(eye, q.x * 4 * dt, q.z * 4 * dt);
+    O.x = eye.x;
+    O.z = eye.z;
+    if ((q.t -= dt) > 0) return;
+    O.side = null;
+    return void next(eye, continueLater);
+  }
   if (O.phase === 'walk') {
     if (!O.one && O.t - O.sightAt > O_.sightCool && (O.scan = (O.scan || 0) - dt) < 0) {
       O.scan = 0.5;
@@ -293,7 +311,8 @@ export function tick(dt, eye) {
     }
     const p = O.pts[O.i];
     if (!p) {
-      if (O.one) return stop(`${O.to.name}に着いた`);
+      end = 'arrive';
+      if (O.one) return stop(O.to.near ? undefined : `${O.to.name}に着いた`);
       O.phase = 'stay';
       O.until = O.t + rnd(...O_.stay);
       O.bow = O.t + 1.2;
@@ -315,9 +334,11 @@ export function tick(dt, eye) {
         // 立っている物などに引っかかった：脇へ寄って、道を探し直す
         O.stuck = 0;
         O.fail = (O.fail || 0) + 1;
-        const s = O.fail % 2 ? 1 : -1;
-        for (let i = 0; i < 8; i++) (eye.step || ((e, a, b) => move(e, a, b)))(eye, (-dz / d) * 0.25 * s, (dx / d) * 0.25 * s);
-        next(eye, O.fail % 5 ? O.to : null);
+        O.side = { t: 0.5, x: (-dz / d) * (O.fail % 2 ? 1 : -1), z: (dx / d) * (O.fail % 2 ? 1 : -1) }; // 半秒かけて寄る
+        continueLater = O.fail % 5 ? O.to : null;
+        O.x = eye.x;
+        O.z = eye.z;
+        return;
       }
       look(eye, dx, dz, dt);
     }
