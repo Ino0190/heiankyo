@@ -5,6 +5,7 @@ import * as talk from '../story/talk.js';
 import * as tsuite from '../story/tsuite.js';
 import * as sugo from '../story/sugo.js';
 import { callJa, kind } from '../core/yobina.js';
+import * as soju from './soju.js';
 /* おまかせ：いまの姿のまま、都のどこかへ勝手に歩いていく。途中で人や遊びを眺めて立ち止まり、着いたらひと休みして、また次へ行く
    行き先は名所62か所（data/places.json）のうち歩いて行ける所。休む長さ・眺める長さ・同じ所へ戻らない数は、今の版の HEIAN_OMAKASE のまま
    道は data/michi.gz（3mのマス。tools/bake_michi.py）から探す。道の上を選び、広い道では左右へふらりと寄る
@@ -169,9 +170,9 @@ css.textContent = '#omakase{position:fixed;left:50%;transform:translateX(-50%);t
 css.textContent += '#omakase.one{pointer-events:auto;display:flex;gap:10px;align-items:center;padding:4px 4px 4px 16px}#omakase.one button{background:var(--red)}#omakase.one[hidden]{display:none}';
 document.head.append(css);
 document.body.append(tag);
-// 地図や画面で選んだ所へ行く時の速さ（m/秒）。姿ごとに四段（yubi.js の GEAR・WHEEL と同じ）
-const PACE = { tin: [['歩く', 4.2], ['スキップ', 8], ['浮いて走る', 12], ['全速', 20]], mari: [['歩く', 4.2], ['スキップ', 8], ['浮いて進む', 12], ['全速', 20]], kumo: [['歩く', 5.2], ['走る', 14.4], ['急ぐ', 25.6], ['全速', 32]] };
-export const paces = () => PACE[kind()] || PACE.tin;
+// 地図や画面で選んだ所へ行く時の四段の呼び名と、速さ（m/秒。soju.js の PACE）
+const NAMES = { tin: ['歩く', 'スキップ', '浮いて走る', '全速'], mari: ['歩く', 'スキップ', '浮いて進む', '全速'], kumo: ['歩く', 'スキップ', '走る', '全速'] };
+export const paces = () => (NAMES[kind()] || NAMES.tin).map((n, i) => [n, soju.pace(i)]);
 const show = () => {
   tag.hidden = !O;
   tag.classList.toggle('one', !!O?.one);
@@ -220,7 +221,7 @@ export function to(eye, p, fast = 0) {
   stop();
   end = null;
   tsuite.stop();
-  O = { one: true, fast: min(fast, 3), v: 0, phase: 'find', recent: [], watched: new Set(), seen: [], heard: null, sightAt: 0, t: 0, x: eye.x, z: eye.z, free: 9, yaw: eye.yaw, legs: 0, went: 0 };
+  O = { one: true, fast: min(fast, 3), phase: 'find', recent: [], watched: new Set(), seen: [], heard: null, sightAt: 0, t: 0, x: eye.x, z: eye.z, free: 9, yaw: eye.yaw, legs: 0, went: 0 };
   O.to = p;
   show();
   next(eye, p);
@@ -259,7 +260,7 @@ async function next(eye, again) {
       if (O.recent.length > O_.recent) O.recent.shift();
       Object.assign(O, { heard: null, seen: [] });
     }
-    Object.assign(O, { phase: 'walk', to: p, pts: smooth(m, L), i: 0, stuck: 0 });
+    Object.assign(O, { phase: 'walk', to: p, pts: smooth(m, L), i: 0, stuck: 0, rest: null, m });
     return show();
   }
   stop('先へ行ける道が無いので、おまかせを終えた');
@@ -271,6 +272,37 @@ function note() {
   const h = O.heard,
     s = [...new Set(O.seen)].slice(0, 3);
   bus.emit('note', { t: (s.length ? `道で${s.join('・')}を眺めながら、` : '') + `${O.to.name}に立ち寄った。` + (h ? `${h.who}が「${h.t}」と言っていた。` : '') });
+}
+// 曲がって道からそれたあと、いまの所から道を引き直す。その間も、止まらずに進む
+async function replan(eye) {
+  const me = O,
+    m = await need(),
+    a = snap(m, eye.x, eye.z),
+    b = snap(m, ...O.to.spawn),
+    L = a >= 0 && b >= 0 && (await find(m, a, b, !!me.to.near, 400000));
+  if (O === me && L && O.phase === 'walk') Object.assign(O, { pts: smooth(m, L), i: 0, stuck: 0, rest: null });
+}
+// i 番目の角から先の道のり
+const rest = (i) => {
+  if (!O.rest) {
+    O.rest = Array(O.pts.length + 1).fill(0);
+    for (let k = O.pts.length - 2; k >= 0; k--) O.rest[k] = O.rest[k + 1] + hypot(O.pts[k + 1][0] - O.pts[k][0], O.pts[k + 1][1] - O.pts[k][1]);
+  }
+  return O.rest[i];
+};
+// 角 p を、着く前に切り上げて、次の角へ向かってよいか。速いほど早めに曲がり始める
+function pass(eye, p, d) {
+  if (d < 1.2) return true;
+  const q = O.pts[O.i + 1];
+  if (!O.one || O.fast < 2 || !q || !O.m) return false;
+  const v = soju.speed(),
+    near = kind() === 'kumo' ? min(16, max(4, v * 0.45)) : min(4, v * 0.15);
+  if (d > near) return false;
+  const L = hypot(q[0] - p[0], q[1] - p[1]) || 1,
+    k = min(1, 25 / L),
+    a = cell(O.m, eye.x, eye.z),
+    b = cell(O.m, p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k);
+  return !!(O.m.g[a] & 1) && sight(O.m, a, b);
 }
 // 途中で眺める物：牛車・荷車・検非違使・行商と、盤双六
 function sights(eye) {
@@ -305,6 +337,11 @@ export function tick(dt, eye) {
     O.side = null;
     return void next(eye, continueLater);
   }
+  if (O.phase === 'find' && O.one && soju.speed() > 3) {
+    // 道をさがす間も、いまの勢いで少し進む
+    const v = soju.coast(dt);
+    (eye.step || ((e, a, b) => move(e, a, b)))(eye, sin(soju.heading()) * v * dt, cos(soju.heading()) * v * dt);
+  }
   if (O.phase === 'walk') {
     if (!O.one && O.t - O.sightAt > O_.sightCool && (O.scan = (O.scan || 0) - dt) < 0) {
       O.scan = 0.5;
@@ -320,7 +357,9 @@ export function tick(dt, eye) {
         return show();
       }
     }
-    const p = O.pts[O.i];
+    // 角を回るコマでも止まらないように、済んだ角は先に送る
+    let p;
+    while ((p = O.pts[O.i]) && pass(eye, p, hypot(p[0] - eye.x, p[1] - eye.z))) O.i++;
     if (!p) {
       end = 'arrive';
       if (O.one) return stop(O.to.near ? undefined : `${O.to.name}に着いた`);
@@ -332,15 +371,24 @@ export function tick(dt, eye) {
     const dx = p[0] - eye.x,
       dz = p[1] - eye.z,
       d = hypot(dx, dz);
-    if (d < 1.2) O.i++;
-    else {
-      const v = min((O.one ? (O.v += (paces()[O.fast][1] - O.v) * min(1, dt * 3)) : O_.v) * dt, d),
+    {
+      const go = O.one
+          ? soju.drive(dt, Math.atan2(dx, dz), d + rest(O.i), {
+              gear: O.fast,
+              end: O.i > O.pts.length - 2,
+              slope: soju.slope(dt, eye, dx / d, dz / d, O.fast > 1),
+              clear: (h, L) => sight(O.m, cell(O.m, eye.x, eye.z), cell(O.m, eye.x + sin(h) * L, eye.z + cos(h) * L)),
+            })
+          : { ux: dx / d, uz: dz / d, v: O_.v },
+        v = min(go.v * dt, go.turned || soju.turning() ? 9 : d),
         x = eye.x,
         z = eye.z;
-      (eye.step || ((e, a, b) => move(e, a, b)))(eye, (dx / d) * v, (dz / d) * v);
+      if (go.yaw != null) eye.pose = { yaw: go.yaw };
+      if (go.turned) replan(eye);
+      (eye.step || ((e, a, b) => move(e, a, b)))(eye, go.ux * v, go.uz * v);
       const got = hypot(eye.x - x, eye.z - z);
       O.went += got;
-      O.stuck = got < v * 0.3 ? O.stuck + dt : 0;
+      O.stuck = got < v * 0.3 && !soju.input.s ? O.stuck + dt : 0;
       if (O.stuck > 1.6) {
         // 立っている物などに引っかかった：脇へ寄って、道を探し直す
         O.stuck = 0;

@@ -38,32 +38,8 @@ export function along(L, dt, eye) {
   L.vy = ((L.to.y - L.y) + 4 * L.h * (1 - 2 * u)) / L.T;
   return u >= 1;
 }
-// 空を行く：屋根より高い所まで上がり、行き先の手前から降りる。着いたら true。topAt＝屋根の高さ、groundAt＝地面の高さ
-export function cruise(L, dt, eye, topAt, groundAt) {
-  const dx = L.to.x - eye.x,
-    dz = L.to.z - eye.z,
-    d = hypot(dx, dz),
-    ux = d ? dx / d : 0,
-    uz = d ? dz / d : 0;
-  L.v += (min(24, Math.sqrt(9 * d)) - L.v) * min(1, dt * 1.6);
-  const v = min(d, L.v * dt);
-  eye.x += ux * v;
-  eye.z += uz * v;
-  L.go = [ux * L.v, uz * L.v];
-  let want = L.to.y + max(0, d - 3) * 0.55; // 行き先へ降りる坂
-  const g = groundAt(eye.x, eye.z);
-  if (d > 40) want = max(min(want, g + 26), g + 13);
-  for (let r = 0; r < min(d - 2, 44); r += 2) {
-    const t = topAt(eye.x + ux * r, eye.z + uz * r);
-    if (t != null) want = max(want, t + 1.6 + min(4, (d - r) * 0.2));
-  }
-  if (d < 0.6) want = L.to.y - 1;
-  L.vy += (max(-7, min(9, (want - L.now) * 1.5)) - L.vy) * min(1, dt * 3.5);
-  L.now += L.vy * dt;
-  return d < 0.6 && L.now <= L.to.y + 0.05;
-}
 // 弧の途中でやめる：いまの勢い { vy, go: [x, z] }
-export const loose = (L) => (L.sky ? { vy: L.vy, go: L.go } : { vy: L.vy ?? 0, go: [(L.to.x - L.x) / L.T, (L.to.z - L.z) / L.T] });
+export const loose = (L) => ({ vy: L.vy ?? 0, go: [(L.to.x - L.x) / L.T, (L.to.z - L.z) / L.T] });
 // 動いている向きへの勢い：跳ぶ時に使う。at が前の場所を覚える
 export function pace() {
   let x = null,
@@ -80,10 +56,10 @@ export function pace() {
       x = eye.x;
       z = eye.z;
     },
-    // 止まっていれば [0, 0]。動いていれば、少し勢いを付けた速さ
+    // 止まっていれば [0, 0]。動いていれば、その速さに少し勢いを付ける
     push() {
       const s = hypot(...v);
-      return s < 0.8 ? [0, 0] : v.map((q) => (q / s) * min(20, max(6, s * 1.2)));
+      return s < 0.6 ? [0, 0] : v.map((q) => (q / s) * min(26, max(3, s * 1.1)));
     },
   };
 }

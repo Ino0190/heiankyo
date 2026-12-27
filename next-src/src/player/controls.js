@@ -3,6 +3,7 @@ import { $ } from '../core/core.js';
 import { VIEWS, GATE_S } from '../core/ledger.js';
 import { move } from '../world/solid.js';
 import { kind } from '../core/yobina.js';
+import { pace } from './soju.js';
 import * as bus from '../core/bus.js';
 /* 見る場所・歩く・見回す・眺める */
 export const eye = { x: 0, z: 0, yaw: 0, pitch: 0 },
@@ -13,7 +14,7 @@ const keys = {},
   stick = { x: 0, y: 0 };
 export function go(name) {
   view.name = name;
-  for (const k of ['y', 'walk', 'fly', 'ride', 'tour', 'hover', 'step', 'rush', 'rushTo']) delete eye[k];
+  for (const k of ['y', 'walk', 'fly', 'ride', 'tour', 'hover', 'step', 'rush', 'rushTo', 'pose']) delete eye[k];
   Object.assign(eye, VIEWS[name]);
   view.zoomTo = 0;
   document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.go === name));
@@ -83,24 +84,31 @@ export function tick(dt) {
   }
   const f = (keys.KeyW || keys.ArrowUp || 0) - (keys.KeyS || keys.ArrowDown || 0) - stick.y,
     s = (keys.KeyD || keys.ArrowRight || 0) - (keys.KeyA || keys.ArrowLeft || 0) + stick.x;
-  // 棒をいっぱいに倒し続けると、2秒で浮いて走り出す。鍵盤では Shift
-  full = hypot(stick.x, stick.y) > 0.93 && !eye.room ? full + dt : 0;
-  eye.rush = full > 2 || (!!(f || s) && kind() !== 'kumo' && !!(keys.ShiftLeft || keys.ShiftRight));
-  if (!(eye.walk || eye.room) || eye.ride || eye.dizzy || !(f || s)) return; // dizzy＝ぶつかって、よろけている（butsukaru.js）
+  const shift = !!(keys.ShiftLeft || keys.ShiftRight),
+    held = hypot(stick.x, stick.y) > 0.93 || (shift && !!(f || s));
+  eye.down = shift; // 飛んでいる間は、急いで降りる（tobu.js）
+  if (eye.wheel?.(clamp(f, -1, 1), clamp(s, -1, 1), !!(stick.x || stick.y))) return void ((full = 0), (eye.rush = false)); // 自動で進んでいる間の舵（yubi.js）
+  // Shift で、スキップ。棒をいっぱいに倒し続けるか、Shift のまま進み続けると、2秒で浮いて走り、4.5秒で全速になる
+  full = held && !eye.room ? full + dt : 0;
+  eye.rush = full > 2;
+  if (!(eye.walk || eye.room) || eye.ride || eye.dizzy || eye.pop || !(f || s)) return void (go_ = null); // dizzy＝ぶつかって、よろけている（butsukaru.js）
   // ride＝舟の上（story/fune.js）
-  const v = dt * (kind() === 'kumo' ? (eye.hover ? 25.6 : keys.ShiftLeft || keys.ShiftRight ? 14.4 : 5.2) : keys.ShiftLeft || eye.hover ? 12 : 4.2); // hover＝浮いて走る（story/uku.js）。土蜘蛛は六輪で、都でいちばん速い（今の版の speed・run・sprint）
-  const dx = (-sin(eye.yaw) * f + cos(eye.yaw) * s) * v,
-    dz = (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v;
+  const v = eye.room ? 4.2 : pace(eye.hover ? (full > 4.5 ? 3 : 2) : shift ? 1 : 0), // 歩く・スキップ・浮いて走る（六輪）・全速（soju.js）
+    w = [(-sin(eye.yaw) * f + cos(eye.yaw) * s) * v, (-cos(eye.yaw) * f - sin(eye.yaw) * s) * v],
+    k = min(1, dt * (eye.hover ? 3.5 : 12));
+  go_ = go_ ? [go_[0] + (w[0] - go_[0]) * k, go_[1] + (w[1] - go_[1]) * k] : eye.hover ? w.map((q) => q * 0.3) : w; // 速いほど、向きも速さもなめらかに替わる
+  const [dx, dz] = go_.map((q) => q * dt);
   if (eye.room) eye.room.move(dx * 0.7, dz * 0.7); // 部屋の中（story/yado.js）
   else if (eye.step) eye.step(eye, dx, dz); // 飛んでいる間・屋根の上（tobu.js）
   else {
     const [x, z] = [eye.x, eye.z];
     move(eye, dx, dz);
     // 走っていて、正面から当たった（斜めに当たった時は、壁に沿ってすべる）
-    const fast = keys.ShiftLeft || eye.hover;
-    if (fast && ran > 0.5 && hypot(eye.x - x, eye.z - z) < hypot(dx, dz) * 0.3) (ran = 0), bus.emit('butsukaru', { x, z });
+    const fast = eye.hover;
+    if (fast && ran > 0.5 && hypot(eye.x - x, eye.z - z) < hypot(dx, dz) * 0.3) (ran = 0), bus.emit('butsukaru', { x, z, go: go_ }), (go_ = null);
     ran = fast ? ran + dt : 0;
   }
 }
 let full = 0; // 棒をいっぱいに倒している秒
+let go_ = null; // いまの勢い [x, z]（m/秒）
 let ran = 0; // 走り続けている秒

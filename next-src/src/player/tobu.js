@@ -8,8 +8,9 @@ import * as voices from '../story/voices.js';
 import * as sugata from './sugata.js';
 import * as rou from './rou.js';
 import * as leap from './leap.js';
+import * as soju from './soju.js';
 /* 飛ぶ：鞠の童は、息を噴いて飛べる。一押しで約4m上がり、押し続けると、ゆっくり上がりながら息を使う。
-   息は十回ぶん。地面か屋根の上で休むと戻る。数は今の版の HEIAN_ROBOT_TUNE.maru.rocket のまま（長さは m に直した）
+   息は十回ぶん。地面か屋根の上で休むと戻る。数は今の版の HEIAN_ROBOT_TUNE.maru.rocket のまま（長さは m に直した）。目的地がある時の飛び方は soju.js
    屋根の上は歩ける。軒から出ると、ふわりと落ちる（いちばん速くて 4.5m/秒）
    鉄の童は跳ぶ（約1.5m。息は使わない）。動いている間に跳ぶと、その向きへ飛んでいく。屋根を指すと、弧を描いて跳び乗る（player/yubi.js・leap.js）
    飛んでいる間と屋根の上にいる間は eye.y（足の高さ）を決め、eye.step に歩き方を渡す（player/controls.js） */
@@ -19,6 +20,7 @@ const R = { dv: 7.2, g: 6, fall: -4.5, vmax: 8, speed: 1.4, cost: 0.1, charge: 0
   way = leap.pace(),
   TALL = 2.3, // 頭がぶつかる高さ
   STEP = 0.75,
+  GLIDE = { dv: 7.8, g: 4.2, fall: -1.6 }, // 浮いて走る勢いのまま飛び立った時は、遠くまで滑る（今の版の rocket.glide）
   LIFT = 9; // 行く手の物をよけて上がる速さ(m/秒)
 export { under as footing, STEP }; // 土蜘蛛（noboru.js）も使う
 // 飛ぶ姿を見た町の人の言葉（今の版の HEIAN_MARU_FLY_SAY）
@@ -79,9 +81,13 @@ export function press() {
   const y = A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z);
   rise0(eye, y);
   A.leap = null;
-  A.vy = min(R.vmax, max(0, A.vy) + P().dv);
-  if (A.on || !A.go) A.go = way.push();
+  const go = A.on || !A.go;
+  if (go) (A.go = way.push()), (A.from = hypot(...A.go));
+  const slide = go && sugata.mari() && A.from > 8 && goal; // 浮いて走りながら、目的地へ滑空する
+  if (go) A.glide = !!slide;
+  A.vy = min(R.vmax, max(0, A.vy) + (slide ? GLIDE.dv : P().dv));
   A.on = false;
+  if (sugata.mari()) sugata.boing(-0.09, 13, 4.5);
   fuel -= P().cost;
   rested = 0;
   bus.emit('sfx', { k: sugata.mari() ? 'mari.fuku' : 'uku.off' });
@@ -114,14 +120,16 @@ export function flyArc(eye, L) {
   bus.emit('deed', { k: 'tobu' });
   return true;
 }
-// 屋根より高く上がって、行き先 p までまっすぐ飛ぶ（地図で「飛んで行く」を選んだ時）
-export function cruise(eye, p) {
+// 目的地へ飛ぶ：yubi.js が、飛んでいる間じゅう毎フレーム呼ぶ。o.sky＝屋根より高い所を保って、遠くまで行く（地図の「飛んで行く」）
+let goal = null;
+export const guide = (T, o) => (goal = { x: T.x, z: T.z, y: T.y, gear: o.gear, sky: o.sky });
+export function lift(eye) {
   eyeNow = eye;
   if (!can() || !sugata.mari() || (A && !A.on)) return false;
-  const y = A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z);
-  rise0(eye, y);
-  A.leap = { sky: true, to: p, now: y, vy: 0, v: 0, go: [0, 0] };
-  A.on = false;
+  rise0(eye, A ? A.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z));
+  Object.assign(A, { leap: null, on: false, vy: 3, go: way.push(), glide: false, wing: null });
+  A.from = hypot(...A.go);
+  sugata.boing(-0.09, 13, 4.5);
   bus.emit('sfx', { k: 'mari.fuku' });
   bus.emit('deed', { k: 'tobu' });
   return true;
@@ -130,7 +138,7 @@ export function cruise(eye, p) {
 export function loosen() {
   if (!A?.leap) return;
   const q = leap.loose(A.leap);
-  Object.assign(A, { leap: null, vy: q.vy, go: q.go });
+  Object.assign(A, { leap: null, vy: q.vy, go: q.go, wing: null, from: Math.hypot(...q.go) });
 }
 // 背のロケットの炎の強さ（0〜1）：上がる間は強く、降りる間は細く
 export const thrust = () => (!A || A.on ? 0 : A.vy > 0 || held ? 1 : 0.45);
@@ -179,12 +187,21 @@ const clear = (x, z, y) => {
 // 飛んでいる間・屋根の上の歩き方（controls.js の move の代わり）
 function step(eye, dx, dz, own) {
   if (A.leap) return;
-  const s = A.on || own ? 1 : eye.hover ? 1.1 : P().speed,
-    n = Math.ceil((hypot(dx, dz) * s) / 0.25) || 1,
-    air = !A.on,
+  const air = !A.on;
+  let s = A.on || own ? 1 : P().speed;
+  if (air && !own) {
+    // 自分で動かす間も、勢いを残してなめらかに曲がる
+    const v = hypot(dx, dz) / DT,
+      u = max(s, (A.from || 0) / max(v, 0.01)),
+      k = min(1, DT * 3.2);
+    A.fed = true;
+    A.go = [(dx * u) / DT, (dz * u) / DT].map((w, i) => (A.go ? A.go[i] + (w - A.go[i]) * k : w));
+    [dx, dz] = A.go.map((w) => w * DT);
+    s = 1;
+  }
+  const n = Math.ceil((hypot(dx, dz) * s) / 0.25) || 1,
     stuck = !clear(eye.x, eye.z, A.y);
   A.lift = null;
-  if (air && !own) (A.fed = true), (A.go = [(dx * s) / DT, (dz * s) / DT]);
   for (let i = 0; i < n; i++) {
     const x = eye.x + (dx * s) / n,
       z = eye.z + (dz * s) / n,
@@ -211,7 +228,39 @@ function rise(eye, x, z) {
   A.lift = t + 0.15;
   return true;
 }
+// 目的地へ飛ぶ：曲がり方・傾き・速さは soju.js の fly()。行く手の屋根や塀は、前もって上がって越える
+function soar(dt, eye) {
+  const w = (A.wing ||= soju.wing(hypot(...(A.go || [0, 0])) > 0.5 ? Math.atan2(...A.go) : (sugata.heading() ?? eye.yaw + Math.PI), hypot(...(A.go || [0, 0])))),
+    q = soju.fly(w, dt, eye, goal, { gear: goal.gear, from: A.glide || goal.sky ? A.from : min(A.from || 0, 12), top: goal.sky ? 24 : 0 }),
+    d = q.d,
+    v = q.v;
+  let want = null;
+  step(eye, q.ux * v * dt, q.uz * v * dt, true);
+  A.go = [q.ux * v, q.uz * v];
+  A.fed = true;
+  A.near = d < 3;
+  if (goal.sky) {
+    // 高さを保って行き、目的地の手前から、坂を下るように降りる
+    const g = Y(eye.x, eye.z);
+    want = (goal.y ?? g) + max(0, d - 3) * 0.55;
+    if (d > 40) want = max(min(want, g + 26), g + 13);
+    if (d < 0.8) want = null;
+  }
+  // 進む向きの先を見て、屋根や塀の上まで、早めに上がる
+  const far = min(max(3, v * (goal.sky ? 1.8 : 0.6)), soju.input.s ? 99 : d - 1);
+  for (let r = 1; r < far; r += 1) {
+    const x = eye.x + q.ux * r,
+      z = eye.z + q.uz * r,
+      t = yane.top(x, z);
+    if (t == null || t + 0.3 < A.y) continue;
+    if (want != null) want = max(want, t + 1.6);
+    else if (yane.solid(x, z, A.y + STEP, A.y + TALL)) A.lift = max(A.lift ?? -1e9, t + 0.4);
+  }
+  A.want = want;
+  eye.pose = { yaw: q.yaw, roll: q.roll, hard: q.twist };
+}
 function land(eye) {
+  if (sugata.mari()) sugata.boing(0.05 + 0.03 * min(1, abs(A.vy) / 4.5), 16, 4);
   bus.emit('sfx', { k: sugata.mari() ? 'mari.ochiru' : 'kumo.ochiru', v: min(1, abs(A.vy) / 4.5) * (sugata.mari() ? 1 : 0.4) });
   if (top > 12 && sugata.mari()) bus.emit('note', { t: `鞠の童の姿で、${Math.round(top)}mの高さまで飛んだ。` });
   top = 0;
@@ -227,6 +276,10 @@ export function tick(dt, eye) {
   DT = dt;
   T += dt;
   way.tick(eye, dt);
+  fly(dt, eye);
+  goal = null; // 目的地は、飛んでいる間、毎フレーム渡される（guide）
+}
+function fly(dt, eye) {
   const ok = can(),
     name = sugata.mari() ? '飛ぶ' : '跳ぶ';
   if (btn.dataset.k !== name) (btn.dataset.k = name), (btn.textContent = name), btn.setAttribute('aria-label', name);
@@ -244,14 +297,15 @@ export function tick(dt, eye) {
   // 息：押している間だけ減る。離していれば、飛んでいる間も、弧で跳んでいる間も、降りている間もたまる（井内さん 2026-12-27「飛行中、落下中はエネルギーチャージ」）
   if (!A.on && !held) fuel = min(1, fuel + R.air * dt);
   if (A.leap) {
-    if (A.leap.sky ? leap.cruise(A.leap, dt, eye, yane.top, Y) : leap.along(A.leap, dt, eye)) {
+    if (leap.along(A.leap, dt, eye)) {
       const [g, roof] = under(eye.x, eye.z, A.leap.now + 0.3);
-      Object.assign(A, { leap: null, y: g, vy: 0, on: true, roof, go: null });
+      Object.assign(A, { leap: null, y: g, vy: 0, on: true, roof, go: null, wing: null, want: null, glide: false });
       land(eye);
     } else Object.assign(A, { y: A.leap.now, vy: A.leap.vy });
   } else if (!A.on) {
-    // 勢いのまま、跳んだ向きへ進む
-    if (!A.fed && A.go && hypot(...A.go) > 0.3) step(eye, A.go[0] * dt, A.go[1] * dt, true), (A.go = A.go.map((v) => v * Math.exp(-dt * 0.35)));
+    // 目的地へ飛ぶか、勢いのまま、跳んだ向きへ進む
+    if (goal && sugata.mari()) soar(dt, eye);
+    else if (!A.fed && A.go && hypot(...A.go) > 0.3) step(eye, A.go[0] * dt, A.go[1] * dt, true), (A.go = A.go.map((v) => v * Math.exp(-dt * 0.35)));
     A.fed = false;
     hold += dt;
     if (sugata.mari() && held && hold > R.after && fuel > 0) {
@@ -259,8 +313,11 @@ export function tick(dt, eye) {
       if (A.vy < R.vy) A.vy = min(R.vy, A.vy + (R.acc + R.g) * dt);
       if ((huff -= dt) < 0) (huff = R.puff), bus.emit('sfx', { k: 'mari.iki' });
     }
+    const slide = A.glide && !A.near ? GLIDE : P();
     if (A.lift != null && A.y < A.lift) A.vy = max(A.vy, min(LIFT, 2 + (A.lift - A.y) * 6)); // 息は使わない
-    else A.vy = max(P().fall, A.vy - P().g * dt);
+    else if (eye.down && sugata.mari()) A.vy = max(-9, min(A.vy, -1.8) - 15 * dt); // Shift で、急いで降りる
+    else if (A.want != null && !held) A.vy += (max(-7, min(9, (A.want - A.y) * 1.5)) - A.vy) * min(1, dt * 3.5);
+    else A.vy = max(slide.fall, A.vy - slide.g * (A.vy > 0 && A.vy < 2 ? 0.45 : 1) * dt); // いちばん高い所で、ふわりと止まる
     let y = A.y + A.vy * dt;
     const u = yane.under(eye.x, eye.z);
     if (A.vy > 0 && u != null && A.y + 1.9 < u && y + TALL > u) (y = max(A.y, u - TALL)), (A.vy = 0); // 軒裏・天井に頭がつく
@@ -269,7 +326,7 @@ export function tick(dt, eye) {
       y = g;
       A.on = true;
       A.roof = roof;
-      A.go = null;
+      Object.assign(A, { go: null, wing: null, want: null, glide: false });
       land(eye);
       A.vy = 0;
     }
@@ -310,5 +367,6 @@ function saw(eye) {
   said.next = T + 0.8;
   talk.bubble(p, t);
 }
+export const falling = () => (A && !A.on && !held && A.vy < 0 ? min(1, -A.vy / 4.5) : 0); // 息を抜いて降りている度合い（体がすこし縮む。sugata.js）
 export const _put = (y) => A && ((A.y = A.s = y), (A.vy = 0), (A.on = false)); // 検査用：その高さに置く
 export const info = () => ({ A: A && { y: +A.y.toFixed(2), h: +A.h.toFixed(2), vy: +A.vy.toFixed(2), on: A.on, roof: A.roof }, fuel: +fuel.toFixed(2), top: +top.toFixed(1), said: said && said.n });

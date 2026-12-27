@@ -134,7 +134,7 @@ function show() {
         row.append(b);
       };
     row.className = 'ways';
-    [0, 1, 3].forEach((g) => add(P[g][0], time(far / P[g][1]), () => omakase.to(eye, to, g), g ? '' : 'main'));
+    [0, 1, 3].forEach((g) => add(P[g][0], time(far / P[g][1]), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, g, { road: to.name }), g ? '' : 'main'));
     if (who === 'mari') add('飛んで行く', time(d / 22 + 4), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, 3, { sky: true }));
     if (who === 'kumo') add('跳び越えて行く', time(d / 24 + 3), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, 3, { bound: true }));
   }

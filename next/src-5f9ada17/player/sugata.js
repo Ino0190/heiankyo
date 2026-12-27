@@ -10,6 +10,7 @@ import * as talk from '../story/talk.js';
 import * as carry from '../story/carry.js';
 import * as tomoshi from './tomoshi.js';
 import * as kirari from './kirari.js';
+import * as soju from './soju.js';
 import * as suna from './suna.js';
 /* 姿：鉄の童・鞠の童・土蜘蛛を選ぶ。うしろから見ると、体が見える（今の版の見え方）。自分の目で見る時は、体を描かない。
    どちらの姿かは覚えておく。会話・遊び・荷物を持つ間は、自分の目に戻る
@@ -111,6 +112,7 @@ addEventListener('keydown', (e) => {
 // ── うしろの目 ── いつも同じ距離から見る（main.js が、目を置いたあとに呼ぶ）
 const F = new THREE.Vector3(),
   P = new THREE.Vector3();
+let lag = null;
 export function camera(cam, eye, feet, dt, zoom) {
   const show = S.back && !!B && !!eye.walk && !eye.room && !eye.ride && !eye.tour && !talk.isOpen() && !carry.holding() && !document.body.classList.contains('playing');
   if (!eye.walk || eye.room) k = 0; // 部屋の中では、すぐに自分の目で見る（体の場所は都の側に残っているので、混ぜると目が部屋の外へ飛ぶ）
@@ -123,7 +125,10 @@ export function camera(cam, eye, feet, dt, zoom) {
   cam.rotation.x += (-0.13 - (eye.nod || 0)) * e; // うつむく分は、体で見せる
   cam.updateMatrixWorld();
   F.set(0, 0, -1).applyQuaternion(cam.quaternion);
-  const y = feet + (kumo() ? 1.6 : HEAD),
+  // 飛ぶ・跳ぶ間は、目の高さが少し遅れて付いていく（今の版の camLag）。体が先に上がり、降りるのも先に見える
+  const rate = eye.y == null ? 9 : kumo() ? 4 : feet > lag ? 1.7 : 2.6;
+  lag = lag == null || abs(feet - lag) > 6 || k < 0.99 ? feet : max(feet - 3.2, min(feet + 3.2, lag + (feet - lag) * (1 - Math.exp(-dt * rate))));
+  const y = lag + (kumo() ? 1.6 : HEAD),
     far = (kumo() ? 8.2 : DIST) * (cam.aspect < 1 ? 1.12 : 1);
   // 門をくぐる時も、壁を背にした時も、目までの距離は変えない。間にある建物は、描く側で透かす（environment/air.js の seeThrough。井内さん 2026-12-26）
   dist = far;
@@ -147,7 +152,10 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   if (yaw == null || d > 3) yaw = eye.yaw + PI; // 場所のボタンで飛んだ時は、見ているほうを向く
   speed += ((d < 3 ? d / max(dt, 0.001) : 0) - speed) * min(1, dt * 12);
   if (want?.yaw != null) yaw += Math.atan2(sin(want.yaw - yaw), cos(want.yaw - yaw)) * min(1, dt * 9);
-  if (d > 0.004 && d < 3 && !want?.fix && !/wall|eave/.test(nobori?.state()?.m)) {
+  const pose = eye.pose; // 走る・飛ぶ向き（soju.js）。すべる・回る間は、進む向きと体の向きが違う
+  eye.pose = null;
+  if (pose) yaw = Math.atan2(sin(pose.yaw), cos(pose.yaw));
+  else if (d > 0.004 && d < 3 && !want?.fix && !/wall|eave/.test(nobori?.state()?.m)) {
     const a = Math.atan2(dx, dz) - yaw;
     yaw += Math.atan2(sin(a), cos(a)) * min(1, dt * 10);
   }
@@ -164,7 +172,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   else if (mari() && (eye.hover || (air && airT > 0.08))) clip = 'fly'; // 鞠の童は、浮いている間ずっと同じ姿勢。前への傾きは stand() で付ける
   else if (eye.hover) clip = 'hover';
   else if (speed > 0.25) {
-    hop = speed > (hop ? 5.2 : 6.2); // 境目で行き来しない
+    hop = speed > soju.pace(0) * (hop ? 1.5 : 1.8); // 境目で行き来しない
     clip = hop ? 'run' : 'walk';
     phase += clip === 'run' ? dt / 0.84 : min(d / 1.3, dt * 1.7); // 速く歩いても、足の回りはここまで
     // スキップは1周0.84秒（今の版の skipCycle）
@@ -178,21 +186,24 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
     soft = mari() ? 1 : 0,
     q = pop < 1 ? 1 - Math.pow(2, -9 * pop) * cos(pop * 11) : 1, // ふくらんで現れる
     br = clip === 'fly' || clip === 'hover' ? 0 : soft * sin(time * 1.9) * 0.008; // 息。浮いている間は揺らさない
-  m.position.set(eye.x, feet, eye.z);
+  const up = float(dt, clip, eye);
+  m.position.set(eye.x, feet + up + (eye.pop || 0), eye.z);
   m.rotation.set(0, yaw, 0, 'YXZ');
   const z = B.scale * q;
-  m.scale.set(z * (1 + br), z * (1 - br * 0.6), z * (1 + br));
+  const [fat, tall] = mari() ? spring(dt) : [1, 1];
+  m.scale.set(z * (1 + br) * fat, z * (1 - br * 0.6) * tall, z * (1 + br) * fat);
   if (kumo()) lean(m, eye, dt, nobori);
   else if (want?.lean != null) m.rotation.x = tp = tp + (want.lean - tp) * min(1, dt * 7); // 梯子の傾きに合わせる
-  else if (mari()) upright(m, clip === 'fly', dt);
+  else if (mari()) upright(m, clip === 'fly', dt, pose, eye);
   else stand(m, eye.hover && !air ? { p: 0, r: 0 } : tilt(eye, yaw), dt); // 浮いている間は、地面の傾きを追わない
+  brake(m, dt);
   m.updateMatrixWorld();
   jets(clip === 'fly' ? thrust() : 0, dt);
   pool(eye, feet);
   const aloft = !!air || !!(kumo() && /air|drop|reel/.test(nobori?.state()?.m)); // 降り立った時の砂埃
   if (flown && !aloft && time - flown > 0.35) suna.land(eye.x, feet, eye.z, kumo() ? 1 : mari() ? 0.2 : 0.6);
   flown = aloft ? flown || time : 0;
-  suna.tick(dt, eye.x, feet, eye.z, yaw, speed, clip === 'hover' ? 1 : 0);
+  suna.tick(dt, eye.x, feet, eye.z, yaw, speed, clip === 'hover' ? 1 : kumo() ? soju.sliding() : 0);
   kumo() ? tomoshi.tick(B, yaw, tp, speed, time, U.uEye.value.clone().setY(U.uEye.value.y + 1)) : tomoshi.off();
   kumo() ? kirari.off() : kirari.tick(B, yaw);
   want = null;
@@ -244,16 +255,70 @@ function crawl(dt, d, nobori) {
   return ['idle', 0];
 }
 // 鞠の童：地面でも屋根でも、まっすぐ立つ。浮いている間は、少しだけ前へ傾けたまま保つ
-const LEAN = 0.2;
-function upright(m, fly, dt) {
+// 曲がる間は内がわへ傾き、うしろへ戻る時は、ひねりながら一回転する（soju.js の fly）。止まっていると、ふわりと少し浮く
+const LEAN = 0.2,
+  Q0 = new THREE.Vector3();
+let bank = 0,
+  sway = 0,
+  hy0 = null;
+function upright(m, fly, dt, pose, eye) {
   const go = fly ? LEAN * (0.45 + 0.55 * min(1, speed / 5)) : 0;
   tp += (go - tp) * min(1, dt * 5);
-  tr += (0 - tr) * min(1, dt * 5);
-  m.rotation.set(tp, yaw, tr, 'YXZ');
-  // 足もとではなく胴のあたりを軸にして傾ける
+  const turnBy = hy0 == null ? 0 : Math.atan2(sin(yaw - hy0), cos(yaw - hy0)) / max(dt, 0.001);
+  hy0 = yaw;
+  const want = pose?.roll ?? (eye.hover ? soju.lean(turnBy, speed) : 0);
+  bank = pose?.hard ? want : bank + (Math.atan2(sin(want - bank), cos(want - bank)) || 0) * (1 - Math.exp(-dt * (pose?.roll != null ? 14 : 6)));
+  tr = bank;
+  m.rotation.set(tp, yaw, tr + sway, 'YXZ');
+  // 足もとではなく、胴のあたりを軸にして傾ける
   const h = 1.1 * B.scale * 50;
-  m.position.x -= sin(tp) * sin(yaw) * h;
-  m.position.z -= sin(tp) * cos(yaw) * h;
+  Q0.set(0, h, 0).applyEuler(m.rotation);
+  m.position.x -= Q0.x;
+  m.position.y += h - Q0.y;
+  m.position.z -= Q0.z;
+}
+// 立ち止まっていると、息に合わせて、地面から30cmほど浮く（今の版の heianMaruFloat）
+let idle = 0,
+  rise = 0;
+function float(dt, clip, eye) {
+  const on = mari() && clip === 'idle' && !eye.pop;
+  idle = on ? idle + dt : 0;
+  rise = idle > 0.25 ? min(1, rise + dt / 0.8) : max(0, rise - dt / 0.2);
+  const s = rise * rise * (3 - 2 * rise);
+  sway = s * 0.025 * sin(time * 0.9 + 1.1);
+  return s * (0.3 - 0.11 * cos((time / 3.6) * PI * 2));
+}
+// 風船の弾み：飛び立つ・降りる・ぶつかる時に、ふくらんで縮む（今の版の jelly.boing）。息を抜いて降りる間は、少しやせる
+let boil = null,
+  thin = 0,
+  sink = () => 0;
+export const boing = (amp, w, decay) => (boil = { amp, w, decay, t: 0 });
+export const deflate = (f) => (sink = f);
+function spring(dt) {
+  const s = sink();
+  thin += (s - thin) * (1 - Math.exp(-dt * (s > thin ? 2.5 : 9)));
+  let b = 0;
+  if (boil) {
+    boil.t += dt;
+    b = boil.amp * cos(boil.w * boil.t) * Math.exp(-boil.decay * boil.t) * min(1, boil.t * 14);
+    if (boil.t > 1.4) boil = null;
+  }
+  return [(1 + b) * (1 - 0.07 * thin), 1 - b * 1.1];
+}
+// 着く手前で、体を横へ向けて、足を突っぱって止まる（今の版の brake。62度）
+let stop = null;
+bus.on('brake', ({ v, t }) => {
+  if (kumo()) return;
+  stop = { t: 0, dur: t / 0.8, k: min(1, v / 14) };
+  bus.emit('sfx', { k: 'uku.off', v: 0.6 });
+});
+function brake(m, dt) {
+  if (!stop) return;
+  const q = (stop.t += dt) / stop.dur;
+  if (q >= 1 || speed > 30) return void (stop = null);
+  const e = (a, b) => ((x) => x * x * (3 - 2 * x))(max(0, min(1, (q - a) / (b - a)))),
+    w = e(0, 0.22) * (1 - e(0.78, 1)) * stop.k;
+  m.rotation.set(m.rotation.x - 0.12 * w, yaw + 1.08 * w, m.rotation.z + 0.1 * w, 'YXZ');
 }
 // 背のロケットの炎：形・色・ゆらぎは今の版の tinRobotRocketFlames のまま（外が橙、中が黄）。長さだけ、うしろの目から見えるよう伸ばす
 let fire = null,
