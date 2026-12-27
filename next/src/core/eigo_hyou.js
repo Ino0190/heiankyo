@@ -162,6 +162,8 @@ export default String.raw`
 童	child
 女	woman
 僧	monk
+史生	clerk
+儒者	Confucian scholar
 沓	shoes
 餅	rice cakes
 醤	hishio sauce

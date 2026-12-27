@@ -5,7 +5,7 @@ import { robe, standY, nearShape, farShape, bodies, aside } from './body.js';
 import { whereAt } from './day.js';
 /* 名前のある人を、予定どおりの場所に描く。どこで何をしているかは day.js が答え、ここは描くだけ */
 // 描く距離は PERSON.reach、今の版の姿にする距離は PERSON.named（core/ledger.js）。姿・色・立つ高さは body.js
-const LOOKS = ['官', '庶', '女'];
+const LOOKS = ['官', '庶', '女', '僧'];
 let world;
 const meshes = {};
 // away＝いまは別の場所（置き物の場面など）にいる人の id。hold＝話していて引き止めている人の id（1人だけ。立ち止まってこちらを向く）
@@ -23,6 +23,7 @@ export async function load() {
   world = await (await fetch('data/people.json')).json();
   for (const p of world.people) {
     const k = [...p.id].reduce((s, q) => (s * 31 + q.charCodeAt(0)) % 9973, 7);
+    if (/^(僧|沙弥)$/.test(p.who)) p.look = '僧';
     p.tint = robe(p.look, (k % 97) / 97);
     p.seed = hash(k, p.plan.length);
     p.size = p.age && p.age < 16 ? 0.72 + p.age * 0.013 : 0.96 + p.seed * 0.08;

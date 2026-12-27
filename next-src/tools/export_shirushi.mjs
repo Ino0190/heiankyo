@@ -1,5 +1,5 @@
 // 場所の印（町の人の台詞・頼みごとの会話の「どこで」）と、門や陣に立つ衛士・後宮の女官を書き出す。今の版のフォルダには何も書かない
-// 使い方: node tools/export_shirushi.mjs <今の版のフォルダ> <next-src/data>  → data/shirushi.json
+// 使い方: node tools/export_shirushi.mjs <今の版のフォルダ> <next-src/data>  → data/shirushi.json、data/uma.json
 // 仕組み: 今の版を動かし、印を決めている元の表（役所の敷地・公卿の邸・辻の祠・双六の盤など）と、立っている人に答えさせる。長さは m に直す
 import http from 'node:http';
 import fs from 'node:fs';
@@ -220,8 +220,6 @@ const rounds = [
   ...a.sugo.map(([x, z]) => ['sugoroku', m(x), m(z), 30, 9, 17.5]),
   ['kemari', -39, 526, 50, 9, 16.5],
   ['kokuso', -169.68, 863.94, 65],
-  // 貴族邸街区：行き先は池のある邸へ移したが、そこに勤める人（people.json）は、もとの所に立っている
-  ['nobles', 850, 1500, 110],
   // 悲田院：今の版には台詞だけがあり、印が付いていなかった。粥を待つ人の並ぶ所
   ['hideninUkyo', -1194, 4451, 40],
   ['hideninSakyo', 1194, 4451, 40],
@@ -234,12 +232,24 @@ for (let z = -2420; z <= 640; z += 100) {
 // 人 { who, name, x, z, face } 行き来する女官は [ax, az, bx, bz]
 const eji = await run(`[...heianCourtLifeRuntime.guards,...heianCourtLifeRuntime.miyaGuards].map(q=>[q.name,q.x,q.z,q.group.rotation.y])`),
   nyo = await run(`heianCourtLifeRuntime.ladies.map(q=>{const r=q.route;return r.axis==='x'?[r.a,r.fixed,r.b,r.fixed]:[r.fixed,r.a,r.fixed,r.b]})`);
-const out2 = { rects, rounds, eji: eji.map(([n, x, z, r]) => [n, m(x), m(z), +r.toFixed(2)]), nyokan: nyo.map((r) => r.map(m)) };
+// 役所の門前の史生・馬寮の馬部・大学寮の学生と儒者・寺の僧・戻橋を行く人 [役, x, z, 向き, 衣の色, 往復の軸, 半分の長さ, 速さ]。名前のある人（定位置の…）は people.json に、学生は town.js の MORE にいるので除く
+const hito = await run(`(()=>{const ct=heianCourtLifeRuntime,o=[],hex=q=>{let c=0;q.group.traverse(m=>{if(!c&&m.isMesh)c=m.material.color.getHex()});return c};for(const [k,w] of [['shisei','史生'],['umabe','馬部'],['students','学生'],['parcelFolk',''],['monks','僧'],['bridgeFolk','']])for(const q of ct[k]){const who=q.who||w;if(/定位置|流れ者|学生/.test(who)||q.charId||q.hid)continue;o.push([who,q.x0??q.x,q.z0??q.z,q.group.rotation.y,hex(q),q.axis||'',q.half||0,q.speed||0])}return o})()`);
+// 馬寮の馬：厩につながれた馬 [x, z, 向き, 色のかけ算] と、馬場を回る馬の道のり
+const uma = await run(`(()=>{const ct=heianCourtLifeRuntime,m=ct.root.getObjectByName('馬寮の厩の馬'),M=new THREE.Matrix4,P=new THREE.Vector3,Q=new THREE.Quaternion,S=new THREE.Vector3,E=new THREE.Euler,C=new THREE.Color,st=[];for(let i=0;i<m.count;i++){m.getMatrixAt(i,M);M.decompose(P,Q,S);E.setFromQuaternion(Q,'YXZ');m.getColorAt(i,C);st.push([P.x,P.z,+E.y.toFixed(3),C.toArray().map(v=>+v.toFixed(2))])}
+return {tsunagi:st,baba:ct.meryoRun.map(s=>({x:s.x,z:s.z,horses:s.horses.map(h=>({phase:h.phase,T:h.T,plan:h.plan.map(q=>q.pts?{pts:q.pts,speed:q.speed,gait:q.gait}:{dur:q.dur,pose:q.pose,at:q.at,yaw:q.yaw})}))}))}})()`);
+uma.tsunagi = uma.tsunagi.map(([x, z, r, c]) => [m(x), m(z), r, c]);
+for (const s of uma.baba) {
+  (s.x = m(s.x)), (s.z = m(s.z));
+  for (const h of s.horses) for (const q of h.plan) q.pts ? ((q.pts = q.pts.map((p) => p.map(m))), (q.speed /= 10)) : (q.at = q.at.map(m));
+}
+fs.writeFileSync(path.join(out, 'uma.json'), JSON.stringify(uma));
+const out2 = {
+  hito: hito.map(([w, x, z, r, c, ax, h, v]) => [w, m(x), m(z), +r.toFixed(2), c, ax, m(h), v / 10]), rects, rounds, eji: eji.map(([n, x, z, r]) => [n, m(x), m(z), +r.toFixed(2)]), nyokan: nyo.map((r) => r.map(m)) };
 fs.writeFileSync(path.join(out, 'shirushi.json'), JSON.stringify(out2));
 // 動かしてから場所が決まる行き先（貴族邸街区＝池のある邸、六角堂、因幡堂）を、places.json の同じ行に写す
 const pf = new URL('../data/places.json', import.meta.url),
   P = JSON.parse(fs.readFileSync(pf));
 for (const l of await run(`HEIAN_GAME_LOCATIONS.filter(l=>['nobles','rokakudo','inabado'].includes(l.id)).map(l=>({id:l.id,x:l.x,z:l.z,spawn:[l.spawn.x,l.spawn.z],look:[l.look.x,l.look.z]}))`)) Object.assign(P[l.id], { x: m(l.x), z: m(l.z), spawn: l.spawn.map(m), look: l.look.map(m) });
 fs.writeFileSync(pf, JSON.stringify(P, null, 1));
-console.log('敷地', site.length, '四角', rects.length, '丸', rounds.length, '衛士', eji.length, '女官', nyo.length);
+console.log('敷地', site.length, '四角', rects.length, '丸', rounds.length, '衛士', eji.length, '女官', nyo.length, 'ほか', hito.length, '馬', uma.tsunagi.length, uma.baba.length);
 process.exit(0);

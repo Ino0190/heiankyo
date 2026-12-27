@@ -163,6 +163,8 @@ export function person(type, far) {
       0,
       far ? 3 : 8,
     );
+    if (type === '僧') g.lathe(0, -0.01, [[0.128, 1.56], [0.1, 1.66], [0, 1.7]], col(0x8a7463), 0, far ? 3 : 8); // 剃った頭
+    else
     g.lathe(
       0,
       -0.02,
