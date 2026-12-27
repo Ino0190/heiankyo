@@ -28,8 +28,8 @@ export const standY = (x, z) => Y(x, z) + floorAt(x, z);
 export const variants = personKinds;
 // 距離ごとの形。近く（PERSON.near）は今の版の姿、その先は新しい土台の簡単な形
 export const levels = (type, variant = 0) => [
-  [personNear(type, variant), PERSON.near],
-  [person(type), PERSON.mid],
+  [rainwear(type, personNear(type, variant)), PERSON.near],
+  [rainwear(type, person(type), true), PERSON.mid],
   [person(type, true), PERSON.far],
 ];
 export const nearShape = (type, variant = 0) => {
@@ -117,7 +117,7 @@ export function pieces(g) {
   for (const o of list) (o.x /= o.n), (o.z /= o.n);
   return { of, list };
 }
-// 選んだかたまりだけを残し、wear＝[[形, 色（null なら個体の色で染める）]] を着せた形を作る
+// 選んだかたまりだけを残し、wear＝[[形, 色（null なら個体の色で染める）, 材の番号]] を着せた形を作る
 export function remake(g, keepIf, wear = []) {
   const a = g.attributes,
     { of, list } = pieces(g),
@@ -129,12 +129,12 @@ export function remake(g, keepIf, wear = []) {
     const z = a[k].itemSize,
       v = [];
     for (const i of keep) for (let c = 0; c < z; c++) v.push(a[k].array[i * z + c]);
-    for (const [w, rgb] of wear) {
+    for (const [w, rgb, mark = 0] of wear) {
       const q = w.index ? w.toNonIndexed() : w,
         c = rgb && new THREE.Color(rgb);
       for (let i = 0; i < q.attributes.position.count; i++) {
         if (k === 'color') v.push(...(c ? [c.r, c.g, c.b] : [a.color.getX(dye), a.color.getY(dye), a.color.getZ(dye)]));
-        else if (k === 'aM') v.push(c ? 0 : a.aM.getX(dye));
+        else if (k === 'aM') v.push(c ? mark : a.aM.getX(dye));
         else if (q.attributes[k]) for (let e = 0; e < z; e++) v.push(q.attributes[k].array[i * z + e]);
         else for (let e = 0; e < z; e++) v.push(0);
       }
@@ -142,6 +142,32 @@ export function remake(g, keepIf, wear = []) {
     out.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), z));
   }
   return out;
+}
+// 雨の日に道を行く庶民の、菅笠と蓑（今の版の割合：笠は7割、笠の人の半分が蓑）。形は初めから持たせておき、降っている間だけ materials.js の「人」が見せる（材 35＝笠 36＝蓑）
+const ame = {};
+function rainwear(type, src, rough) {
+  if (type !== '庶') return src;
+  if (!ame[!!rough]) {
+    const tier = (y1, y0, r1, r0) => {
+        // 藁を重ねた段。裾は不ぞろいに切れる
+        const g = new THREE.CylinderGeometry(r1, r0, y1 - y0, rough ? 9 : 40, rough ? 1 : 3, true).translate(0, (y0 + y1) / 2, 0),
+          p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const a = Math.round((Math.atan2(p.getX(i), p.getZ(i)) / PI) * 20),
+            t = (y1 - p.getY(i)) / (y1 - y0),
+            j = sin(a * 12.7) * 0.5 + sin(a * 5.3) * 0.5,
+            k = 1 + 0.035 * (a % 2) * t + 0.03 * j * t;
+          p.setXYZ(i, p.getX(i) * k, p.getY(i) - 0.07 * t * t * (0.5 + 0.5 * j), p.getZ(i) * k);
+        }
+        g.computeVertexNormals();
+        return g;
+      },
+      kasa = new THREE.CylinderGeometry(0.03, 0.4, 0.27, rough ? 9 : 30, 1, true).translate(0, 1.66, 0);
+    ame[!!rough] = [[kasa, 0xc2a566, 35], [tier(0.98, 0.48, 0.34, 0.46), 0x7d6a40, 36], [tier(1.24, 0.78, 0.2, 0.42), 0x8c7a4c, 36]];
+  }
+  const g = remake(src.geo ? src.geo() : src, () => true, ame[!!rough]);
+  g.computeBoundingSphere();
+  return g;
 }
 // 後宮の女官の形：外を歩く時の笠を外し、重ねた衣と裳を着せる
 export const courtShape = (mid, light) => remake(nearShape('女', 0), (o) => !(o.r > 0.34 && o.y0 > 1.3), kasane(mid, light));

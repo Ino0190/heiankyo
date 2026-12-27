@@ -8,6 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 const [EXP, OUT] = process.argv.slice(2).map((p) => path.resolve(p));
 let B; // いま読んでいる .bin
+let dolls = 0;
 const loose = []; // 足もとを地面に合わせ直す物
 const f32 = (r) => new Float32Array(B.buffer.slice(B.byteOffset + r[0], B.byteOffset + r[0] + r[1] * 4)),
   u32 = (r) => new Uint32Array(B.buffer.slice(B.byteOffset + r[0], B.byteOffset + r[0] + r[1] * 4));
@@ -36,6 +37,9 @@ const KIND = [
   [/小さな社|岐神/, 'hokora', 160],
   [/^祠|高御座/, 'hokora', 200],
   [/大岩/, 'iwa', 200],
+  [/^戸口の間/, 'tana', 90],
+  [/木の人形/, 'ningyo', 120],
+  [/機屋/, 'hokora', 300],
   [/暮らしの小道具・box|小規模用途・box/, 'box', 90],
   [/暮らしの小道具・cyl/, 'cyl', 90],
   [/暮らしの小道具・sphere|小規模用途・sphere/, 'sphere', 90],
@@ -59,10 +63,18 @@ for (const m of H) {
   const g = G.get(m.g),
     id = file + m.g + JSON.stringify(kind.slice(1)),
     paint = file === 'ochi' && m.col != null ? [16, 8, 0].map((s) => lin(((m.col >> s) & 255) / 255)) : [1, 1, 1]; // 形そのものの色
+  if (/機屋/.test(m.name) && !g.moved) {
+    // 機屋は、都のどこにあるかごと1つの形になっている。真ん中の足もとを原点に直す
+    const P = f32(g.p).slice(), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    P.forEach((v, i) => ((lo[i % 3] = Math.min(lo[i % 3], v)), (hi[i % 3] = Math.max(hi[i % 3], v))));
+    g.moved = [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2];
+    g.P = P.map((v, i) => v - g.moved[i % 3]);
+    m.mw = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...g.moved, 1];
+  }
   if (!shapeOf.has(id)) {
     // 形は今の版の単位のまま（置くときの倍率で m にする）
     shapeOf.set(id, shapes.length);
-    shapes.push({ name: m.name.replace(/[0-9]+$/, ''), kind: kind[1], far: kind[2], ...kind[3], p: [...f32(g.p)].map((v) => +v.toFixed(3)), n: g.n ? [...f32(g.n)].map((v) => +v.toFixed(3)) : null, c: g.c ? [...f32(g.c)].map((v) => +v.toFixed(3)) : null, i: g.i ? [...u32(g.i)] : null });
+    shapes.push({ name: m.name.replace(/[0-9]+$/, ''), kind: kind[1], far: kind[2], ...kind[3], p: [...(g.P || f32(g.p))].map((v) => +v.toFixed(3)), n: g.n ? [...f32(g.n)].map((v) => +v.toFixed(3)) : null, c: g.c ? [...f32(g.c)].map((v) => +v.toFixed(3)) : null, i: g.i ? [...u32(g.i)] : null });
   }
   const si = shapeOf.get(id),
     W = m.mw,
@@ -93,7 +105,7 @@ for (const m of H) {
     const rgb = (IC ? [...IC.subarray(k * 3, k * 3 + 3)] : [1, 1, 1]).map((v, c) => v * paint[c]);
     const row = [(x - a * 240) / 240, (z - b * 240) / 240, dy, q, s.map((v) => v / 10), rgb, si];
     tiles.get(key).push(row);
-    if (file === 'ochi') loose.push({ row, x, z, kind: kind[1], name: m.name });
+    if (file === 'ochi') loose.push({ row, x, z, kind: kind[1], name: m.name, FY: m.FY, g: ground(ux, uz), no: kind[1] === 'ningyo' ? dolls++ : 0 });
     stat[kind[1]] = (stat[kind[1]] || 0) + 1;
   }
 }
@@ -112,6 +124,18 @@ const floors = new Map(),
       }
     return v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 0;
   };
+// 機屋の床（地面から0.5m）と、北・南・東の板壁を、歩ける床の図に書き足す。西は開いていて、上がれる
+function yuka(cx, cz) {
+  for (let i = -9; i <= 9; i++)
+    for (let j = -20; j <= 20; j++) {
+      const X = cx + i / 2 + 0.01, Z = cz + j / 2 + 0.01, a = Math.floor(X / 240), b = Math.floor(Z / 240), k = a + '_' + b;
+      floor(X, Z);
+      const f = floors.get(k);
+      if (f) f[Math.floor((Z - b * 240) * 2) * 480 + Math.floor((X - a * 240) * 2)] = i === 9 || Math.abs(j) === 20 ? 255 : 34;
+      wrote.add(k);
+    }
+}
+const wrote = new Set();
 const low = ({ row: [, , , q, s, , si] }) => {
     // 回して大きさを掛けた後の、いちばん低い点
     const P = shapes[si].p,
@@ -135,8 +159,12 @@ for (const o of loose) {
   else if (o.kind === 'cow') o.row[2] = 0;
   else if (/小さな社|岐神/.test(o.name)) o.row[2] = floor(o.x, o.z); // 形の原点が足もと。邸の庭は一段高い
   else if (o.kind === 'iwa') o.row[2] = o.row[4][1] * 0.35;
+  else if (o.kind === 'tana') o.row[2] += floor(o.x, o.z) - (o.FY - o.g) / 10; // 殿舎の床に置く
+  else if (o.kind === 'ningyo') o.row[2] = [0.75, 1.05, 1.22, 1.56][o.no >> 6]; // 柱・胴の藁・腕木・頭の藁の順に64体ずつ
+  else if (/機屋/.test(o.name)) (o.row[2] = 0), yuka(o.x, o.z);
   else if (/^祠/.test(o.name)) o.row[2] -= 0.4; // 山頂の土の盛り上がりが、新しい土台では低い
 }
+for (const k of wrote) if (floors.get(k)) fs.writeFileSync(path.join(OUT, 'w_' + k + '.gz'), zlib.gzipSync(floors.get(k), { level: 9 }));
 // 荷車は、1台ぶん（つながった所）ごとに下ろす
 const carts = loose.filter((o) => o.kind === 'niguruma'),
   seen = new Set();
