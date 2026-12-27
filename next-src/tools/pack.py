@@ -7,8 +7,10 @@
 - 遠景の 2_ は起動時に全部読むので、data/far.bin に1つにまとめる
 - data/packs.json に「元の名前 -> [束, 始まり, 長さ]」を書く。中身は元の gzip のまま（作り直さない）
 - index.html は <html data-packs> にして、src/core.js の bytes() が束から切り出すようにする
+- src は src-<中身の印>/ に置く（公開した版ごとに名前が変わる）
 - それ以外（src・vendor・data の設定・人と木の形）はそのまま写す。tools・baseline などは入れない
 手元の data/ は変えない。"""
+import hashlib
 import json
 import os
 import re
@@ -54,6 +56,15 @@ for pack, fs in groups.items():
 groups = split
 for f in loose:
     assert os.path.getsize(os.path.join(root, f)) <= LIMIT, f
+# 公開のたびに src の置き場所の名前を変える。ブラウザに残った前の版と新しい版の部品が混ざって、直した所が出ないのを防ぐ（--kari を付けると、確かめ用に src のまま）
+if '--kari' in sys.argv:
+    SRC = 'src'
+else:
+    h = hashlib.sha1()
+    for f in loose:
+        if f.startswith('src/'):
+            h.update(f.encode() + open(os.path.join(root, f), 'rb').read())
+    SRC = 'src-' + h.hexdigest()[:8]
 index = {}
 os.makedirs(os.path.join(out, 'data'))
 for pack, fs in sorted(groups.items()):
@@ -65,12 +76,12 @@ for pack, fs in sorted(groups.items()):
             index[f[5:]] = [pack, o, len(b)]
             o += len(b)
 for f in loose:
-    d = os.path.join(out, f)
+    d = os.path.join(out, SRC + f[3:] if f.startswith('src/') else f)
     os.makedirs(os.path.dirname(d), exist_ok=True)
     if f == 'index.html':
         s = open(os.path.join(root, f), encoding='utf-8').read()
         assert s.count('<html lang="ja">') == 1
-        open(d, 'w', encoding='utf-8').write(s.replace('<html lang="ja">', '<html lang="ja" data-packs>'))
+        open(d, 'w', encoding='utf-8').write(s.replace('<html lang="ja">', '<html lang="ja" data-packs>').replace('"src/main.js"', f'"{SRC}/main.js"'))
     else:
         shutil.copy2(os.path.join(root, f), d)
 json.dump(index, open(os.path.join(out, 'data', 'packs.json'), 'w'), separators=(',', ':'))

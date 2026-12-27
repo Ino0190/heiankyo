@@ -509,6 +509,14 @@ export default String.raw`
 縮小	Zoom out
 拡大	Zoom in
 全体	Whole map
+全速	Full speed
+{}のあたり	Near {}
+スキップ	Skip
+走る	Run
+浮いて進む	Hover
+飛んで行く	Fly there
+跳び越えて行く	Leap straight over
+{}分	{} min
 歩いて行く　{}	Walk there　{}
 歩いて行く	Walk there
 すぐ移る	Go at once

@@ -57,7 +57,7 @@ export function jumpTo(eye, p, L = null) {
   eyeNow = eye;
   if (!can() || (C && C.m !== 'roof')) return false;
   const y = footY(eye);
-  if (!yane.ready(p.x, p.z) || !leap.reach(eye, y, p)) return false;
+  if (!yane.ready(p.x, p.z) || (!L && !leap.reach(eye, y, p))) return false; // L＝届く弧を、呼ぶ側で計算してある
   C = { m: 'air', y, vy: 0, d: null, s: C?.s, leap: L || leap.arc(eye, y, p, [], leap.HEAVY) };
   bus.emit('sfx', { k: 'kumo.haneru' });
   return true;

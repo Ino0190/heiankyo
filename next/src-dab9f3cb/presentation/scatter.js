@@ -67,10 +67,12 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
     if (each || (!w && !ic && !real && ms.length > 1 && k.r > 150)) {
       k.each = mx.array;
       k.tint = ic?.array;
+      if (w) k.walk = [['iW', w, 4], ['iC', c, 4], ['iW2', sl, 1]];
       for (const m of ms) {
         if (!m.isMesh) continue;
         m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(mx.array.length), 16).setUsage(THREE.DynamicDrawUsage);
         if (ic) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(ic.array.length), 3).setUsage(THREE.DynamicDrawUsage);
+        for (const [n, a, z] of k.walk || []) m.geometry.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(a.length), z).setUsage(THREE.DynamicDrawUsage)); // 歩く人は、歩き方と衣の色も配る
       }
     }
     made.push(k);
@@ -161,12 +163,14 @@ function deal(k, eye, z, d) {
       }
       if (!k.ms[l].isMesh) continue;
       if (k.tint) k.ms[l].instanceColor.array.set(k.tint.subarray((i / 16) * 3, (i / 16) * 3 + 3), n[l] * 3);
+      if (k.walk) for (const [q, a, z] of k.walk) for (let e = 0, g = k.ms[l].geometry.attributes[q].array; e < z; e++) g[n[l] * z + e] = a[(i / 16) * z + e];
       k.ms[l].instanceMatrix.array.set(A.subarray(i, i + 16), n[l]++ * 16);
     }
     k.ms.forEach((m, l) => {
       if (!m.isMesh) return;
       m.count = n[l];
-      for (const a of [m.instanceMatrix, m.instanceColor]) {
+      const { iW, iC, iW2 } = k.walk ? m.geometry.attributes : {};
+      for (const a of [m.instanceMatrix, m.instanceColor, iW, iC, iW2]) {
         if (!a || !n[l]) continue;
         a.clearUpdateRanges?.();
         a.addUpdateRange?.(0, n[l] * a.itemSize);

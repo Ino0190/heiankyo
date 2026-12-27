@@ -9,6 +9,7 @@ import { rest } from '../people/ogi.js';
 import * as talk from '../story/talk.js';
 import * as carry from '../story/carry.js';
 import * as tomoshi from './tomoshi.js';
+import * as kirari from './kirari.js';
 import * as suna from './suna.js';
 /* 姿：鉄の童・鞠の童・土蜘蛛を選ぶ。うしろから見ると、体が見える（今の版の見え方）。自分の目で見る時は、体を描かない。
    どちらの姿かは覚えておく。会話・遊び・荷物を持つ間は、自分の目に戻る
@@ -154,7 +155,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   rest();
   const near = dist * k < 1.15; // 目が体に近すぎる時は、体を消す
   B.mesh.visible = k > 0.02 && !near;
-  if (!B.mesh.visible) return (want = null), tomoshi.off(), fire && (fire.visible = false), disc && (disc.visible = false);
+  if (!B.mesh.visible) return (want = null), tomoshi.off(), kirari.off(), fire && (fire.visible = false), disc && (disc.visible = false);
   let clip = 'idle',
     t = 0;
   if (kumo()) [clip, t] = crawl(dt, d, nobori);
@@ -193,6 +194,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   flown = aloft ? flown || time : 0;
   suna.tick(dt, eye.x, feet, eye.z, yaw, speed, clip === 'hover' ? 1 : 0);
   kumo() ? tomoshi.tick(B, yaw, tp, speed, time, U.uEye.value.clone().setY(U.uEye.value.y + 1)) : tomoshi.off();
+  kumo() ? kirari.off() : kirari.tick(B, yaw);
   want = null;
 }
 // ── 土蜘蛛 ── 地面では六輪で走り、壁と屋根では六本の脚で歩く。立っていると、ときどき身ぶりをする
