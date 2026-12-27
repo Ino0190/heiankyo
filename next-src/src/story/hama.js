@@ -22,7 +22,7 @@ quest.word('hama:here', () => S.gone == null);
 quest.word('hama:gone', () => S.gone != null);
 yado.waker.rajo = () => (S.start != null && S.gone == null ? label() : null); // 朝、ねじを巻いてくれた人
 bus.on('yado.in', ({ id }) => {
-  if (id !== 'rajo') return;
+  if (id !== 'rajo' || !yado.has('rajo')) return; // 借りる前に、縁から見に入っただけの時は数えない
   const d = today();
   S.start ??= d;
   if (S.seen != null && d - S.seen >= 3 && !S.read.includes('seat')) S.back = true;
