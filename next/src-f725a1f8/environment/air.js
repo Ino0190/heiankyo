@@ -36,6 +36,7 @@ export const U = {
   uHeadD: Array.from({ length: 2 }, () => new THREE.Vector3(0, 0, 1)), // その向き
   uHalt: Array.from({ length: 4 }, () => new THREE.Vector4()), // 朱雀大路の牛車16台が、土蜘蛛を恐れて止まっていた秒（4台ずつ。people/yield.js が書く）
   uPace: Array.from({ length: 4 }, () => new THREE.Vector4(1, 1, 1, 1)), // その牛車の歩み（1 歩く〜0 止まる）
+  uActR: 60, // しぐさに返す人の届く広さ(m)。整列の前では、後ろの列まで届くように広げる
   uDanceP: 0.85, // 近くの人のうち、踊る人の割合
   uNori: new THREE.Vector4(1e9, 1e9, 1e9, 1e9), // 笛や踊りにのる人（x・z＝こちらの場所…の y は z 座標、z＝始めた時刻 uT、w＝やめた時刻）。story/shigusa.js が書き、人の素材と people/body.js の noriAt() が読む
   uBeat: 0, // 踊りの拍（1＝手足が左右1回）

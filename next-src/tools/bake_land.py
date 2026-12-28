@@ -46,11 +46,15 @@ t = np.concatenate(trees); t = np.unique(np.round(t, 2), axis=0); save('trees.gz
 idx = json.load(open(f'{OUT}/tiles.json')); total = 0; N = 480; BIN = .3
 for f in glob.glob(f'{OUT}/w_*.gz'): os.remove(f)
 from hashira import Posts; post = Posts(f'{EXP}/hashira.npy') # 門や殿舎の柱は、通り抜けられる
+def ground(x, z):
+    """地面の高さ（src/world/terrain.js の Y と同じ補間）"""
+    G = np.round(Y * 20) / 20; gx, gz = np.clip((x + 10000) / 50, 0, T['cols'] - 1.001), np.clip((z + 15000) / 50, 0, T['rows'] - 1.001); c, r = gx.astype(int), gz.astype(int); u, v = gx - c, gz - r; a, b, d, e = G[r, c], G[r, c + 1], G[r + 1, c], G[r + 1, c + 1]
+    return np.where(u + v <= 1, a + (b - a) * u + (d - a) * v, e + (d - e) * (1 - u) + (b - e) * (1 - v))
 near = {} # タイル → 地面に近い三角形（世界の座標）。隣のタイルからはみ出した基壇や塀も拾うため、先に全部ほどく
 for f in glob.glob(f'{OUT}/0_*.bin.gz'):
     b = gzip.open(f).read(); nv, ni = np.frombuffer(b[:8], '<u4'); o = 16 + 4 * int(np.frombuffer(b[8:12], '<u4')[0]); dl = np.frombuffer(b[o:o + nv * 8], np.uint8).reshape(8, nv).T; o += nv * 15
     v = np.cumsum(np.ascontiguousarray(dl).view('<i2').reshape(-1, 4), axis=0, dtype='<i2'); zz = np.frombuffer(b[o:o + ni * 3], np.uint8).reshape(3, ni).astype(np.int64); zz = zz[0] | zz[1] << 8 | zz[2] << 16; i = np.cumsum((zz >> 1) ^ -(zz & 1)).reshape(-1, 3)
-    name = f.split('/')[-1][:-7]; ox, _, oz, u = idx[name][:4]; hh = v[i, 3] / 100; i, hh = (q[~post((v[i][:, :, :3] * u + idx[name][:3]))] for q in (i, hh)); m = (hh.min(1) < 4.2) & (hh.max(1) > .04); near[tuple(map(int, name.split('_')[1:]))] = ((v[i[m]][:, :, :3] * u + [ox, 0, oz]).astype('f4'), hh[m].astype('f4'))
+    name = f.split('/')[-1][:-7]; ox, oy, oz, u = idx[name][:4]; hh = v[i, 3] / 100; i, hh = (q[~post((v[i][:, :, :3] * u + idx[name][:3]))] for q in (i, hh)); m = (hh.min(1) < 4.2) & (hh.max(1) > .04); near[tuple(map(int, name.split('_')[1:]))] = ((v[i[m]][:, :, :3] * u + [ox, oy, oz]).astype('f4'), hh[m].astype('f4'))
 for (a, b) in sorted(near):
     name = f'0_{a}_{b}'; lo2, hi2 = np.array([a, b]) * 240., np.array([a + 1, b + 1]) * 240.; Ps, Hs = [], []
     for da in (-1, 0, 1):
@@ -58,12 +62,17 @@ for (a, b) in sorted(near):
             if (a + da, b + db) in near: P, hh = near[a + da, b + db]; xz = P[:, :, [0, 2]]; m = ((xz.max(1) >= lo2) & (xz.min(1) <= hi2)).all(1); Ps.append(P[m]); Hs.append(hh[m])
     P, hh = np.concatenate(Ps) - np.array([lo2[0] + 120, 0, lo2[1] + 120], 'f4'), np.concatenate(Hs)
     if not len(P): continue
+    slab = (np.ptp(P[:, :, 1], axis=1) < .02) & (np.ptp(hh, axis=1) > .25) # 坂の上に載る大きな水平の板（龍尾壇の上面など）。地面からの高さが場所ごとに違うので、マスごとに測る
     n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); ny = np.abs(n[:, 1]) / (np.linalg.norm(n, axis=1) + 1e-9); q = np.round((P[:, :, [0, 2]] + 120) / .5 * 16).astype(np.int32)
-    fl = np.zeros((N, N), np.uint8); hm = hh.mean(1); k = np.flatnonzero((ny > .8) & (hm < 2.4))
+    fl = np.zeros((N, N), np.uint8); hm = hh.mean(1); k = np.flatnonzero((ny > .8) & (hm < 2.4) & ~slab)
     for t in k[np.argsort(hm[k])]: cv2.fillConvexPoly(fl, q[t], int(min(160, round(hm[t] / .015))), cv2.LINE_8, 4) # 低い順に塗る＝いちばん上の床が残る
+    if slab.any():
+        gy = ground(lo2[0] + (np.arange(N) + .5)[None] * .5 + np.zeros((N, 1)), lo2[1] + (np.arange(N) + .5)[:, None] * .5 + np.zeros((1, N)))
+        for t in np.flatnonzero(slab)[np.argsort(P[slab, 0, 1])]:
+            lay = np.zeros((N, N), np.uint8); cv2.fillConvexPoly(lay, q[t], 1, cv2.LINE_8, 4); y = P[t, 0, 1] - gy; m = (lay > 0) & (y > 0) & (y < 2.4) & (np.round(y / .015) > fl); fl[m] = np.round(y[m] / .015)
     lo, hi = np.floor(hh.min(1) / BIN).astype(int), np.floor(hh.max(1) / BIN).astype(int); bl = np.zeros((N, N), bool); fb = np.round(fl * .015 / BIN).astype(int)
     for h in range(1, 14): # 高さ30cmごとの輪切り。足もとの床から 0.6〜1.8m に物があれば通れない
-        lay = np.zeros((N, N), np.uint8); t = np.flatnonzero((lo <= h) & (hi >= h)); cv2.polylines(lay, list(q[t]), True, 1, 1, cv2.LINE_8, 4)
+        lay = np.zeros((N, N), np.uint8); t = np.flatnonzero((lo <= h) & (hi >= h) & ~slab); cv2.polylines(lay, list(q[t]), True, 1, 1, cv2.LINE_8, 4)
         for j in t[ny[t] > .2]: cv2.fillConvexPoly(lay, q[j], 1, cv2.LINE_8, 4)
         bl |= (lay > 0) & (h >= fb + 2) & (h <= fb + 5)
     fl[bl] = 255

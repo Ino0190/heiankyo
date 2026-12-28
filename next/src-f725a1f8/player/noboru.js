@@ -117,6 +117,22 @@ function crawl(dt, eye) {
   C.go = 0.2;
   if (abs(h) < 0.03 && (abs(s) < 0.05 || !slid)) (C.to = null), (C.hold = true);
 }
+// 跳んでいる間に押した：同じ向きなら、弧のまま速くなる。違う向きなら、そちらへ勢いを替える
+export function dash(ux, uz, v) {
+  if (C?.m !== 'air') return;
+  const L = C.leap;
+  if (L) {
+    const dx = L.to.x - L.x,
+      dz = L.to.z - L.z,
+      d = hypot(dx, dz) || 1;
+    if ((dx * ux + dz * uz) / d > 0.6) return void (L.T = max(L.T * 0.6, d / 34));
+    loosen();
+  }
+  const k = max(v * 0.8, 9);
+  C.slide = [ux * k, uz * k];
+  C.vy = max(C.vy, 2);
+  bus.emit('sfx', { k: 'kumo.haneru' });
+}
 // 弧の途中で、行き先を替える
 export function loosen() {
   if (!C?.leap) return;

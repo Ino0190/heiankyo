@@ -18,7 +18,7 @@ import * as itonami from '../people/itonami.js';
    （場所の近さ → 条件の合う台詞 → まだ聞いていないもの）。長さは今の版の 0.1m 単位を m に直してある。
    条件（東市の日・雨・花の頃…）は quest.cond → clock.word が、時期（段・年月日）は quest.timeOK が答える */
 export const VOICE = {
-  reach: 60, // この中の人が話す(m)
+  reach: 75, // この中の人が話す(m)
   near: 25, // こちらに気づいて話す(m)
   close: 5, // ここまで寄ると、すぐ声をかけてくる(m)
   scan: 400, // 人を集め直す間(ms)
@@ -295,8 +295,8 @@ const seen = (p, eye) => {
 const free = (p, cam, eye) => {
   if (p.hidden()) return false;
   const a = screen(p, cam);
-  const edge = Math.min(110, innerWidth * 0.2); // 吹き出しが画面の端で切れない所にいる人だけ
-  return !!a && a[0] > edge && a[0] < innerWidth - edge && live.every((b) => b.p === p || !b.at || Math.abs(b.at[0] - a[0]) > Math.min(230, innerWidth * 0.5) || Math.abs(b.at[1] - a[1]) > 50) && seen(p, eye);
+  const edge = Math.min(100, innerWidth * 0.13); // 吹き出しが画面の端で切れない所にいる人だけ
+  return !!a && a[0] > edge && a[0] < innerWidth - edge && live.every((b) => b.p === p || !b.at || Math.abs(b.at[0] - a[0]) > Math.min(210, innerWidth * 0.28) || Math.abs(b.at[1] - a[1]) > 30) && seen(p, eye);
 };
 function speak(p, t, now, cam) {
   if (live.some((b) => b.t === t && b.p !== p)) return; // 同じ言葉を、二人から同時に出さない
@@ -307,7 +307,7 @@ function speak(p, t, now, cam) {
   if (recent.length > 120) recent.shift();
   live.push({ p, t, until: now + Math.min(TALK.bubbleSec, 2.2 + t.length * 0.11) * 1000, at: screen(p, cam) });
   const [a, b] = VOICE.again;
-  rest.set(p.key, now + (a + Math.random() * (b - a)) * 1000 * (talk.voice().max > 1 ? 0.38 : 1)); // にぎやかな時は、同じ人も早くまた話す
+  rest.set(p.key, now + (a + Math.random() * (b - a)) * 1000 * (talk.voice().max > 1 ? 0.15 : 1)); // にぎやかな時は、同じ人も早くまた話す
   spoke = now;
   last.push({ n: ++total, t });
   if (last.length > 20) last.shift();

@@ -240,6 +240,17 @@ const SFX = {
     for (const [a, f0, f1] of [[0.05, 520, 380], [1.2, 380, 520]]) (tone(t + a, { type: 'sawtooth', f: f0, glide: f1, g: 0.03, d: 0.32, attack: 0.06 }), hiss(t + a, { f: 1600, q: 6, g: 0.05, d: 0.3, attack: 0.05 }));
     tin(t + 0.5, 0.03);
   }],
+  // 列の官人が、近い列から順に腰を折る衣ずれ。v＝秒の広がり
+  'act.nami': [2, 60, (t, v) => {
+    const n = 26;
+    for (let i = 0; i < n; i++) {
+      const a = 0.12 + (i / n) * v + rnd() * 0.08,
+        g = 0.05 * (1 - (0.65 * i) / n),
+        f = 1100 + rnd() * 900;
+      hiss(t + a, { f, q: 1.2, g, d: 0.34, attack: 0.06 });
+      if (i % 2) hiss(t + a + 1.1 + rnd() * 0.15, { f: f * 1.6, q: 1.2, g: g * 0.6, d: 0.3, attack: 0.05 });
+    }
+  }],
   'act.wave': [5, 30, (t) => {
     for (let i = 0; i < 6; i++) tin(t + 0.3 + i * 0.25, 0.012);
   }],

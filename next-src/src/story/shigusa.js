@@ -18,6 +18,7 @@ import * as mari from './mari.js';
 import * as dou from '../people/dou.js';
 import { fan } from '../people/ogi.js';
 import * as yoru from './yoru.js';
+import * as hayashi from './hayashi.js';
 import * as voices from './voices.js';
 import { late } from '../presentation/scatter.js';
 import { noriAt } from '../people/body.js';
@@ -249,13 +250,25 @@ let N = null; // { t, next, r 輪の半径 }
 const inRing = () => yoru.folk().filter((k) => k.m === 'stay');
 // 整列の列や宮門の中のように、持ち場に立つ人ばかりの所では、輪を作らない
 const hears = () => voices.around().filter((p) => p.d < 45 && !p.hidden());
+const inRow = () => voices.around().filter((p) => p.body?.zone && !p.hidden()).length;
 function begin(say, r) {
   if (N?.end) settle(); // 前の余韻が残っていれば、先に片づける
   yoru.lines.splice(0, 9, ...say);
   N = { t: 0, next: 1.2, r };
   U.uNori.value.set(eyeNow.x, eyeNow.z, U.uT.value + 0.6, 1e9);
 }
+// 楽器を持って加わる人：輪に来た人の中から。輪の無い所（整列の前など）では、近くに立つ人が、その場で
+function join(kind, say) {
+  const free = inRing().filter((q) => !q.tool && q.b.look !== '童');
+  let k = free.find((q) => q.b.look !== '女') || free[0]; // 市女笠の人は、笙が笠に当たるのであとにする
+  for (const p of k ? [] : hears()) if (!k && p.body?.zone && p.d > 2.5 && p.d < 40) k = yoru.stand(p);
+  if (!k) return false;
+  hayashi.give(k, kind);
+  if (say) talk.bubble(k.b.p, pick(say));
+  return true;
+}
 function finish() {
+  hayashi.take();
   U.uNori.value.w = U.uDance.value.w = U.uT.value;
   yoru.send();
   if (N) N.end = 1.3;
@@ -268,13 +281,13 @@ function settle() {
 }
 function around(dt, eye) {
   yoru.tick(dt, U.uNori.value.x < 1e8 ? U.uNori.value.x : eye.x, U.uNori.value.x < 1e8 ? U.uNori.value.y : eye.z);
+  hayashi.tick(T);
   if (!N) return;
   if (N.end) return void ((N.end -= dt) <= 0 && settle());
   N.t += dt;
   if (N.t < N.next || yoru.folk().length >= COME) return;
   N.next = N.t + 0.9;
-  const row = voices.around().filter((p) => p.body?.zone && p.d < 45).length > 6;
-  if (row) return;
+  if (inRow() > 6) return;
   for (const p of voices.around()) if (p.d < 40 && p.d > 3 && yoru.call(p, A.x, A.z, N.r)) break;
 }
 function endFue() {
@@ -286,6 +299,7 @@ function endFue() {
 }
 // ── 踊り ──
 let O = null; // 踊っている間 { t, tune, x（この曲の、何拍目か） }
+const BAND = [['笛なら、われに任せよ', '踊りには笛がいる'], ['笙を合わせよう', 'どれ、われも笙を'], ['鼓も入れよう', '拍子をとろう']];
 const CALL = ['よいよい！', 'それ、もう一つ', '足がひとりでに動くわ', 'わしも踊るぞ', 'なんじゃ、楽しいのう'];
 function startOdori() {
   O = { t: 0, tune: -1, x: 1e9, base: 0, call: 11 };
@@ -299,6 +313,7 @@ const seedOf = (p) => p.body?.walk?.[2] ?? p.m?.geometry.attributes.iW.array[2];
 const joined = () => [...hears().filter((p) => seedOf(p) != null && dancing(seedOf(p), p.pos().x, p.pos().z)), ...inRing().filter((k) => dancing(k.o.walk[2], k.x, k.z)).map((k) => k.b.p)];
 function endOdori() {
   odori.stop();
+  odori.join(0);
   const n = joined().length;
   if (O.t > 8) bus.emit('note', { t: '踊りを踊った。' + (n ? 'つられて、まわりの人も踊り出した。' : '') });
   finish();
@@ -325,6 +340,10 @@ function dance(dt, eye) {
     const s = i ? -1 : 1,
       up = 0.5 + 0.5 * s1 * s;
     hand(i, eye, s * (w + 0.05 * (1 - up)) + 0.02 * s1, -0.62 + (0.1 + 0.42 * up) * k, -0.68, -s * (0.12 + 0.3 * up) + 0.2 * s1);
+  }
+  // 笛・笙・鼓の順に、楽器を持った人が加わる
+  if ((O.band || 0) < 3 && O.t > [7, 12, 17][O.band || 0]) {
+    if (join(['fue', 'sho', 'tsuzumi'][O.band || 0], BAND[O.band || 0])) odori.join((O.band = (O.band || 0) + 1));
   }
   if (O.t > O.call) {
     O.call = O.t + 5 + Math.random() * 4;
@@ -364,13 +383,23 @@ export function tick(dt, eye, cam) {
   const mode = omakase.on() ? (omakase.one() ? '歩くのをやめる' : 'おまかせをやめる') : tsuite.on() ? 'ついていくのをやめる' : uku.active() ? (sugata.kumo() ? 'ゆっくり行く' : '地面に降りる') : 'しぐさ';
   if (mode !== following && !A) (following = mode), (btn.textContent = mode);
   if (U.uAct.value.w && T - crowdAt > 6) U.uAct.value.w = 0;
-  if (again && T - crowdAt > 4.6) (crowdAt = T), U.uAct.value.set(eye.x, eye.z, U.uT.value + (again === 'bow' ? 0.95 : 0.15), again === 'bow' ? 1 : 2), (again = null); // お辞儀は、顔を上げた時に返してくれるのが見える
+  if (again && T - crowdAt > 3.4) {
+    // 近い人から順に、波のように返す。整列の前では、いちばん後ろの列まで届く
+    const row = inRow() > 6,
+      bow = again === 'bow';
+    crowdAt = T;
+    again = null;
+    U.uActR.value = row ? 130 : 60;
+    U.uAct.value.set(eye.x, eye.z, U.uT.value + (bow ? 0.22 : 0.15), bow ? 1 : 2);
+    if (bow && row) bus.emit('sfx', { k: 'act.nami', v: 1.4 });
+  }
   if (bless > 0 && (bless -= dt) < 0.6) card.style.opacity = 0;
   around(dt, eye);
   let nod = 0,
     dip = 0;
   if (hands) for (const h of hands) h.visible = false;
   if (pipe) pipe.visible = false;
+  if (rod) (rod.visible = false), hayashi.sing(null, T);
   if (light) light.visible = false;
   if (A) {
     A.t += dt;
@@ -405,9 +434,7 @@ export function tick(dt, eye, cam) {
         F.t += dt;
         U.uBeat.value = F.t / 1.5; // ゆるやかな曲の拍（music.js の曲は1拍0.75秒）
         while (F.n < 3 && F.t > JOIN[F.n]) {
-          const o = inRing()[F.n]?.b.p || hears().filter((p) => p.d < 25)[F.n];
-          if (!o) break; // 加わる人が来るまで待つ
-          talk.bubble(o, pick(SAY[F.n]));
+          if (!join(['sho', 'hichiriki', 'tsuzumi'][F.n], SAY[F.n])) break; // 加わる人が来るまで待つ
           fue.join(++F.n);
           if (F.n === 1) bus.emit('deed', { k: 'hayashi' });
         }
@@ -428,11 +455,21 @@ function show(eye) {
   if (!A) return kick != null && sugata.act({ clip: 'kemari', t: kick, smile: true });
   if (A.k !== 'odori') {
     const c = C[AS[A.k]];
-    if (c) sugata.act({ clip: AS[A.k], t: LONG[A.k] ? min(A.t, c.hold) : A.t, smile: A.k === 'wave' });
-    if (A.k === 'fue') held(b);
+    if (A.k === 'fue') {
+      // 構えたあとは、曲に合わせて体をゆらしながら吹く（今の版と同じ）
+      const L = C.fueLoop;
+      A.face ??= eye.yaw + 0.55; // 笛と手が見えるように、こちらを向く
+      sugata.act({ ...(A.t < c.hold ? { clip: 'fue', t: A.t } : { clip: 'fueLoop', t: (A.t - c.hold) / L.dur }), yaw: A.face });
+      held(b);
+    } else if (c) sugata.act({ clip: AS[A.k], t: LONG[A.k] ? min(A.t, c.hold) : A.t, smile: A.k === 'wave' });
     return;
   }
   const c = C['dance' + O.tune] || C.dance0;
+  if (sugata.kumo()) {
+    // 土蜘蛛の踊りは、爪と顔で見せる。うしろからでは腹に隠れるので、こちらを向く
+    O.face ??= eye.yaw + 0.45;
+    return sugata.act({ clip: 'dance0', t: O.x % c.dur, smile: true, fix: true, yaw: O.face });
+  }
   sugata.act({ clip: C['dance' + O.tune] ? 'dance' + O.tune : 'dance0', t: O.x % c.dur, smile: true, fix: true });
   // 曲の途中で一回りする
   const sp = c.spin;
@@ -440,25 +477,70 @@ function show(eye) {
   sugata.face(O.face + (sp ? ease(sp[0], sp[1], O.x % c.dur) * PI * 2 : 0));
   fan(b, c.fan, O.x % c.dur);
 }
-// 笛を、両手の間に渡す
+// 笛を持つ所（今の版の heianRobotFueTick）：鉄は両手首のあいだ、鞠は口もとから左手の指の先、土蜘蛛は口もとから遠いほうの掌
 const P1 = new THREE.Vector3(),
   P2 = new THREE.Vector3();
+let rod = null;
 function held(b) {
-  if (!pipe) return;
+  if (!rod) {
+    rod = new THREE.Group();
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), new THREE.MeshLambertMaterial({ color: 0x9a6a34 }));
+    tube.castShadow = true;
+    rod.add(tube);
+    for (let k = 0; k < 5; k++) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.026, 12), new THREE.MeshLambertMaterial({ color: 2759958 }));
+      band.position.y = -0.38 + k * 0.19;
+      rod.add(band);
+    }
+    scene.add(rod);
+  }
   const m = b.part,
-    [r, l] = m.palms;
-  if (m.mouth[0] == null || l == null) return;
-  pipe.visible = A.t > 0.35 && b.mesh.visible;
-  dou.point(b, r, ...b.mid[r], P1);
-  dou.point(b, l, ...b.mid[l], P2);
-  dou.point(b, m.head, ...b.mid[m.mouth[0]], V);
-  const c = P1.clone().add(P2).multiplyScalar(0.5);
-  pipe.position.copy(V).add(c).multiplyScalar(0.5);
-  pipe.scale.setScalar(1.6);
-  pipe.quaternion.setFromUnitVectors(X1, c.sub(V).normalize());
+    u = b.scale, // 今の版の長さの単位が、何mか
+    at = (k, out) => dou.point(b, k, ...b.mid[k], out),
+    side = (list, s) => list.filter((k) => b.mid[k][0] * s > 0);
+  let r = 1.5; // 太さと先の長さは、今の版より大きくしてある（手に隠れて見えなかった）
+  if (b.kind === 'kumo') {
+    at(m.head, V);
+    const [p, q] = m.palms.map((k) => at(k, new THREE.Vector3())),
+      far = p.distanceTo(V) > q.distanceTo(V) ? p : q,
+      d = far.clone().sub(V);
+    d.y *= 0.35;
+    d.normalize();
+    P1.copy(V).addScaledVector(d, 1.3 * u);
+    P2.copy(far).addScaledVector(d, 15 * u);
+    r = 0.95;
+  } else if (b.kind === 'mari') {
+    const grip = (s) => {
+        const c = new THREE.Vector3(),
+          f = side(m.fingers, s);
+        for (const k of f) c.add(at(k, V));
+        return c.divideScalar(f.length).add(at(side(m.palms, s)[0], V)).multiplyScalar(0.5);
+      },
+      a = grip(1),
+      c = grip(-1);
+    dou.point(b, m.face, 0, 95.6, 20.1, P1);
+    P2.copy(c).addScaledVector(V.copy(c).sub(a).normalize(), 15 * u);
+  } else {
+    // 両手のつまんだ所を通す。口から遠いほうへ長く出す
+    const nip = (k, out) => at(side(m.palms, k)[0], out).add(at(side(m.fingers, k)[0], V)).multiplyScalar(0.5);
+    nip(1, P1);
+    nip(-1, P2);
+    at(m.head, V);
+    if (P2.distanceTo(V) < P1.distanceTo(V)) V.copy(P1), P1.copy(P2), P2.copy(V);
+    V.copy(P2).sub(P1).normalize();
+    P1.addScaledVector(V, -9 * u);
+    P2.addScaledVector(V, 16 * u);
+  }
+  const L = P1.distanceTo(P2);
+  rod.visible = A.t > 0.45 && b.mesh.visible && L > 0.01;
+  rod.position.copy(P1).add(P2).multiplyScalar(0.5);
+  rod.scale.set(r * u, L, r * u);
+  rod.quaternion.setFromUnitVectors(Y1, V.copy(P2).sub(P1).normalize());
+  hayashi.sing(rod.visible && P2, T);
 }
-const X1 = new THREE.Vector3(1, 0, 0);
+const Y1 = new THREE.Vector3(0, 1, 0);
 function flute(k, t) {
+  if (sugata.out()) return; // うしろから見ている時は、体が笛を持つ（held）
   if (!pipe) {
     pipe = new THREE.Group();
     const bam = new THREE.MeshLambertMaterial({ color: 0xa8894a }),

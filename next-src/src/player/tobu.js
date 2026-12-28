@@ -140,6 +140,15 @@ export function loosen() {
   const q = leap.loose(A.leap);
   Object.assign(A, { leap: null, vy: q.vy, go: q.go, wing: null, from: Math.hypot(...q.go) });
 }
+// 跳んでいる間に、押した向きへ一気に加速する。鞠の童は、そのまま滑るように飛び、鉄の童は、低く遠くへ跳ぶ
+export function dash(ux, uz, v) {
+  if (!A || A.on) return;
+  loosen();
+  const k = max(v * 0.85, hypot(...(A.go || [0, 0])));
+  Object.assign(A, { go: [ux * k, uz * k], from: max(A.from || 0, v), wing: null, glide: sugata.mari(), vy: max(A.vy, sugata.mari() ? 1.6 : 0.6) });
+  if (sugata.mari()) sugata.boing(-0.09, 13, 4.5);
+  bus.emit('sfx', { k: sugata.mari() ? 'mari.fuku' : 'uku.on' });
+}
 // 背のロケットの炎の強さ（0〜1）：上がる間は強く、降りる間は細く
 export const thrust = () => (!A || A.on ? 0 : A.vy > 0 || held ? 1 : 0.45);
 export const footY = () => (A ? A.y : null);

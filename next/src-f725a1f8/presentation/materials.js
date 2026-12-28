@@ -94,19 +94,19 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     see: false,
     head: `vec3 wayOf(float s,float L,float R){float per=2.*L+6.28318*R,q=mod(s,per);
     if(q<L)return vec3(R,q-L*.5,0.);if(q<L+3.14159*R){float a=(q-L)/R;return vec3(R*cos(a),L*.5+R*sin(a),-a);}if(q<2.*L+3.14159*R)return vec3(-R,L*.5-(q-L-3.14159*R),-3.14159);float a=(q-2.*L-3.14159*R)/R;return vec3(-R*cos(a),-L*.5-R*sin(a),-3.14159-a);}
-    uniform vec4 uAct;uniform vec4 uDance;uniform vec4 uNori;uniform float uDanceP;uniform float uBeat;uniform vec4 uYako;uniform vec4 uCar[4];uniform float uKumo;uniform vec4 uHalt[4];uniform vec4 uPace[4];
+    uniform vec4 uAct;uniform vec4 uDance;uniform vec4 uNori;uniform float uDanceP;uniform float uActR;uniform float uBeat;uniform vec4 uYako;uniform vec4 uCar[4];uniform float uKumo;uniform vec4 uHalt[4];uniform vec4 uPace[4];
     void bendAt(inout vec3 p,inout vec3 n,float y0,float a){float c=cos(a),s=sin(a),y=p.y-y0,z=p.z;p.y=y0+y*c-z*s;p.z=y*s+z*c;n.yz=vec2(n.y*c-n.z*s,n.y*s+n.z*c);} /* 高さ y0 で前へ折る（腕は、前へ上げる向きが負） */` + 'uniform vec3 uEye;uniform vec4 uStop;attribute vec4 iW;attribute vec4 iC;attribute vec2 iW2;varying vec3 vR;uniform float uRain;',
     move: `vR=iC.rgb;bool held=distance(instanceMatrix[3].xz,uStop.xy)<.02;float hl=0.,pc=1.;{float a=iC.a>2.?iC.a-2.:iC.a-1.2;int i=int(a*100.+.5)-1;if(a<.2&&i>=0&&i<16){hl=uHalt[i/4][i%4];pc=uPace[i/4][i%4];}} /* 土蜘蛛を恐れて止まる牛車とお供 */ float s=iW.x*(uT-(held?uStop.z:0.)-hl-iW2.y*step(iC.a,1.5)+iW.z*400.),L=iW.y,R=iW.w,hd,ak=0.,at=0.;vec2 c;bool still=iC.a>2.5;
     float nk=0.,nt=0.;if(uT>uNori.z&&(iC.a<1.1||(still&&iC.a<3.15&&iW.x<.01))){ // 笛や踊りにのる人：45m までの人が、近い順に足を止めて、こちらを向く（body.js の noriAt() と同じ式）
       vec3 w0=still?vec3(0.):wayOf(iW.x*(uNori.z-iW2.y+iW.z*400.),L,R);float d=distance((instanceMatrix*vec4(w0.x,0.,w0.y,1.)).xz,uNori.xy);nt=uT-uNori.z-d*.06-fract(iW.z*7.13)*3.;
       if(d<45.&&nt>0.){if(!still)s-=iW.x*nt;nk=smoothstep(0.,1.2,nt)*(1.-smoothstep(0.,1.,uT-uNori.w));}}
-    if(uAct.w>.5&&!held&&(iC.a<1.5||(still&&iC.a<3.5))){ // しぐさに返す人：16m までの人が、近い順に少しずつ遅れて返す。その間は足を止め、あとで少し急いで追いつく
-      vec3 w0=still?vec3(0.):wayOf(iW.x*(uAct.z-iW2.y+iW.z*400.),L,R);vec2 o0=(instanceMatrix*vec4(w0.x,0.,w0.y,1.)).xz;float d=distance(o0,uAct.xy),D=uAct.w<1.5?1.7:2.2;at=uT-uAct.z-.15-d*.03-fract(iW.z*5.3)*.35;
-      if(d<45.&&at>0.){if(nk<=0.)s-=iW.x*(at<D?at:max(0.,2.*D-at));ak=smoothstep(0.,.35,at)*(1.-smoothstep(D-.5,D,at));}}
+    if(uAct.w>.5&&!held&&(iC.a<1.5||(still&&iC.a<3.5))){ // しぐさに返す人：近い人から順に、波のように返していく（お辞儀は1秒に約40m）。その間は足を止め、あとで少し急いで追いつく
+      vec3 w0=still?vec3(0.):wayOf(iW.x*(uAct.z-iW2.y+iW.z*400.),L,R);vec2 o0=(instanceMatrix*vec4(w0.x,0.,w0.y,1.)).xz;float d=distance(o0,uAct.xy),D=uAct.w<1.5?1.7:2.2;at=uT-uAct.z-d*(uAct.w<1.5?.024:.014)-fract(iW.z*5.3)*(uAct.w<1.5?.1:.35);
+      if(d<uActR&&at>0.){if(nk<=0.)s-=iW.x*(at<D?at:max(0.,2.*D-at));ak=smoothstep(0.,.35,at)*(1.-smoothstep(D-.5,D,at));}}
     {vec3 w=wayOf(s,L,R);c=w.xy;hd=w.z;}
     if(iC.a<1.5&&fract(iW.z*7.31)>mix(1.,.4,uRain))P=vec3(0.); // 雨の日は、名前のない通行人が4割に減る。だれが残るかは body.js の indoors() と同じ式（名前のある人は予定の rain の段）
     bool own=iC.a>2.5;if(own){c=vec2(0.);hd=0.;} // iC.a：1=人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人用。位置と向きは行列で決める）
-    float dh=fract(iW.z*7.13),dk=!held?nk*smoothstep(0.,.8,uT-uDance.z-dh*14.)*(1.-smoothstep(0.,.8,uT-uDance.w))*step(dh,uDanceP):0.; /* つられて踊る（body.js の dancing() と同じ式） */
+    float dh=fract(iW.z*7.13),dk=!held&&!(still&&iW2.x>7.5)?nk*smoothstep(0.,.8,uT-uDance.z-dh*14.)*(1.-smoothstep(0.,.8,uT-uDance.w))*step(dh,uDanceP):0.; /* つられて踊る（body.js の dancing() と同じ式） */
     float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x)*pc;int id=int(aM+.5);if((id==35||id==36)&&(uRain<.15||iC.a>1.1||iW.x<.01||fract(iW.z*13.7)>.7||(id==36&&fract(iW.z*29.3)>.5)))P=vec3(0.); /* 笠と蓑は、雨の日に道を行く人だけ（body.js の rainwear） */
     if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
@@ -117,6 +117,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     if(nk>0.){ // 音楽にのる：はじめは小さく体を揺らし、だんだん大きく。そのうち、うなずく人・手拍子をする人が出る
       float g=nk*(1.-dk)*(1.-ak)*mix(.3,1.,smoothstep(1.,13.,nt)),m=uBeat*3.14159+dh*.9,q=fract(dh*53.),e=smoothstep(6.+dh*8.,9.+dh*8.,nt)*g;bool arm=id==40||id==41;float sd=id==40?-1.:1.;
       sw*=1.-nk;
+      if(still&&iW2.x>7.5)arm=false;
       if(arm&&q<.5){bendAt(P,objectNormal,.97,-1.3*e);P.x-=sd*(.1+.14*pow(abs(cos(m)),3.))*clamp((P.z-.05)*3.2,0.,1.)*e;}
       else if(arm&&q>.8)bendAt(P,objectNormal,.97,-(.5+.35*sin(m)*sd)*e);
       if(P.y>1.18)bendAt(P,objectNormal,1.18,(.05+.16*abs(sin(m)))*g);
@@ -128,7 +129,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
       if(P.y>.55)bendAt(P,objectNormal,.55,(.06+.05*cos(m*2.))*dk);
       float ty=(st>1.5?6.28318*smoothstep(.55,1.,fract(uBeat/8.+dh*3.)):.32*s1)*dk,tc=cos(ty),ts=sin(ty);P.xz=vec2(P.x*tc+P.z*ts,-P.x*ts+P.z*tc);objectNormal.xz=vec2(objectNormal.x*tc+objectNormal.z*ts,-objectNormal.x*ts+objectNormal.z*tc);
       P.y+=hop*dk;P.x+=(st>.5&&st<1.5?.13:.06)*s1*dk;}
-    if(still&&iC.a<3.5&&iW2.x>.5&&ak<=0.&&dk<=0.){ // 仕事のしぐさ（people/itonami.js）。1 かがんで洗う・炊く 2 掃く 3 槌を打つ・縄を引く 4 立ち話 5 矛で突く 6 手もとの仕事 7 荷を担ぐ
+    if(still&&iC.a<3.5&&iW2.x>.5&&ak<=0.&&dk<=0.){ // 仕事のしぐさ（8 笛・笙・篳篥を吹く 9 鼓を打つ。story/hayashi.js）（people/itonami.js）。1 かがんで洗う・炊く 2 掃く 3 槌を打つ・縄を引く 4 立ち話 5 矛で突く 6 手もとの仕事 7 荷を担ぐ
       float w=uT*(.85+.3*fract(iW.z*3.7))+iW.z*60.;int k=int(iW2.x+.5);bool arm=id==40||id==41;float sd=id==40?-1.:1.,up=step(.4,P.y);
       if(k==1){if(arm)bendAt(P,objectNormal,.97,-.75-.3*sin(w*4.+sd*.4));if(P.y>.5)bendAt(P,objectNormal,.5,.42+.06*sin(w*4.));}
       else if(k==2){if(arm)bendAt(P,objectNormal,.97,-.75);if(up>.5){bendAt(P,objectNormal,.6,.16);float a=.38*sin(w*2.4),c=cos(a),s=sin(a);P.xz=vec2(P.x*c+P.z*s,-P.x*s+P.z*c);objectNormal.xz=vec2(objectNormal.x*c+objectNormal.z*s,-objectNormal.x*s+objectNormal.z*c);}}
@@ -137,6 +138,8 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
       else if(k==5){float a=max(0.,sin(w*1.7));a*=a;if(arm)bendAt(P,objectNormal,.97,-1.05-.35*a);if(up>.5){P.z+=.2*a*(P.y-.2);}}
       else if(k==6){if(arm)bendAt(P,objectNormal,.97,-.95-.08*sin(w*(id==40?5.:1.3)));if(P.y>.7)bendAt(P,objectNormal,.7,.2+.05*sin(w*.8));}
       else if(k==7&&id==40)bendAt(P,objectNormal,.97,-2.5);
+      else if(k==8&&arm){bendAt(P,objectNormal,.97,-2.2);P.x-=sd*.21*clamp((P.y-1.)*4.,0.,1.);}
+      else if(k==9&&arm){float b=pow(abs(cos(uBeat*3.14159)),4.);bendAt(P,objectNormal,.97,id==40?-2.0:-1.25-.45*(1.-b));P.x-=sd*(id==40?.02:.2)*clamp((P.z-.05)*3.,0.,1.);}
     }
     if(iC.a<1.5||own)P.y+=abs(sw)*.03;float fd=held&&uStop.w>-9.?uStop.w-atan(instanceMatrix[2].x,instanceMatrix[2].z):hd;if(ak>0.){vec2 e=uAct.xy-(instanceMatrix*vec4(c.x,0.,c.y,1.)).xz;float t=atan(e.x,e.y)-atan(instanceMatrix[2].x,instanceMatrix[2].z)-hd;fd=hd+atan(sin(t),cos(t))*ak;}else if(nk>0.&&!held){vec2 e=uNori.xy-(instanceMatrix*vec4(c.x,0.,c.y,1.)).xz;float t=atan(e.x,e.y)-atan(instanceMatrix[2].x,instanceMatrix[2].z)-hd;fd=hd+atan(sin(t),cos(t))*nk;}float ch=cos(fd),sh=sin(fd); /* 話している間はこちらを向く */ P.xz=vec2(P.x*ch+P.z*sh,-P.x*sh+P.z*ch);objectNormal.xz=vec2(objectNormal.x*ch+objectNormal.z*sh,-objectNormal.x*sh+objectNormal.z*ch);P.xz+=c;P.y+=c.y*iW2.x;
     if((iC.a<1.5||(own&&iC.a<3.15))&&iW.x>.01){vec3 o=(instanceMatrix*vec4(c.x,c.y*iW2.x,c.y,1.)).xyz-uEye;if(abs(o.y)<3.&&dot(o.xz,o.xz)<mix(25.,400.,uKumo*step(iC.a,1.1)+uKumo*step(1.5,iC.a))){float ku=uKumo*(iC.a>1.1&&iC.a<1.5?0.:1.); /* 牛車のお供は、車のそばを離れない */ ch=cos(hd);sh=sin(hd);vec2 rt=vec2(ch,-sh);vec3 r3=(instanceMatrix*vec4(rt.x,0.,rt.y,0.)).xyz,f3=(instanceMatrix*vec4(sh,0.,ch,0.)).xyz;float sc=length(r3),e=dot(o.xz,r3.xz)/sc,a=dot(o.xz,f3.xz)/sc;P.xz+=rt*(e<0.?-1.:1.)*max(0.,mix(1.05,3.4,ku)-abs(e))*(1.-smoothstep(mix(1.2,3.,ku),mix(4.,16.,ku),abs(a)))/sc;}} // 歩く人は、行く手にこちらがいたら脇へよける（body.js の aside() と同じ式）

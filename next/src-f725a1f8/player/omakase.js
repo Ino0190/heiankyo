@@ -194,6 +194,26 @@ export async function stand(x, z) {
     q = k < 0 ? snap(m, x, z) : k;
   return q < 0 ? null : at(m, q);
 }
+// (x, z) まで歩いて行く道の長さ(m)。most より遠回りなら、または道が無ければ null（鞠の童が、跳び越えるか、門をくぐるかを決める。yubi.js）
+export async function along(eye, x, z, most) {
+  const m = await need(),
+    a = snap(m, eye.x, eye.z),
+    b = snap(m, x, z, 4);
+  if (a < 0 || b < 0) return null;
+  const L = await find(m, a, b, false, 60000);
+  if (!L) return null;
+  let s = 0,
+    i = 0;
+  while (i < L.length - 1) {
+    let j = i + 1;
+    for (let q = 64; q >= 1; q >>= 1) while (j + q < L.length && sight(m, L[i], L[j + q], false)) j += q;
+    const [ax, az] = at(m, L[i]),
+      [bx, bz] = at(m, L[j]);
+    s += hypot(bx - ax, bz - az);
+    i = j;
+  }
+  return s <= most ? s : null;
+}
 export const on = () => !!O;
 export const gait = () => O?.fast || 0;
 let end = null; // 地図・指した所へ歩くのが終わったわけ：'arrive' 着いた・'air' 跳んだ・'moved' 自分で動いた・'none' 道が無い

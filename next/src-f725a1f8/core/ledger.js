@@ -27,7 +27,7 @@ export const VIEWS = {
   空: { x: -150, z: 5230, up: 330, yaw: 0.05, pitch: -0.19, fov: 48, fly: true },
 };
 export const LOD = { near: 110, mid: 620, ditch: 460 }; // 建物の「近」「中」に替える距離。ditch＝堀や側溝を、地面をくり抜いて見せる距離（その先は水の色で塗る。mid より近くする）
-export const TALK = { reach: 3, bubbles: 5, bubbleSec: 6 }; // 話せる距離(m)・吹き出しの同時の数・出ている秒
+export const TALK = { reach: 3, bubbles: 8, bubbleSec: 6 }; // 話せる距離(m)・吹き出しの同時の数・出ている秒
 export const EAVES = { reach: 70, fine: 22, step: 4 }; // 軒先の瓦を描く距離、細かい形にする距離、詰め直すまでに動く距離
 export const TREES = { near: 90, mid: 420, willow: 45, dot: 1400 }; // 木はどの距離でも今の版の形（葉の板を組んだ木）で描く（井内さん 2026-12-27「樹木は元のほうがいい」）。near まで＝そのまま、mid まで＝板の数を減らして1枚を大きく、dot まで＝さらに少なく、その先＝板数枚。willow＝柳だけは、この距離から先を新しい土台の柳にする（今の版の柳は1本 3,600 三角形と重い）
 export const PERSON = { near: 40, named: 45, mid: 160, far: 900, reach: 260 }; // 人の姿を替える距離(m)。near＝今の版の姿（群衆。建物の見えない分を描かなくしたので、25m から延ばした）、named＝名前のある人の今の版の姿（人数が少ない）、reach＝名前のある人を描く距離
