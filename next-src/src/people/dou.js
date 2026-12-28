@@ -1,4 +1,4 @@
-import { THREE, min, max, floor, bytes, col as hex } from '../core/core.js';
+import { THREE, sin, cos, min, max, floor, bytes, col as hex } from '../core/core.js';
 import { dress } from '../environment/air.js';
 import { base } from '../presentation/materials.js';
 import { scene } from '../presentation/scatter.js';
@@ -18,7 +18,7 @@ else if(vT<4.5)${SWIRL('26.', '82.2', '40.', '53.2')}else if(vT<5.5)${SWIRL('14.
 float w=max(fwidth(s),1e-4);C=mix(vT>5.5?${v3(0xb9c0ca)}:${v3(0xf3dcc0)},${v3(0xe35e31)},smoothstep(-w,w,s));
 if(vT>5.5){float n=60.7-p.y,wn=max(fwidth(n),1e-4);C=mix(C,${v3(0x3a3f47)},smoothstep(-wn,wn,n));}
 if(vT<1.5&&p.z>0.){float dm=7.55-length(p.xy-vec2(-13.5,69.)),wm=max(fwidth(dm),1e-4);C=mix(C,${v3(0x15171c)},smoothstep(-wm,wm,dm));}}`;
-// 土蜘蛛の塗り分け：前の体・腹・六本の脛の縞（今の版の LINE_TONE_S の split・splitB・stripe の式と数のまま）
+// 土蜘蛛の塗り分け：前の体・腹・六本の脛の縞（今の版の RINGTONE_S の split・splitB・stripe の式と数のまま）
 const num = (v) => (+v).toFixed(5),
   kumoPaint = (bones) => {
     let out = `if(vT>.5){vec3 p=vL*uUnit;float s=0.;`;
@@ -34,11 +34,61 @@ const num = (v) => (+v).toFixed(5),
     });
     return out + `float w=max(fwidth(s),1e-4);C=mix(${v3(0xece4d0)},${v3(0xebb446)},smoothstep(-w,w,s));}`;
   };
-// 胸の計器：へこみの奥で、緑の光がゆっくり明滅する（色・速さ・目盛りは今の版の tinRobotMeterGlow のまま）
-const METER = `vec3 meter=vec3(0.);if(vM>6.5&&vM<7.5){vec2 q=(vL.xy*uUnit-uMeter.xy)/uMeter.z;float r=length(q),a=atan(q.y,q.x),k=clamp(.5+.5*sin(uT*2.4)*(.8+.2*sin(uT*7.3+1.1)),0.,1.),w=fwidth(r)+.015;
-vec3 g=mix(${v3(0xeaffef)},${v3(0x6cf29a)},smoothstep(.0,.22,r));g=mix(g,${v3(0x1c8a44)},smoothstep(.35,.8,r));g=mix(g,${v3(0x0b3a1c)},smoothstep(.8,1.,r));
+// 胸の計器：鉄の童は黄色で、土手に囲まれたへこみの奥が、控えめに光る（井内さん 2026-12-28）。鞠の童は、へこみの奥で、緑の光がゆっくり明滅する（色・速さ・目盛りは今の版の tinRobotMeterGlow のまま）
+const GAUGE = { mari: [0xeaffef, 0x6cf29a, 0x1c8a44, 0x0b3a1c, 0x0a2e17, 0x3fe07a, 1], tin: [0xfff0b8, 0xf6bd3a, 0x8f5d0c, 0x2c1a04, 0x2c1c04, 0xd99a1e, 0.62] }; // 中心から外への色4つ、暗い時・明るい時の光、強さ
+const METER = (c) => `vec3 meter=vec3(0.);if(vM>6.5&&vM<7.5){vec2 q=(vL.xy*uUnit-uMeter.xy)/uMeter.z;float r=length(q),a=atan(q.y,q.x),k=clamp(.5+.5*sin(uT*2.4)*(.8+.2*sin(uT*7.3+1.1)),0.,1.),w=fwidth(r)+.015;
+vec3 g=mix(${v3(c[0])},${v3(c[1])},smoothstep(.0,.22,r));g=mix(g,${v3(c[2])},smoothstep(.35,.8,r));g=mix(g,${v3(c[3])},smoothstep(.8,1.,r));
 float t=abs(fract(a*3.81972+.5)-.5)/3.81972*r,l=(1.-smoothstep(0.,w,t))*step(.76,r)*step(r,.88);l=max(l,1.-smoothstep(0.,w,abs(r-.62)));l=max(l,(1.-smoothstep(0.,w,min(abs(q.x),abs(q.y))))*step(r,.55));
-C=g*.4;meter=g*.3+mix(${v3(0x0a2e17)},${v3(0x3fe07a)},k)*(1.15-.5*r)+vec3(.8,1.,.85)*l*.35;}`;
+C=g*.4;meter=(g*.3+mix(${v3(c[4])},${v3(c[5])},k)*(1.15-.5*r)+${v3(c[0])}*l*.35)*${c[6].toFixed(2)};${c[6] < 1 ? 'float e=smoothstep(1.02,.72,r);C*=.35+.65*e;meter*=.25+.75*e;' : ''}}`;
+// 鉄の童の計器のまわりに、土手を付ける：外から盛り上がり、内がわは計器の面まで落ちこむ輪。計器と同じ動きに付いて動く
+function bank(H, { idx, pos, bone, nor, col, nv }) {
+  let v0 = 0;
+  const b = H.bones.find((q) => /^メーター盤/.test(q.name) || ((v0 += q.n), false));
+  if (!b) return { idx, pos, bone, nor, col, nv };
+  const lo = [1e9, 1e9, 1e9],
+    hi = [-1e9, -1e9, -1e9];
+  for (let i = v0; i < v0 + b.n; i++) for (let c = 0; c < 3; c++) (lo[c] = min(lo[c], pos[i * 3 + c])), (hi[c] = max(hi[c], pos[i * 3 + c]));
+  const cx = (lo[0] + hi[0]) / 2,
+    cy = (lo[1] + hi[1]) / 2,
+    R = (hi[0] - lo[0]) / 2,
+    z = hi[2],
+    // 断面 [半径, 高さ]（R に対する割合）：外の裾 → 丸い峰 → 内がわの落ちこみ
+    RING = [[1.38, -0.28], [1.37, 0.12], [1.33, 0.26], [1.25, 0.35], [1.16, 0.34], [1.08, 0.24], [1.02, 0.04], [0.98, -0.02]],
+    N = 40,
+    n = RING.length * (N + 1),
+    grow = (a, k, T) => {
+      const q = new T(a.length + n * k);
+      q.set(a);
+      return q;
+    },
+    P = grow(pos, 3, Int16Array),
+    O = grow(nor, 3, Int8Array),
+    K = grow(col, 3, Uint8Array),
+    J = grow(bone, 1, Float32Array),
+    tri = [];
+  RING.forEach(([r, h], i) => {
+    const [r0, h0] = RING[max(0, i - 1)],
+      [r1, h1] = RING[min(RING.length - 1, i + 1)],
+      l = Math.hypot(h1 - h0, r1 - r0) || 1,
+      nr = (h1 - h0) / l,
+      nz = -(r1 - r0) / l,
+      shade = hex(i > 5 ? 0x4a3a1c : 0x8b939d).toArray().map((v) => Math.round(Math.sqrt(v) * 255));
+    for (let a = 0; a <= N; a++) {
+      const k = nv + i * (N + 1) + a,
+        t = (a / N) * Math.PI * 2;
+      P.set([cx + cos(t) * R * r, cy + sin(t) * R * r, z + h * R].map((v) => max(-32767, min(32767, Math.round(v)))), k * 3);
+      O.set([cos(t) * nr * 127, sin(t) * nr * 127, nz * 127], k * 3);
+      K.set(shade, k * 3);
+      J[k] = bone[v0];
+      if (i && a < N) tri.push(k, k - N - 1, k + 1, k + 1, k - N - 1, k - N);
+    }
+  });
+  H.bones.push({ ...b, name: '計器の土手', n });
+  const I = new Uint32Array(idx.length + tri.length);
+  I.set(idx);
+  I.set(tri, idx.length);
+  return { idx: I, pos: P, bone: J, nor: O, col: K, nv: nv + n };
+}
 const all = new Map(); // tin・mari → 読み込んだ体
 export async function load(kind) {
   if (all.has(kind)) return all.get(kind);
@@ -51,20 +101,22 @@ async function read(kind) {
   const z = new Uint8Array(await new Response(new Blob([await bytes(`dou_${kind}.bin.gz`)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),
     n = new Uint32Array(z.buffer, 0, 1)[0],
     H = JSON.parse(new TextDecoder().decode(z.subarray(4, 4 + n))),
-    { nv, ni } = H,
+    { ni } = H,
     B = H.slots; // 動きの数。曲がる部品（胴・腕・脚）は6つずつ持つ
-  let o = 4 + n;
+  let o = 4 + n,
+    nv = H.nv;
   const cut = (T, len) => {
     const a = new T(z.buffer.slice(o, (o += len * T.BYTES_PER_ELEMENT)));
     return a;
   };
-  const idx = cut(Uint32Array, ni);
+  let idx = cut(Uint32Array, ni);
   let fr = cut(Float32Array, H.frames * B * 12),
     pos = cut(Int16Array, nv * 3),
     bone = Float32Array.from(cut(Uint16Array, nv), (v) => v / 256), // 動きの番号。小数は、次の動きとの間
     nor = cut(Int8Array, nv * 3),
-    col = cut(Uint8Array, nv * 3),
-    m = new Float32Array(nv),
+    col = cut(Uint8Array, nv * 3);
+  if (kind === 'tin') ({ idx, pos, bone, nor, col, nv } = bank(H, { idx, pos, bone, nor, col, nv }));
+  let m = new Float32Array(nv),
     tone = new Float32Array(nv), // 塗り分けの番号（TONE の順。0＝頂点の色のまま）
     face = kind === 'kumo' ? /^(右目|左目|口|[右左](笑い|閉じ|驚き|じと|困り)目|開いた口|驚き口|むっ口|困り口)\s/ : /^(目|閉じ目|笑い目|ピンチ目|口スリット|話す口|困り口)\s/,
     glow = H.bones.map((b) => (face.test(b.name) ? 9 : kind === 'kumo' ? (/ライトのレンズ|アンテナ球/.test(b.name) ? 3 : /テールランプ/.test(b.name) ? 4 : 0) : /^アンテナ球/.test(b.name) ? 6 : /^メーター( |盤)/.test(b.name) ? 7 : kind === 'mari' ? LAMP.find((q) => q[0].test(b.name))?.[1] || 0 : 0));
@@ -96,7 +148,7 @@ async function read(kind) {
 if(bu>.003){r0=mix(r0,texelFetch(uPose,ivec2(b0+3,0),0),bu);r1=mix(r1,texelFetch(uPose,ivec2(b0+4,0),0),bu);r2=mix(r2,texelFetch(uPose,ivec2(b0+5,0),0),bu);}
 P=vec3(dot(r0,p4),dot(r1,p4),dot(r2,p4));objectNormal=normalize(vec3(dot(r0.xyz,objectNormal),dot(r1.xyz,objectNormal),dot(r2.xyz,objectNormal))+vec3(0.,1e-5,0.));`,
       paint: `C*=C;${kind === 'mari' ? PAINT : kind === 'kumo' ? kumoPaint(H.bones) : ''}C*=.82;vec3 v0=normalize(cameraPosition-vW);float sp=max(dot(wn,normalize(v0+uSun)),0.);
-${METER}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.25*sin(uT*2.4))+vec3(1.,.42,.16)*uNight*1.1:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.53,.16)*vM*uNight*.75+C*vec3(1.,.8,.62)*.05*(1.-uNight)+uSunC*(pow(sp,${kind === 'tin' ? '26.)*.30' : '70.)*.22'});`,
+${METER(GAUGE[kind] || GAUGE.mari)}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.25*sin(uT*2.4))+vec3(1.,.42,.16)*uNight*1.1:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.53,.16)*vM*uNight*.75+C*vec3(1.,.8,.62)*.05*(1.-uNight)+uSunC*(pow(sp,${kind === 'tin' ? '26.)*.30' : '70.)*.22'});`,
       uni,
     }),
     mesh = new THREE.Mesh(g, mat);
@@ -136,6 +188,12 @@ ${METER}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.25*sin(uT*2.4))+vec3(1.,.42
     const q = H.unit / 32767 / 2;
     uni.uMeter.value.set((lo[0] + hi[0]) * q, (lo[1] + hi[1]) * q, (hi[0] - lo[0]) * q);
   });
+  // 名前の合う部品の、いちばんうしろの点
+  const end = (re) => {
+    let best = null;
+    for (let i = 0; i < nv; i++) if (re.test(H.bones[part[i]].name) && (!best || pos[i * 3 + 2] < best[2])) best = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], H.bones[part[i]].slot];
+    return best && { at: best[3], p: best.slice(0, 3).map((v) => (v / 32767) * H.unit) };
+  };
   steady(kind, H, fr, mid, ix);
   if (kind !== 'kumo') fr = ladder(H, fr, mid);
   if (kind === 'tin') brace(H, fr, mid);
@@ -149,6 +207,7 @@ ${METER}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.25*sin(uT*2.4))+vec3(1.,.42
     spin: 0, // 車輪の回り（player/sugata.js）
     wheels: (H.wheels || []).map((w) => ({ p: new THREE.Vector3(...w.p), d: new THREE.Vector3(...w.d).normalize(), at: ix(new RegExp('^' + w.key + '車輪')) })),
     mid,
+    silk: end(/^腹ポッド/), // 土蜘蛛のお尻の突起の先。糸を出す所
     legs,
     trunk: mid.map((q, i) => (onLeg.has(i) ? 0 : q[2] < -4 ? 2 : 1)), // 1＝前の体、2＝腹、0＝脚
     low: 0, // 速さで低く構える度合い

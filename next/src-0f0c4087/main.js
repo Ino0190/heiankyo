@@ -19,6 +19,7 @@ import * as props from './world/props.js';
 import * as laundry from './world/laundry.js';
 import * as body from './people/body.js';
 import * as life from './people/life.js';
+import * as kanjin from './people/kanjin.js';
 import * as light from './environment/light.js';
 import * as clock from './environment/clock.js';
 import * as season from './environment/season.js';
@@ -238,6 +239,7 @@ tick.every('使命の始まり', 500, (f) => monban.tick(f.eye), told);
 tick.every('引き止めている人', 0, (f) => body.tick(f.dt));
 tick.every('名前のある人', 0, (f) => cast.tick(f.cam.position, clock.now().hour, (c) => clock.on(c))); // 予定の条件（東市の日・雨…）は clock.js が答える
 tick.every('置き物の場面', 0, (f) => setpiece.tick(f.now, f.dt, f.eye), told);
+tick.every('宮仕えの官人', 500, (f) => kanjin.tick(f.eye));
 tick.every('遠目の人', 500, (f) => toome.tick(f.eye, f.cam.position), told);
 tick.every('物語の人', 250, (f) => town.tick(f.eye, clock.now().hour), told);
 tick.every('羅城門の下の男', 1000, (f) => hama.tick(f.eye), told);
@@ -304,6 +306,7 @@ tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
 tick.every('ぶつかる', 0, (f) => butsukaru.tick(f.dt, f.eye, f.feet), told);
 tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru, tobu.tilt)); // しぐさ・飛ぶ所のあと
+tick.every('土蜘蛛の糸', 0, () => noboru.silk());
 tick.every('市の高札', 500, (f) => fuda.tick(f.eye), told);
 tick.every('町の出来事', 0, (f) => dekigoto.tick(f.dt, f.eye), told);
 tick.every('続きから', 1000, (f) => tsuzuki.tick(f.now));
@@ -340,6 +343,7 @@ await Promise.all([
 ]);
 treeshapes.bushes(green.yabu);
 await life.load();
+kanjin.load(life.crowd);
 await street.load(); // 町の声が人の一覧を読む前に、市の人を足しておく
 ikimono.load().catch((e) => console.error('生き物を読めません', e));
 mon.load().catch((e) => console.error('門の扉を読めません', e));

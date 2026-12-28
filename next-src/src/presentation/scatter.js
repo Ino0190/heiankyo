@@ -9,8 +9,8 @@ export const M4 = new THREE.Matrix4(),
   V = new THREE.Vector3(),
   V2 = new THREE.Vector3(),
   UP = new THREE.Vector3(0, 1, 0);
-// levels: [[形, この距離まで, 素材(省略可)], …]。形が null の段は描かない（近い所を、ほかの並びが受け持つ時）。each＝いつも1本ずつの距離で段を分ける。区画ごとに、画面での大きさに見合う形を1つだけ描く。o.c=[r,g,b] があれば1つずつの色（今の版の木の色むら）
-export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 0, wide = 400, real = false, join = 0, each = false } = {}) {
+// levels: [[形, この距離まで, 素材(省略可)], …]。形が null の段は描かない（近い所を、ほかの並びが受け持つ時）。each＝いつも1本ずつの距離で段を分ける。live＝away の付いた物を、その都度はぶく。区画ごとに、画面での大きさに見合う形を1つだけ描く。o.c=[r,g,b] があれば1つずつの色（今の版の木の色むら）
+export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 0, wide = 400, real = false, join = 0, each = false, live = false } = {}) {
   const map = new Map();
   for (const o of list) {
     const c = abs(o.x) < 175 ? cell : max(cell, wide),
@@ -66,6 +66,7 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
     // 広い区画（木）は、区画の中でも1本ずつの距離で段を分ける。区画ごとに1つだと、700m四方の木がみな、いちばん細かい形になる
     if (each || (!w && !ic && !real && ms.length > 1 && k.r > 150)) {
       k.each = mx.array;
+      k.items = os; // away の付いた物は描かない（people/kanjin.js）
       k.tint = ic?.array;
       if (w) k.walk = [['iW', w, 4], ['iC', c, 4], ['iW2', sl, 1]];
       for (const m of ms) {
@@ -78,6 +79,7 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
     made.push(k);
   }
   if (join && made.length) gather(made, geos.at(-1), levels.at(-1)[2] || mat, join);
+  if (live) made.forEach((k) => (k.live = true));
   CHUNKS.push(...made);
   return made; // off=true にすると描かない（閉まっている市の人）
 }
@@ -155,6 +157,7 @@ function deal(k, eye, z, d) {
     const A = k.each,
       n = k.ms.map(() => 0);
     for (let i = 0; i < A.length; i += 16) {
+      if (k.items[i / 16].away && k.live) continue;
       let l = last;
       if (!mid) {
         const r = hypot(A[i + 12] - eye.x, A[i + 13] - eye.y, A[i + 14] - eye.z) * z;

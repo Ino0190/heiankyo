@@ -4,7 +4,7 @@ import { scene } from '../presentation/scatter.js';
 import * as dou from '../people/dou.js';
 /* 童の小さな灯：触角の先の赤い玉と、胸のへこみの奥の計器に、にじむ光を重ねる（井内さん 2026-12-27「まだ光ってない」）
    部品そのものの明るさは people/dou.js。昼は弱く、夜は強い。体の陰に入れば隠れる */
-const KIND = { ball: { color: 0xff4a1c, size: 0.62, day: 0.75 }, meter: { color: 0x4dff96, size: 0.66, day: 0.6 } };
+const KIND = { ball: { color: 0xff4a1c, size: 0.62, day: 0.75 }, meter: { color: 0x4dff96, size: 0.66, day: 0.6 }, dial: { color: 0xffbe3c, size: 0.46, day: 0.28, night: 0.5 } }; // dial＝鉄の童の、黄色い計器
 let tex = null;
 const pool = [],
   P = new THREE.Vector3();
@@ -28,9 +28,9 @@ export function tick(body, yaw) {
   let n = 0;
   const night = U.uNight.value,
     t = U.uT.value;
-  for (const k in KIND)
+  for (const k of ['ball', 'meter'])
     for (const j of body.part[k] || []) {
-      const q = KIND[k];
+      const q = k === 'meter' && body.kind === 'tin' ? KIND.dial : KIND[k];
       let s = pool[n];
       if (!s) {
         tex ||= halo();
@@ -43,7 +43,7 @@ export function tick(body, yaw) {
       if (k === 'meter') (P.x += sin(yaw) * 0.14), (P.z += Math.cos(yaw) * 0.14); // へこみの口まで出す
       s.position.copy(P);
       s.material.color.set(q.color);
-      s.material.opacity = (q.day + (1 - q.day) * night) * (0.8 + 0.2 * sin(t * 2.4));
+      s.material.opacity = (q.day + ((q.night ?? 1) - q.day) * night) * (0.8 + 0.2 * sin(t * 2.4));
       s.scale.setScalar(q.size * (1 + 0.5 * night));
       s.visible = true;
     }
