@@ -70,8 +70,8 @@ function stray(h, roji) {
   return out;
 }
 export async function load() {
-  D = JSON.parse(new TextDecoder().decode(await gunzip('ikimono.json.gz')));
-  for (const k in D.geo) G[k] = shape(D.geo[k]);
+  const d = JSON.parse(new TextDecoder().decode(await gunzip('ikimono.json.gz')));
+  for (const k in d.geo) G[k] = shape(d.geo[k]);
   const h = (a, b, n = 0) => {
     const v = sin(a * 12.9898 + b * 78.233 + n * 37.719) * 43758.5453;
     return v - floor(v);
@@ -90,17 +90,17 @@ export async function load() {
   for (const k in CAP) M[k] = inst(G[k], CAP[k]);
   M.leg = inst(G.leg, CAP.dog * 4);
   // 市の雀（囲いの雀は、鶏と一緒に数える）
-  D.birds = [];
-  for (const cx of [7100, -7100]) for (let j = 0; j < 24; j++) D.birds.push([(cx + (h(cx, j, 14) - 0.5) * 1600) / 10, (33e3 + (h(33e3, j, 15) - 0.5) * 1600) / 10]);
-  for (const p of D.pens) for (let j = 0; j < p[2]; j++) D.birds.push([p[0] + (h(p[0] * 10, j, 10) - 0.5) * 1.6, p[1] + (h(p[1] * 10, j, 11) - 0.5) * 1.2]);
-  D.birds = D.birds.map(([x, z]) => ({ k: 'suzume', x, z, yaw: h(x, z, 12) * 6.28, ph: h(x, z, 13) * 6.28 }));
-  D.hens = D.pens.flatMap((p) => p.slice(3).map(([k, x, z, yaw, ph]) => ({ k, x, z, yaw, ph })));
-  D.beasts = D.town.map(([kind, mode, x, z, yaw, ph, coat, half]) => ({ k: kind === 'cat' ? 'cat' : mode === 'walk' ? 'dog' : 'lie', x, z, yaw, ph, coat: new THREE.Color(kind === 'cat' ? CATS[coat] : DOGS[coat]), half }));
-  D.beasts.push(...stray(h, await (await fetch('data/roji.json')).json()));
-  D.crows = D.karasu.map(([x, y, z, yaw], i) => ({ k: 'karasu', x, y, z, yaw, ph: i, ground: y - Y(x, z) < 1 }));
-  D.egrets = D.sagi.map(([x, y, z, yaw]) => ({ k: 'sagi', x, y, z, yaw, ph: x }));
+  d.birds = [];
+  for (const cx of [7100, -7100]) for (let j = 0; j < 24; j++) d.birds.push([(cx + (h(cx, j, 14) - 0.5) * 1600) / 10, (33e3 + (h(33e3, j, 15) - 0.5) * 1600) / 10]);
+  for (const p of d.pens) for (let j = 0; j < p[2]; j++) d.birds.push([p[0] + (h(p[0] * 10, j, 10) - 0.5) * 1.6, p[1] + (h(p[1] * 10, j, 11) - 0.5) * 1.2]);
+  d.birds = d.birds.map(([x, z]) => ({ k: 'suzume', x, z, yaw: h(x, z, 12) * 6.28, ph: h(x, z, 13) * 6.28 }));
+  d.hens = d.pens.flatMap((p) => p.slice(3).map(([k, x, z, yaw, ph]) => ({ k, x, z, yaw, ph })));
+  d.beasts = d.town.map(([kind, mode, x, z, yaw, ph, coat, half]) => ({ k: kind === 'cat' ? 'cat' : mode === 'walk' ? 'dog' : 'lie', x, z, yaw, ph, coat: new THREE.Color(kind === 'cat' ? CATS[coat] : DOGS[coat]), half }));
+  d.beasts.push(...stray(h, await (await fetch('data/roji.json')).json()));
+  d.crows = d.karasu.map(([x, y, z, yaw], i) => ({ k: 'karasu', x, y, z, yaw, ph: i, ground: y - Y(x, z) < 1 }));
+  d.egrets = d.sagi.map(([x, y, z, yaw]) => ({ k: 'sagi', x, y, z, yaw, ph: x }));
   // 名のある猫・街かどの犬と猫の親子
-  solo = D.solo.map((q, i) => {
+  solo = d.solo.map((q, i) => {
     const g = new THREE.Group(),
       m = new THREE.Mesh(shape(q.body), mat);
     m.castShadow = true;
@@ -121,6 +121,7 @@ export async function load() {
     scene.add(g);
     return { ...q, g, legs, half: /^街かど/.test(q.name) ? 0.7 : 0.9, i };
   });
+  D = d; // ぜんぶそろってから渡す。途中の一覧を tick() が読むと、足りない物で止まる（始まりの場面で空の上に止まった。井内さん 2026-12-28）
 }
 const MX = new THREE.Matrix4(),
   M2 = new THREE.Matrix4(),

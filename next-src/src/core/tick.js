@@ -6,6 +6,15 @@ const jobs = [];
 export function every(name, ms, fn, when = null) {
   jobs.push({ name, ms, fn, when, last: -1e9, n: 0, sum: 0, max: 0 });
 }
+// 1つの仕事がつまずいても、ほかの仕事と描画は続ける。つまずいた仕事の名と中身は、同じ物につき1度だけ知らせる
+const told = new Map();
+export function tell(name, e) {
+  const k = name + '：' + (e?.message ?? e),
+    n = told.get(k) || 0;
+  told.set(k, n + 1);
+  if (!n) console.error('仕事がつまずきました：' + name, e);
+}
+export const troubles = () => Object.fromEntries(told); // つまずいた仕事と、その回数
 // f = { now, dt, eye, cam, zoom, far }。main.js の frame() が1回ずつ呼ぶ
 // only: この名前の仕事だけ動かす（部屋の中にいる間）
 export function run(f, only) {
@@ -15,7 +24,11 @@ export function run(f, only) {
     if (f.now - j.last < j.ms) continue;
     j.last = f.now;
     const t = performance.now();
-    j.fn(f);
+    try {
+      j.fn(f);
+    } catch (e) {
+      tell(j.name, e);
+    }
     const c = performance.now() - t;
     j.n++;
     j.sum += c;

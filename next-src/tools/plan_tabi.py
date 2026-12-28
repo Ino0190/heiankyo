@@ -166,6 +166,11 @@ moto = json.load(gzip.open(MOTO)); res = dict(step=STEP)
 for key, west in (('east', False), ('west', True)):
     dirs, P, y, yaw, pit, marks, short, seg = tour(west); n = len(P); text = {c[1]: c[2] for c in moto[key]['cues']}; name = lambda i: '西市' if west and STOPS[i][0] == '東市' else STOPS[i][0]; cues = []
     for a, i, k, d in marks: q = name((i + 1) % len(STOPS)) + 'へ' if k else name(i); cues.append([round(a, 2), q, text[q]])
+    # 応天門の説明は、手前に立つ朱雀門が画面の下へ抜けてから出す。それまでは朱雀門の説明のまま（井内さん 2026-12-28「まだ朱雀門が見えてるのに応天門の説明が出る」）
+    # 4つ目の 'gate' は、門へ向き直してくぐる間の印。src/story/tabi.js が、ここでは急がない
+    g = next(m for m in marks if m[2] == 0 and STOPS[m[1]][0] == '応天門'); f = np.arange(int(g[0] / STEP), int((g[0] + g[3]) / STEP)); su = next(q for q in STOPS if q[0] == '朱雀門')
+    top = max(roof(su[1], su[2] + d) for d in range(-8, 13, 2)); down = np.arctan2(y[f] - top, P[f, 1] - (su[2] - 6)); out = (P[f, 1] < su[2] + 60) & ((down > 24 * math.pi / 180 - pit[f]) | (P[f, 1] < su[2] - 6)); at = f[np.flatnonzero(out)[0]] * STEP
+    i0 = next(i for i, c in enumerate(cues) if c[1] == '応天門へ'); cues[i0:i0 + 2] = [[cues[i0][0], '朱雀門', text['朱雀門'], 'gate'], [round(at, 2), '応天門', text['応天門'], 'gate']]; print('応天門の説明を出す所', round(at, 1), P[int(at / STEP)].round(), round(float(y[int(at / STEP)]), 1), '棟', round(top, 1))
     res[key] = dict(sec=round(n * STEP, 2), fov=48, cues=cues, cam=[round(float(v), k) for r in zip(P[:, 0], y, P[:, 1], yaw, pit) for v, k in zip(r, (2, 2, 2, 5, 5))])
     # ---- 検査：回り返し・速さ・向きの変わり方・屋根との間
     v = (np.roll(P, -1, 0) - P) / STEP; sp = np.linalg.norm(v, axis=1); hd = np.unwrap(np.arctan2(v[:, 0], -v[:, 1])); w = np.gradient(hd) / STEP; rate = np.degrees(np.hypot(np.gradient(yaw) * np.cos(pit), np.gradient(pit)) / STEP); bad = []
