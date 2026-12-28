@@ -463,6 +463,8 @@ export function silk() {
   thread.position.set(A.x, A.y + h / 2, A.z);
 }
 // 体の傾き：壁では頭を上に、軒裏ではさかさに、糸では頭を下に。屋根では、屋根の勾配に合わせる（角度は今の版の heianSpiderSurfaceTilt）
+// 屋根に乗っている時の、(x, z) の足もとの高さ。乗っていなければ null（脚を着ける所。sugata.js）
+export const foot = () => (C?.m === 'roof' ? (x, z) => footing(x, z, C.y)[0] : null);
 export function tilt(eye, yaw) {
   if (C?.m === 'wall') return { p: -1.43, r: 0, x: C.d, yaw: Math.atan2(C.d[0], C.d[1]) };
   if (C?.m === 'eave') return { p: -2.97, r: 0, up: TALL * 0.6, yaw: Math.atan2(C.d[0], C.d[1]) };

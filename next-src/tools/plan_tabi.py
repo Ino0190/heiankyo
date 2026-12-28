@@ -162,9 +162,26 @@ def tour(west):
         yaw[idx], pit[idx] = q, p; last = q[-1]
     turn = round((yaw[-1] - yaw[0]) / TAU) * TAU; ramp = np.arange(n) / n * (yaw[-1] + wrap(yaw[0] - yaw[-1]) - yaw[0]); yaw = smooth(yaw - ramp, 1.5) + ramp; pit = smooth(pit, 1.3)
     return dirs, P, y, yaw, pit, marks, short, seg
+# ---- 旅の終わり：船岡山の祠（src/world/hokora.js）を東から北へ回りこんで画面に収め、そこから真上へ上がって、都を北から見下ろす。そのあと、都を見たまま、東の空を通って全景へつなぐ
+# （井内さん 2026-12-28「最後、船岡山山頂の祠をちゃんと画角に入れて、そこから上昇し、平安京を北から俯瞰したい」）
+def finale(P, y, yaw, pit, marks):
+    from scipy.interpolate import PchipInterpolator
+    N = len(STOPS); a = next(m for m in marks if m[1] == N - 2 and m[2])[0]; i0 = int(a / STEP); i0 += int(np.flatnonzero(P[i0:, 1] < -600)[0]); sx, sz = 0, -2100; sy = Y(sx, sz); v = (P[i0, 1] - P[i0 - 1, 1]) / STEP
+    K = [(3, 74, 46, -1260), (6, 78, 40, -1720), (8.5, 72, 30, -1960), (11, 56, 19, -2072), (13.5, 37, 12, -2116), (16, 18, 9.6, -2130), (18.5, 5, 9, -2132), (21, 0, 9.2, -2132), (23.5, 0, 14, -2133), (26, 0, 42, -2142), (29.5, 0, 180, -2200), (34, 0, 620, -2430), (39.5, 0, 1400, -2820), (45, 0, 2100, -3120), (49, 60, 2420, -3200), (55, 1500, 2950, -2750), (61, 3500, 3500, -1050), (67, 5080, 3980, 1900)]
+    T = 71.5; h = [(k * STEP, *P[i0 + k], y[i0 + k]) for k in range(-8, 1)]; e = [(T + k * STEP, *P[k], y[k]) for k in range(0, 9)]
+    Q = np.array([(t, x, z, h_) for t, x, z, h_ in h] + [(t, sx + x, z, sy + u) for t, x, u, z in K] + e); tt = np.arange(0, T - 1e-9, STEP); f = PchipInterpolator(Q[:, 0], Q[:, 1:]); long = f(np.arange(-.8, T + .8, STEP)); g = np.exp(-.5 * (np.arange(-24, 25) * STEP / .8) ** 2); g /= g.sum()
+    pad = np.r_[np.c_[P[i0 - 40:i0], y[i0 - 40:i0]], f(tt), np.c_[P[:40], y[:40]]]; S = np.stack([np.convolve(pad[:, c], g, 'same') for c in range(3)], 1)[40:40 + len(tt)]; w = np.clip(np.minimum(tt, T - tt) / 1.5, 0, 1)[:, None]; S = f(tt) * (1 - w) + S * w
+    def aim(x, h_, z): d = np.c_[x - S[:, 0], h_ - S[:, 2], z - S[:, 1]]; return np.arctan2(-d[:, 0], -d[:, 2]), np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2]))
+    E = lambda u: np.clip(u, 0, 1) ** 2 * (3 - 2 * np.clip(u, 0, 1)); sh, city = aim(sx, sy + 2.6, sz), aim(0, Y(0, 2200), 2200)
+    yw = np.unwrap(sh[0]); yw += yaw[i0] + wrap(yw[0] - yaw[i0]) - yw[0]; yw = yaw[i0] + (yw - yaw[i0]) * E(tt / 5); cy = np.unwrap(city[0]); k = int(22 / STEP); cy += yw[k] + wrap(cy[k] - yw[k]) - cy[k]; yw = yw + (cy - yw) * E((tt - 20) / 4)
+    near = sh[1] * .45; pt_ = pit[i0] + (near - pit[i0]) * E((tt - 3) / 7); mid = np.maximum(city[1], -.62); pt_ = pt_ + (mid - pt_) * E((tt - 23) / 13) # 祠は画面の下寄りに置き、その向こうに宮と都が見えるようにする
+    ye = yaw[0] + wrap(yw[-1] - yaw[0]); n = len(tt); u = E((tt - (T - 5)) / 5); yw = yw + (yaw[0] + round((yw[-1] - yaw[0]) / TAU) * TAU - yw[-1]) * u; pt_ = pt_ + (pit[0] - pt_[-1]) * u
+    P2 = np.r_[P[:i0], S[:, :2]]; y2 = np.r_[y[:i0], S[:, 2]]; yaw2 = np.r_[yaw[:i0], yw]; pit2 = np.r_[pit[:i0], pt_]; t0 = i0 * STEP
+    low = [(round(float(q[2] - Y(q[0], q[1])), 1), round(float(t), 1)) for q, t in zip(S, tt)]; print('  船岡山: 地面からの高さの最小', min(low))
+    M = [m for m in marks if m[0] < a + .01][:-1] + [(a, N - 2, 1, t0 + 9 - a), (t0 + 9, N - 1, 0, 39), (t0 + 48, N - 1, 1, T - 48)]; return P2, y2, yaw2, pit2, M
 moto = json.load(gzip.open(MOTO)); res = dict(step=STEP)
 for key, west in (('east', False), ('west', True)):
-    dirs, P, y, yaw, pit, marks, short, seg = tour(west); n = len(P); text = {c[1]: c[2] for c in moto[key]['cues']}; name = lambda i: '西市' if west and STOPS[i][0] == '東市' else STOPS[i][0]; cues = []
+    dirs, P, y, yaw, pit, marks, short, seg = tour(west); P, y, yaw, pit, marks = finale(P, y, yaw, pit, marks); n = len(P); text = {c[1]: c[2] for c in moto[key]['cues']}; name = lambda i: '西市' if west and STOPS[i][0] == '東市' else STOPS[i][0]; cues = []
     for a, i, k, d in marks: q = name((i + 1) % len(STOPS)) + 'へ' if k else name(i); cues.append([round(a, 2), q, text[q]])
     # 応天門の説明は、手前に立つ朱雀門が画面の下へ抜けてから出す。それまでは朱雀門の説明のまま（井内さん 2026-12-28「まだ朱雀門が見えてるのに応天門の説明が出る」）
     # 4つ目の 'gate' は、門へ向き直してくぐる間の印。src/story/tabi.js が、ここでは急がない

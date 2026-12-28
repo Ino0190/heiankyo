@@ -19,6 +19,7 @@ import * as dou from '../people/dou.js';
 import { fan } from '../people/ogi.js';
 import * as yoru from './yoru.js';
 import * as hayashi from './hayashi.js';
+import { mark } from '../presentation/mado.js';
 import * as voices from './voices.js';
 import { late } from '../presentation/scatter.js';
 import { noriAt } from '../people/body.js';
@@ -484,11 +485,11 @@ let rod = null;
 function held(b) {
   if (!rod) {
     rod = new THREE.Group();
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), new THREE.MeshLambertMaterial({ color: 0x9a6a34 }));
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), mark(new THREE.MeshLambertMaterial({ color: 0x9a6a34 })));
     tube.castShadow = true;
     rod.add(tube);
     for (let k = 0; k < 5; k++) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.026, 12), new THREE.MeshLambertMaterial({ color: 2759958 }));
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.026, 12), mark(new THREE.MeshLambertMaterial({ color: 2759958 })));
       band.position.y = -0.38 + k * 0.19;
       rod.add(band);
     }

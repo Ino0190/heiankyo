@@ -1,3 +1,4 @@
+import { mark } from '../presentation/mado.js';
 import { THREE, sin, cos, min, max, floor, bytes, col as hex } from '../core/core.js';
 import { dress } from '../environment/air.js';
 import { base } from '../presentation/materials.js';
@@ -152,6 +153,7 @@ ${METER(GAUGE[kind] || GAUGE.mari)}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.
       uni,
     }),
     mesh = new THREE.Mesh(g, mat);
+  mark(mat); // 町の人の吹き出しは、この体の奥に隠れる
   mesh.customDepthMaterial = mat.userData.shadow;
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.frustumCulled = false;
@@ -215,7 +217,7 @@ ${METER(GAUGE[kind] || GAUGE.mari)}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.
     part: kind === 'kumo' ? { head: ix(/^顔の球/)[0], eyes: ix(/^[右左]目\s/), eyesAll: ix(/^([右左]目|[右左](笑い|閉じ)目)\s/), mouth: ix(/^口\s/), palms: ix(/^[右左]掌/), lens: ix(/^[右左]ライトのレンズ/), tail: ix(/^[右左]テールランプ/) } : { ball: ix(/^アンテナ球/), meter: ix(/^メーター( |盤)/),
       head: ix(/^頭\s/)[0], face: ix(/^顔パネル/)[0], torso: ix(/^胴\s/)[0], eyes: ix(/^目\s/), shut: ix(/^閉じ目/), smile: ix(/^笑い目/), mouth: ix(/^口スリット/), talk: ix(/^話す口/), lit: ix(/^(目|閉じ目|笑い目|ピンチ目|口スリット|話す口|困り口)\s/),
       jets: ix(/^ロケット/), // 鞠の童の背の筒（左右）
-      wrist: right(/^手首ブロック/), grip: [right(/^ジョー前/), right(/^中指/), right(/^薬指/)], palms: ix(/^ジョー前/), wrists: ix(/^手首ブロック/), fingers: ix(/^(ジョー後|中指|薬指)/),
+      wrist: right(/^手首ブロック/), grip: [right(/^ジョー前/), right(/^中指/), right(/^薬指/)], key: [ix(/^ゼンマイ円錐台/)[0], ...ix(/^ゼンマイ(軸|羽)/)], palms: ix(/^ジョー前/), wrists: ix(/^手首ブロック/), fingers: ix(/^(ジョー後|中指|薬指)/),
     },
   };
 }
@@ -383,6 +385,7 @@ if(e.w>0.){vec2 d=(e.xy/e.w-gl_Position.xy/gl_Position.w)*uRes;float l=length(d)
       fragmentShader: 'uniform vec3 uC;void main(){gl_FragColor=vec4(uC,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
     }),
     line = new THREE.Mesh(h, m);
+  mark(m);
   line.name = '外形線';
   line.frustumCulled = false;
   line.onBeforeRender = (r) => {
@@ -434,8 +437,22 @@ export function pose(o, clip, t, dt, face = {}) {
   o.blinking -= dt;
   if (o.blinking > 0 && o.now[P.eyes[0] * 12]) set(P.eyes, false), set(P.shut, true);
   if (face.smile) set(P.eyes, false), set(P.shut, false), set(P.smile, true);
+  if (o.kind === 'tin') windup(o, clip, dt);
   for (const j of P.lit) fwd(j, 1.9); // 顔の前の黒い板（今の版では半分すける）の、すぐ前に出して見せる
   o.tex.needsUpdate = true;
+}
+// 鉄の童の背中のゼンマイ：いつもゆっくり回る（井内さん 2026-12-28）。浮いて走る間は速く回る（今の版の keySpin）
+const KEY = { slow: 1, hover: 25 }, // 1秒に回る角度(rad)
+  KEY_Y = 66.2; // 軸の高さ（今の版の単位）
+function windup(o, clip, dt) {
+  const [base, ...turn] = o.part.key,
+    k = (o.keyRate ??= KEY.slow) + ((clip === 'hover' ? KEY.hover : KEY.slow) - o.keyRate) * min(1, dt * 4);
+  o.keyRate = k;
+  o.key = ((o.key || 0) + k * min(dt, 0.1)) % (Math.PI * 2);
+  if (base == null) return;
+  // 台は回らないので、台の動きに、軸のまわりの回りを足す
+  W2.makeTranslation(0, KEY_Y, 0).multiply(W1.makeRotationZ(o.key)).multiply(W3.makeTranslation(0, -KEY_Y, 0));
+  for (const j of turn) put(o.now, j * 12, get(o.now, base * 12, W1).multiply(W2));
 }
 // 土蜘蛛の体を低くする：車輪は地面に置いたまま、体を下げ、腿と脛をそのぶん曲げる。腹は、うしろを下げる
 const V = Array.from({ length: 8 }, () => new THREE.Vector3()),
@@ -470,6 +487,62 @@ function crouch(o) {
   o.trunk.forEach((k, j) => {
     if (k === 1) a[j * 12 + 7] -= down;
     else if (k === 2 && (a[j * 12] || a[j * 12 + 1] || a[j * 12 + 2])) put(a, j * 12, get(a, j * 12, W1).premultiply(belly));
+  });
+}
+// 土蜘蛛の脚を、足もとの瓦や棟に着ける：六本それぞれの真下の高さ h(x, z) に車輪を合わせ、腿と脛をそのぶん曲げる
+// 体は、六本の足の高さの平均に合わせて上げ下げする（井内さん 2026-12-28「棟を跨ぐ時に、脚が屋根や棟のどこかに着地しているように」）
+const F1 = new THREE.Matrix4(),
+  F2 = new THREE.Matrix4(),
+  UP = new THREE.Vector3();
+export function plant(o, h, dt) {
+  const a = o.now,
+    s = o.mesh.scale.x,
+    f = o.H.clips.idle.at * o.B * 12;
+  o.foot ??= o.legs.map((L) => ({ y: 0, rest: at3(o.fr.subarray(f), L.wheel, L.axle, V[0]).y }));
+  o.mesh.updateMatrixWorld();
+  F2.copy(o.mesh.matrixWorld).invert();
+  let sum = 0,
+    n = 0;
+  const want = o.legs.map((L, i) => {
+    if (!h || !L.thigh.length || L.knee == null) return 0;
+    const q = at3(a, L.wheel, L.axle, V[2]),
+      lift = max(0, q.y - o.foot[i].rest) * s; // 歩みで上げている分は、そのまま残す
+    q.applyMatrix4(o.mesh.matrixWorld);
+    const g = h(q.x, q.z),
+      d = g == null ? null : g + lift + o.foot[i].rest * s - q.y;
+    if (d == null || Math.abs(d) > 1.3) return 0; // 屋根の外：宙に浮かせておく
+    sum += d;
+    n++;
+    return d;
+  });
+  const body = n ? max(-0.4, min(0.4, sum / n)) : 0;
+  o.lifted = (o.lifted || 0) + (body - (o.lifted || 0)) * min(1, dt * 9);
+  if (!h && Math.abs(o.lifted) < 0.004 && o.foot.every((q) => Math.abs(q.y) < 0.004)) return;
+  o.mesh.position.y += o.lifted;
+  UP.set(0, 1, 0).transformDirection(F2).divideScalar(s); // 世界の上向き1mが、体の中ではどちらへどれだけか
+  const turn = (from, to, p, q, M) => M.makeTranslation(q.x, q.y, q.z).multiply(W2.makeRotationFromQuaternion(QQ.setFromUnitVectors(from, to))).multiply(W3.makeTranslation(-p.x, -p.y, -p.z));
+  o.legs.forEach((L, i) => {
+    if (!L.thigh.length || L.knee == null) return;
+    const q = o.foot[i];
+    q.y += (want[i] - o.lifted - q.y) * min(1, dt * 16);
+    if (Math.abs(q.y) < 0.004) return;
+    const [H0, K0, W0, T, K1, e, u, v] = V;
+    at3(a, L.thigh[0], L.hip, H0);
+    at3(a, L.knee, o.mid[L.knee], K0);
+    at3(a, L.wheel, L.axle, W0);
+    const l1 = H0.distanceTo(K0),
+      l2 = K0.distanceTo(W0);
+    e.copy(W0).addScaledVector(UP, q.y).sub(H0);
+    const d = max(Math.abs(l1 - l2) + 0.5, min(e.length(), l1 + l2 - 0.05)),
+      k = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    e.normalize();
+    T.copy(H0).addScaledVector(e, d);
+    u.subVectors(K0, H0).addScaledVector(e, -u.dot(e)).normalize(); // 膝は、いつもの側へ曲げる
+    K1.copy(H0).addScaledVector(e, k).addScaledVector(u, Math.sqrt(max(0, l1 * l1 - k * k)));
+    turn(u.subVectors(K0, H0).normalize(), v.subVectors(K1, H0).normalize(), H0, H0, F1);
+    for (const j of L.thigh) put(a, j * 12, get(a, j * 12, W1).premultiply(F1));
+    turn(u.subVectors(K0, W0).normalize(), v.subVectors(K1, T).normalize(), W0, T, F1);
+    for (const j of L.shin) put(a, j * 12, get(a, j * 12, W1).premultiply(F1));
   });
 }
 // 土蜘蛛の車輪を、進んだぶんだけ回す

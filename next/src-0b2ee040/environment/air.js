@@ -42,6 +42,7 @@ export const U = {
   uBeat: 0, // 踊りの拍（1＝手足が左右1回）
   uStop: new THREE.Vector4(1e9, 1e9, 0, -99), // 話していて引き止めている人（x・z＝形を置いた場所、z＝止めている秒、w＝向く方角）。people/body.js が書く
   uEye: new THREE.Vector3(), // 見ている目の位置（影の地図を描くときの cameraPosition は光の位置になるので、別に持つ）
+  uTreeZ: 1, // 望遠で寄っている度合い（木の形を決める距離に掛ける。presentation/scatter.js）
   uWillowNear: 45, // 柳はここまで（TREES.willow）
 };
 for (const k in U) U[k] = { value: U[k] };

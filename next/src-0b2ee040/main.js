@@ -3,7 +3,7 @@ import { $ } from './core/core.js';
 import * as eigo from './core/eigo.js';
 import { GATE_N, GATE_S, TREES, PERSON } from './core/ledger.js';
 import { U } from './environment/air.js';
-import { scene, pickLevels } from './presentation/scatter.js';
+import { scene, pickLevels, touring } from './presentation/scatter.js';
 import * as terrain from './world/terrain.js';
 import * as street from './people/street.js';
 import * as sound from './environment/sound.js';
@@ -70,9 +70,12 @@ import * as butsukaru from './player/butsukaru.js';
 import * as monban from './story/monban.js';
 import * as nenpyo from './story/nenpyo.js';
 import * as hata from './world/hata.js';
+import * as hokora from './world/hokora.js';
 import * as kagari from './world/kagari.js';
 import * as hana from './world/hana.js';
 import * as rokuga from './ui/rokuga.js';
+import * as mado from './presentation/mado.js';
+import * as oku from './presentation/oku.js';
 import * as yomawari from './people/yomawari.js';
 import * as hito from './story/hito.js';
 import * as machi from './story/machi.js';
@@ -117,8 +120,9 @@ import './ui/clock.js';
 let story = false; // 今の版の台詞を読み終えたか（画面が出たあとに読む）
 const T0 = performance.now(),
   { eye, view } = controls;
-const R = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' }),
+const R = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, alpha: true, stencil: true, powerPreference: 'high-performance' }),
   cam = new THREE.PerspectiveCamera(50, 1, 0.15, 24000);
+oku.use(R);
 R.toneMapping = THREE.ACESFilmicToneMapping;
 R.shadowMap.enabled = true;
 R.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -199,12 +203,13 @@ export function frame(now, still) {
   const room = yado.scene() || odou.scene();
   tick.run({ now, dt, eye, cam, zoom: z, far, feet, half }, meguri.on() ? (MEGURI ||= tick.except(meguri.REST)) : room ? INDOOR : null);
   if (room) R.toneMappingExposure = 1.05;
-  else pickLevels(cam, half);
+  else touring(!!eye.tour), pickLevels(cam, half);
   if (!room) kage.tick(R, eye, ground);
   R.info.reset();
   if (gekiga.on()) gekiga.render(R, room || scene, cam);
   else R.render(room || scene, cam);
   utsusu.after(R.domElement, eye);
+  mado.draw(R, talk.windows(gekiga.on() || rokuga.on()));
   stat.calls = R.info.render.calls;
   stat.tris = R.info.render.triangles;
   if (still) return;
@@ -354,6 +359,7 @@ kagari.load();
 toome.add({ d: PERSON.reach, high: true }, (h) => cast.far(h, (c) => clock.on(c)));
 toome.add((e) => (e.fly || (e.up || 0) >= 6 ? 0 : 65), itonami.far); // 65＝itonami.js の DRAW
 toome.add(160, town.far); // 160＝town.js の DRAW
+hokora.load();
 hata.load().catch((e) => console.error('旗を読めません', e));
 laundry.load().catch((e) => console.error('洗濯物を読めません', e)); // 都の姿には要らないので、待たない
 clock.setHour(clock.now().hour); // 保存した時刻（初めては卯の刻 6.8）

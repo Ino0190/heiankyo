@@ -178,7 +178,7 @@ export const voice = () => ({ k: koe, ...VOICES[koe], max: VOICES[koe].max - (in
 export const setVoice = (k) => ((koe = k), localStorage.setItem(KOE, k), k === 'many' || live.splice(0).forEach((b) => b.el.remove()));
 // ロボットの体の、画面の中の四角 [左, 右, 上, 下]。体が見えていない時は null
 const H = new THREE.Vector3();
-function bodyBox(eye, cam) {
+export function bodyBox(eye, cam) {
   if (!sugata.seen() || !sugata.out()) return null;
   const m = sugata.body().mesh.position,
     big = sugata.kumo(),
@@ -198,7 +198,7 @@ export function bubble(p, text, name) {
   el.textContent = call(text);
   if (name) el.prepend(Object.assign(document.createElement('b'), { textContent: name }));
   bubbles.append(el);
-  live.push({ p, el, w: el.offsetWidth / 2 + 6, h: el.offsetHeight, until: (clockNow || performance.now()) + Math.min(TALK.bubbleSec, 2.2 + text.length * 0.11) * 1000 });
+  live.push({ p, el, w: el.offsetWidth / 2 + 6, w0: el.offsetWidth, h: el.offsetHeight, until: (clockNow || performance.now()) + Math.min(TALK.bubbleSec, 2.2 + text.length * 0.11) * 1000 });
 }
 
 let hourNow = () => 12;
@@ -234,39 +234,50 @@ export function tick(now, eye, cam) {
   }
   btn.hidden = !near || !!open || !L;
   if (open && open.p.pos().distanceTo(V.set(at.x, open.p.pos().y, at.z)) > TALK.reach * 2.5 + (open.p.r || 0)) close(); // 離れたら閉じる
-  const body = live.length ? bodyBox(eye, cam) : null,
-    put = []; // このコマで置いた吹き出し
-  for (let i = live.length - 1; i >= 0; i--) {
-    const b = live[i];
-    if (now > b.until || b.p.hidden?.()) {
-      b.el.remove();
-      live.splice(i, 1);
-      continue;
-    }
-    const away = b.p.pos().distanceTo(cam.position);
+  place(now, eye, cam);
+}
+// 吹き出しを置く：話している人の頭の上に留める。ロボットをよけず、重なった所はロボットの奥に隠れる（presentation/mado.js）
+const shown = []; // 絵を透かして見せる所
+function place(now, eye, cam) {
+  const put = [];
+  shown.length = 0;
+  for (let i = live.length - 1; i >= 0; i--) if (now > live[i].until || live[i].p.hidden?.()) live.splice(i, 1)[0].el.remove();
+  for (const b of live) {
+    // 先に出た物から置く。あとから出た物は、重なればその上へ
+    const s = (b.s ??= b.p.pos().distanceTo(cam.position) > 14 ? 0.86 : 1); // 遠い人の声は、薄く小さく（出た時に決める）
     V.copy(b.p.pos()).y += b.p.up ?? 2.0; // up＝頭の上の高さ（座っている人・童は低い）
     V.project(cam);
-    const off = V.z > 1 || Math.abs(V.x) > 1.1 || Math.abs(V.y) > 1.1;
+    const x = (V.x * 0.5 + 0.5) * innerWidth,
+      y0 = (-V.y * 0.5 + 0.5) * innerHeight,
+      off = V.z > 1 || x < -b.w || x > innerWidth + b.w || y0 < 0 || y0 - b.h > innerHeight + 200;
     b.el.hidden = off;
     if (off) continue;
-    const inside = (v) => Math.max(b.w, Math.min(innerWidth - b.w, v)),
-      x0 = inside((V.x * 0.5 + 0.5) * innerWidth),
-      y0 = (-V.y * 0.5 + 0.5) * innerHeight;
-    let x = x0,
-      y = y0;
-    // ロボットに重なる時は、話している人のいる側へずらす。横に空きが無ければ、頭の上へ
-    if (body && x + b.w > body[0] && x - b.w < body[1] && y > body[2] && y - b.h < body[3]) {
-      const side = x0 < (body[0] + body[1]) / 2 ? body[0] - b.w : body[1] + b.w;
-      if (side === inside(side)) x = side;
-      else y = body[2];
+    // 話した人に固定する。画面の端でも止めず、人と一緒に画面の外へ出る（井内さん 2026-12-28「視野を振っただけでめっちゃ動いて気持ち悪い」）
+    // ほかの吹き出しに重なる時は、出た時に一度だけ高さを決めて、そのあとは変えない
+    if (b.up == null) {
+      let y = y0;
+      for (let n = 0; n < put.length; n++) for (const q of put) if (Math.abs(q[0] - x) < q[2] + b.w && y > q[1] - q[3] && y - b.h < q[1]) y = q[1] - q[3] - 4;
+      b.up = y0 - y > b.h * 1.4 ? 0 : y - y0; // 話した人から離れすぎるなら、重なっても人の上に置く
     }
-    for (let n = 0; n < put.length; n++) for (const q of put) if (Math.abs(q[0] - x) < q[2] + b.w && y > q[1] - q[3] && y - b.h < q[1]) y = q[1] - q[3] - 4; // ほかの吹き出しの上へ。上でまた別の物に重なったら、さらに上へ
-    put.push([x, y, b.w, b.h]);
-    // 動く時は、なめらかに
-    const k = b.x == null ? 1 : 0.18;
-    b.x = (b.x ?? x) + (x - (b.x ?? x)) * k;
-    b.y = (b.y ?? y) + (y - (b.y ?? y)) * k;
-    b.el.style.opacity = away > 14 ? 0.72 : 0.92; // 遠い人の声は、薄く小さく
-    b.el.style.transform = `translate(${round(b.x)}px,${round(b.y)}px) translate(-50%,-100%) scale(${away > 14 ? 0.86 : 1})`;
+    put.push([x, y0 + b.up, b.w, b.h]);
+    const X = round(x - b.w0 / 2),
+      Y = round(y0 + b.up);
+    b.el.style.transform = `translate(${X}px,${Y - b.h}px) scale(${s})`;
+    const box = { x: X + b.w0 / 2, y: Y - (b.h * s) / 2, w: (b.w0 / 2) * s, h: (b.h / 2) * s, r: 8 * s, o: s < 1 ? 0.7 : 0.88 };
+    b.el.style.opacity = over ? (hidesBy(box, eye, cam) ? 0 : box.o) : 1;
+    shown.push(box);
   }
+}
+// 録画と劇画の間は、透かして見せられないので、吹き出しを絵の手前に出す。ロボットに重なる物は消す
+let over = null;
+const hidesBy = (b, eye, cam) => {
+  const q = bodyBox(eye, cam);
+  return !!q && b.x + b.w > q[0] && b.x - b.w < q[1] && b.y + b.h > q[2] && b.y - b.h < q[3];
+};
+export function windows(front) {
+  if (front !== over) (over = front), $('view')[over ? 'after' : 'before'](bubbles);
+  if (over || !shown.length) return [];
+  const c = getComputedStyle(bubbles); // 日の変わり目や都巡りの間は、吹き出しごと隠れている
+  if (c.visibility === 'hidden' || +c.opacity < 0.02) return [];
+  return +c.opacity < 1 ? shown.map((b) => ({ ...b, o: b.o * c.opacity })) : shown;
 }

@@ -7,7 +7,7 @@ import { base, MAT } from '../presentation/materials.js';
 import { PLANT, LEAF } from '../environment/season.js';
 import { scatter } from '../presentation/scatter.js';
 /* 桜・梅・松・広葉樹・杉と藪は、今の版の形で描く（tools/export_trees.mjs → data/trees/）。
-   今の版の木は、葉の形に切り抜いた板（透明な所のある板）を組み合わせて作ってある。遠くでは板の数を減らし、残した1枚を大きくする（今の版の heianCardLite と同じ考え方）。
+   今の版の木は、葉の形に切り抜いた板（透明な所のある板）を組み合わせて作ってある。遠くでは板の数を少しずつ減らし、残した板を大きくする（今の版の heianCardLite と同じ考え方）。
    前は 70m から先を丸い塊にしていたが、上空からの眺めが変わるのでやめた（井内さん 2026-12-27「樹木は元のほうがいい」）。柳だけは、遠くを green.js の新しい土台の柳にする */
 // 今の版は屋敷ごとに同じ形を別々に持っている（190 → 中身の違う形は 40）。中身で1つにまとめて、描く回数を減らす
 const keyOf = (g) => {
@@ -38,27 +38,56 @@ C*=mix(.72,1.1,clamp(r/2.6,0.,1.))*mix(1.,.82,smoothstep(4.5,7.,vL.y));
 C*=.82+.34*max(dot(wn,uSun),0.);
 float back=pow(max(dot(normalize(vW-cameraPosition),uSun),0.),2.);
 glow=C*uSunC*(.16+.45*back)*vec3(1.,1.08,.7);}`;
-// 葉の板を keep 枚だけ残す。減らしたぶん、1枚を大きくする
-const CARD = 12; // 板1枚の頂点の数
-function thin(g, keep, most = 3.2) {
-  const n = g.attributes.position.count / CARD;
-  if (n <= keep) return g;
-  const s = min(most, Math.sqrt(n / keep) * 0.94),
-    out = new THREE.BufferGeometry(),
-    pick = Array.from({ length: keep }, (_, i) => floor(((i + 0.5) * n) / keep));
+// 葉の板を、間引く順に並べ替える。先の n 枚だけを使えば、どの枚数でも、木の形をまんべんなく覆う
+// 遠ざかるほど、うしろの板から縮んで消え、残りが少しずつ大きくなる（MORPH）。段の境目では、もう消えているので、形が急に変わらない
+// （井内さん 2026-12-28「空から巡るで見ていると、樹木の形が変わったり、消えたり現れたりする」）
+const CARD = 12, // 板1枚の頂点の数
+  LEAVES = [36, 14, 5]; // 近く・中ほど・遠くの板の数
+const MORPH = `if(aCard.w>999.){float cN=floor(aCard.w/1000.),cr=aCard.w-cN*1000.,cd=distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye)*uTreeZ,
+a=min(cN,${LEAVES[0]}.),b=min(cN,${LEAVES[1]}.),c=min(cN,${LEAVES[2]}.),n=mix(cN,a,smoothstep(45.,${(TREES.near - 9).toFixed(1)},cd));n=mix(n,b,smoothstep(${(TREES.mid * 0.55).toFixed(1)},${(TREES.mid - 10).toFixed(1)},cd));n=mix(n,c,smoothstep(${(TREES.dot * 0.6).toFixed(1)},${(TREES.dot - 15).toFixed(1)},cd));
+P=aCard.xyz+(P-aCard.xyz)*clamp(n-cr,0.,1.)*min(3.2,pow(cN/n,.47));}`;
+function cards(g) {
+  const p = g.attributes.position,
+    n = p.count / CARD,
+    mid = Array.from({ length: n }, (_, c) => {
+      const m = new THREE.Vector3();
+      for (let i = 0; i < CARD; i++) m.x += p.getX(c * CARD + i) / CARD, (m.y += p.getY(c * CARD + i) / CARD), (m.z += p.getZ(c * CARD + i) / CARD);
+      return m;
+    }),
+    left = mid.map(() => 1e9),
+    order = [];
+  // まだ選んでいない中で、選んだ板からいちばん離れている板を、順に選ぶ
+  for (let k = 0, c = floor(n / 2); k < n; k++) {
+    order.push(c);
+    left[c] = -1;
+    let next = 0;
+    for (let i = 0; i < n; i++) {
+      if (left[i] >= 0) left[i] = min(left[i], mid[i].distanceToSquared(mid[c]));
+      if (left[i] > left[next]) next = i;
+    }
+    c = next;
+  }
+  const out = new THREE.BufferGeometry(),
+    at = new Float32Array(n * CARD * 4);
   for (const [k, a] of Object.entries(g.attributes)) {
     const z = a.itemSize,
-      v = new Float32Array(keep * CARD * z);
-    pick.forEach((c, i) => v.set(a.array.subarray(c * CARD * z, (c + 1) * CARD * z), i * CARD * z));
-    if (k === 'position')
-      for (let c = 0; c < keep; c++)
-        for (let e = 0; e < 3; e++) {
-          let mid = 0;
-          for (let i = 0; i < CARD; i++) mid += v[(c * CARD + i) * 3 + e] / CARD;
-          for (let i = 0; i < CARD; i++) v[(c * CARD + i) * 3 + e] = mid + (v[(c * CARD + i) * 3 + e] - mid) * s;
-        }
+      v = new Float32Array(n * CARD * z);
+    order.forEach((c, i) => v.set(a.array.subarray(c * CARD * z, (c + 1) * CARD * z), i * CARD * z));
     out.setAttribute(k, new THREE.Float32BufferAttribute(v, z));
   }
+  order.forEach((c, i) => {
+    for (let e = 0; e < CARD; e++) at.set([mid[c].x, mid[c].y, mid[c].z, n * 1000 + i], (i * CARD + e) * 4);
+  });
+  out.setAttribute('aCard', new THREE.Float32BufferAttribute(at, 4));
+  out.computeBoundingBox();
+  return out;
+}
+// 並べ替えた板の、先の n 枚
+function few(g, n) {
+  const m = n * CARD;
+  if (g.attributes.position.count <= m) return g;
+  const out = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(g.attributes)) out.setAttribute(k, new THREE.Float32BufferAttribute(a.array.slice(0, m * a.itemSize), a.itemSize));
   out.computeBoundingBox();
   return out;
 }
@@ -114,16 +143,17 @@ function sticks(g, most) {
 // 藪・低い茂み：広葉樹の葉の板を、低い山の形に寄せて使う。場所と大きさは data/trees.gz のまま
 let leaf = null;
 export function bushes(list) {
-  const g = leaf.geo.clone(),
-    p = g.attributes.position,
-    b = g.boundingBox,
+  const g0 = leaf.geo.clone(),
+    p = g0.attributes.position,
+    b = g0.boundingBox,
     c = b.getCenter(new THREE.Vector3()),
     s = b.getSize(new THREE.Vector3());
-  g.translate(-c.x, -b.min.y, -c.z).scale(2.3 / s.x, 1.25 / s.y, 2.3 / s.z).translate(0, -0.08, 0);
+  g0.translate(-c.x, -b.min.y, -c.z).scale(2.3 / s.x, 1.25 / s.y, 2.3 / s.z).translate(0, -0.08, 0);
   p.needsUpdate = true;
+  const g = cards(g0);
   scatter(
     list.map((o) => ({ ...o, c: [0.42, 0.52, 0.27].map((v) => v * (0.75 + 0.5 * hash(o.x, o.z, 3))) })),
-    [[thin(g, 24), 60], [thin(g, 12), 260], [thin(g, 5), 1e9]],
+    [[g, TREES.near], [few(g, LEAVES[0]), TREES.mid], [few(g, LEAVES[1]), TREES.dot], [few(g, LEAVES[2]), 1e9]],
     leaf.mat,
     { cell: 960, wide: 960, join: 2900, each: true },
   );
@@ -159,8 +189,9 @@ export async function load() {
         // 柳は TREES.willow より遠い1本の形を潰す（そこは green.js の柳）。影の地図も同じ（uEye＝見ている目の位置）
         const near = 'uWillowNear',
           yanagi = /柳|街路樹/.test(l.name),
-          head = 'uniform vec3 uEye;uniform float ' + near + ';' + (plant ? LEAF.head : ''),
+          head = 'uniform vec3 uEye;uniform float ' + near + ';' + (l.map == null ? '' : 'attribute vec4 aCard;uniform float uTreeZ;') + (plant ? LEAF.head : ''),
           hide =
+            (l.map == null ? '' : MORPH) +
             (yanagi ? 'if(distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye)>' + near + ')P=vec3(0.);' : 'if(false);') +
             (sway ? 'else if(P.y>1.){vec3 b=instanceMatrix[3].xyz;float h=max(0.,7.-P.y);P.x+=(sin(uT*.9+b.z*.05+P.x*.6)+.5*sin(uT*2.1+P.z*1.3+b.x))*h*h*.006;P.z+=cos(uT*.7+b.z*.09)*h*h*.004;}' : '') +
             (plant ? LEAF.move : ''),
@@ -224,7 +255,12 @@ export async function load() {
       continue;
     }
     const card = l.map != null;
-    scatter(list, [[g, TREES.near, m]], MAT.木, { cell: 240, wide: 240, each: true });
+    // どの木も、中ほどまでは自分の形のまま描く。前は、近くを過ぎると、いちばん多い木の形に替えていたので、飛んでいる間に形が変わって見えた
+    if (card) {
+      const c = cards(g);
+      scatter(list, [[c, TREES.near, m], [few(c, LEAVES[0]), TREES.mid, m]], MAT.木, { cell: 480, wide: 480, each: true });
+      scatter(list, [[null, TREES.mid], [few(c, LEAVES[1]), TREES.dot, m]], MAT.木, { cell: 960, wide: 960, each: true });
+    } else scatter(list, [[g, TREES.near, m], [sticks(g, 14), TREES.mid, m]], MAT.木, { cell: 480, wide: 480, each: true });
     const k = m.uuid;
     if (!far.has(k)) far.set(k, { m, card, green: !PLANT[l.plant], list: [], by: new Map() });
     const f = far.get(k);
@@ -232,12 +268,10 @@ export async function load() {
     f.list.push(...list);
   }
   for (const { m, card, green, list, by } of far.values()) {
-    // いちばん多く使われている形を2つまで。1本ずつ、場所の乱数でどちらかにする
-    const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, list.length > 1500 ? 2 : 1).map(([i]) => geos[i]);
-    top.forEach((g, v) =>
-      scatter(list.filter((o) => floor(hash(o.x, o.z, 7) * top.length) === v), [[null, TREES.near], [card ? thin(g, 36) : sticks(g, 14), TREES.mid, m]], MAT.木, { cell: 480, wide: 480, each: true }),
-    );
-    scatter(list, [[null, TREES.mid], [card ? thin(top[0], 14) : sticks(top[0], 4), TREES.dot, m], [card ? thin(top[0], 5) : sticks(top[0], 1), 1e9, m]], MAT.木, { cell: 1400, wide: 1400, join: 2800, each: true });
+    // いちばん遠い所は、画面で数画素なので、いちばん多く使われている形で代表させる
+    const [top] = [...by].sort((a, b) => b[1] - a[1])[0];
+    if (card) scatter(list, [[null, TREES.dot], [few(cards(geos[top]), LEAVES[2]), 1e9, m]], MAT.木, { cell: 1400, wide: 1400, join: 2800, each: true });
+    else scatter(list, [[null, TREES.mid], [sticks(geos[top], 4), TREES.dot, m], [sticks(geos[top], 1), 1e9, m]], MAT.木, { cell: 1400, wide: 1400, join: 2800, each: true });
     if (card && green && by.has(22)) leaf = { geo: geos[22], mat: m };
   }
   return n;

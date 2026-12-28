@@ -295,8 +295,10 @@ const seen = (p, eye) => {
 const free = (p, cam, eye) => {
   if (p.hidden()) return false;
   const a = screen(p, cam);
+  const q = a && talk.bodyBox(eye, cam);
+  if (q && a[1] > q[2] && a[1] < q[3] && Math.abs(a[0] - (q[0] + q[1]) / 2) < (q[1] - q[0]) * 0.4) return false; // ロボットの真うしろの声は、ほとんど隠れて読めない
   const edge = Math.min(100, innerWidth * 0.13); // 吹き出しが画面の端で切れない所にいる人だけ
-  return !!a && a[0] > edge && a[0] < innerWidth - edge && live.every((b) => b.p === p || !b.at || Math.abs(b.at[0] - a[0]) > Math.min(210, innerWidth * 0.28) || Math.abs(b.at[1] - a[1]) > 30) && seen(p, eye);
+  return !!a && a[0] > edge && a[0] < innerWidth - edge && live.every((b) => b.p === p || !b.at || Math.abs(b.at[0] - a[0]) > Math.min(210, innerWidth * 0.28) || Math.abs(b.at[1] - a[1]) > 46) && seen(p, eye);
 };
 function speak(p, t, now, cam) {
   if (live.some((b) => b.t === t && b.p !== p)) return; // 同じ言葉を、二人から同時に出さない
