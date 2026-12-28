@@ -351,6 +351,8 @@ export function among(ids, lines, now, cam) {
   chats.push({ lines, who, i: 0, next: now });
   return true;
 }
+// (x, z) のまわりの、道を歩く人（shigusa.js）
+export const walkersNear = (x, z, r) => walkers.filter((w) => hypot(w.o.x - x, w.o.z - z) < r).map((w) => w.o);
 export const passers = () => cands.filter((p) => (!p.id || p.folk) && p.d < 12);
 export const remark = (p) => (p.data?.says ? p.data.says[floor(Math.random() * p.data.says.length)] : lineFor(p, clock.now().hour));
 // 夕占（uranai.js）用：これまでに出た声の数、それより後に出た最初の声、だれも話さない時に耳へ入る声

@@ -13,7 +13,7 @@ import { en, tr } from '../core/eigo.js';
 import { kind } from '../core/yobina.js';
 import * as kyou from './kyou.js';
 /* 都の地図：下絵（data/chizu.webp。tools/bake_chizu.py）の上に、歩いた道・通りの名前・名所・今日の催し・頼みごとの相手・いまの場所を描く。キーは M
-   印や地図の好きな所を押すと、行き方を選べる：歩く・急ぐ・全速（player/omakase.js の道さがし）、まっすぐ（player/yubi.js）、すぐ移る
+   印や地図の好きな所を押すと、行き方を選べる：歩いて行く（player/omakase.js の道さがし）、急いで行く（鞠は飛び、鉄は浮いて走り、蜘蛛は跳び越える。player/yubi.js）、すぐ移る
    歩いた道は6mのマスで残す。歩いていない所は少し暗い。マスの大きさ・上限・暗さは、今の版の heianTrail… のまま。保存は heian2-ato
    開いている間は、都の時は止まる（main.js の frame が isOpen() を見る） */
 const KEY = 'heian2-ato',
@@ -122,21 +122,21 @@ function show() {
     d = hypot(pick.x - eye.x, pick.z - eye.z),
     to = { name: pick.name, spawn: pick.at || [pick.x, pick.z], look: pick.look || [pick.x, pick.z] };
   if (eye.walk && !eye.ride && eye.y == null && d > 12) {
-    // 行き方：ゆっくり歩くのから、まっすぐ行く最短まで。鉄の童は道を守り、鞠の童は空を、土蜘蛛は塀と屋根を越えて行く（井内さん 2026-12-27）
+    // 行き方は三つ：歩いて行く・急いで行く・すぐ移る。急ぐ時は、鞠の童は飛んで、鉄の童は浮いて走って、土蜘蛛は塀も家も跳び越えて行く（井内さん 2026-12-28）
     const who = kind(),
       P = omakase.paces(),
       far = d * 1.25, // 道のりは、まっすぐより長い
       time = (s) => (s < 90 ? `${max(5, round(s / 5) * 5)}秒` : `${round(s / 60)}分`),
-      add = (t, sub, f, c) => {
+      go = (gear, o) => () => (close(), yubi.to({ x: to.spawn[0], z: to.spawn[1] }, gear, o)),
+      add = (t, sub, f, c = '') => {
         const b = el('button', t, c);
         b.append(el('small', sub));
-        b.onclick = () => (close(), f());
+        b.onclick = f;
         row.append(b);
       };
     row.className = 'ways';
-    [0, 1, 3].forEach((g) => add(P[g][0], time(far / P[g][1]), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, g, { road: to.name }), g ? '' : 'main'));
-    if (who === 'mari') add('飛んで行く', time(d / 22 + 4), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, 3, { sky: true }));
-    if (who === 'kumo') add('跳び越えて行く', time(d / 24 + 3), () => yubi.to({ x: to.spawn[0], z: to.spawn[1] }, 3, { bound: true }));
+    add('歩いて行く', time(far / P[0][1]), go(0, { road: to.name }), 'main');
+    add('急いで行く', time(who === 'mari' ? d / 22 + 4 : who === 'kumo' ? d / 24 + 3 : far / P[3][1]), go(3, who === 'mari' ? { sky: true } : who === 'kumo' ? { bound: true } : { road: to.name }));
   }
   const j = el('button', 'すぐ移る');
   j.onclick = () => jump(to);

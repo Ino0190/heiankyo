@@ -519,6 +519,7 @@ export default String.raw`
 {}分	{} min
 歩いて行く　{}	Walk there　{}
 歩いて行く	Walk there
+急いで行く	Hurry there
 すぐ移る	Go at once
 ここにいる	You are here
 すべて	All

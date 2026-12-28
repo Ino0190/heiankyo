@@ -8,6 +8,7 @@ import { person, personNear, personKinds } from './people.js';
 import { MAT } from '../presentation/materials.js';
 import { PEOPLE } from '../presentation/models.js';
 import { scene } from '../presentation/scatter.js';
+import { walkAt } from './day.js';
 /* 人の体：どの人も、ここで決めた同じやり方で描く。
    名前の無い通行人（life.js）・名前のある人（cast.js）・置き物の場面の人（figure.js）は、行き先と動きの決め方だけが違う。
    官人・庶民・女の見分け方、衣の色、距離ごとの形、立つ高さ、描くための形の準備は、ここにしか書かない */
@@ -242,14 +243,14 @@ function yieldTo(q) {
 // 百鬼夜行の間、家に隠れているか
 export const cowers = (x, z) => U.uYako.value.w > 0.5 && hypot(x - U.uYako.value.x, z - U.uYako.value.y) < U.uYako.value.z;
 // 雨で家に入った通行人か。away は、閉まっている市の人（street.js）（walk[2] は1人ずつの乱数）
-export const indoors = (o) => o.away || (o.walk[2] * 7.31) % 1 > 1 - 0.6 * U.uRain.value;
+export const indoors = (o) => o.away || o.lent || (o.walk[2] * 7.31) % 1 > 1 - 0.6 * U.uRain.value;
 // 話している相手（通行人・場面の人・物語の人）を止めて、こちらへ向ける。1人だけ。知らせ talk.start の body＝{ x, z }（形を置いた場所）と pos＝いまの位置
 const stop = U.uStop.value;
 let held = false,
   since = 0;
 const isHeld = (o) => Math.abs(o.x - stop.x) < 0.01 && Math.abs(o.z - stop.y) < 0.01;
 export const haltOf = (i) => U.uHalt.value[i >> 2].getComponent(i & 3); // 牛車 i が止まっていた秒
-export const clockOf = (o) => U.uT.value - (isHeld(o) ? stop.z : 0) - (o.cart != null ? haltOf(o.cart) : 0); // その人の時計（止まっているぶん遅れる）
+export const clockOf = (o) => U.uT.value - (isHeld(o) ? stop.z : 0) - (o.cart != null ? haltOf(o.cart) : 0) - (o.lag || 0) - (o.cart == null ? noriAt(o) : 0); // その人の時計（止まっているぶん遅れる）
 bus.on('talk.start', ({ body, pos }) => {
   if (!body) return;
   const E = U.uEye.value,
@@ -268,9 +269,19 @@ export function tick(dt) {
   else if (stop.z > 0) stop.z = Math.max(0, stop.z - dt * 1.2);
 }
 
-// つられて踊っているか（素材「人」の dk と同じ式。道具を隠すのと、数えるのに使う）
+// 笛や踊りにのって立ち止まっている秒（0＝のっていない）。素材「人」の nt と同じ式
+const NEAR = 45;
+export function noriAt(o) {
+  const N = U.uNori.value,
+    t = U.uT.value;
+  if (t <= N.z) return 0;
+  const q = walkAt(o, N.z - (o.lag || 0)),
+    d = hypot(q.x - N.x, q.z - N.y);
+  return d < NEAR ? Math.max(0, t - N.z - d * 0.06 - ((o.walk[2] * 7.13) % 1) * 3) : 0;
+}
+// つられて踊っているか（素材「人」の dk と同じ式。数えるのに使う）
 export function dancing(seed, x, z) {
   const D = U.uDance.value,
     h = (seed * 7.13) % 1;
-  return h <= 0.85 && U.uT.value > D.z + h * 16 && U.uT.value < D.w + 0.8 && hypot(x - D.x, z - D.y) < 14;
+  return h <= U.uDanceP.value && U.uT.value > D.z + h * 14 && U.uT.value < D.w + 0.8 && hypot(x - D.x, z - D.y) < NEAR;
 }
