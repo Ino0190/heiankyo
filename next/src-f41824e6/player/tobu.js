@@ -186,7 +186,7 @@ const clear = (x, z, y) => {
 };
 // 飛んでいる間・屋根の上の歩き方（controls.js の move の代わり）
 function step(eye, dx, dz, own) {
-  if (A.leap) return;
+  if (A.leap || A.bk) return;
   const air = !A.on;
   let s = A.on || own ? 1 : P().speed;
   if (air && !own) {
@@ -207,8 +207,13 @@ function step(eye, dx, dz, own) {
       z = eye.z + (dz * s) / n,
       ok = (a, b) => stuck || clear(a, b, A.y);
     if (ok(x, z)) (eye.x = x), (eye.z = z);
-    else if (air && rise(eye, x, z)) break; // 飛んでいる間は、ぶつかっても止まらない。上へよけて、越えたらそのまま進む
-    else if (air) (eye.x = x), (eye.z = z); // 軒がかぶさって上がれない所は、通り抜ける
+    else if (air && rise(eye, x, z, own && goal ? 1e9 : 1.4)) break; // 目的地へ飛んでいる間は、ぶつかっても止まらない。上へよけて、越えたらそのまま進む。自分で飛ばす間も、低い段は越える
+    else if (air && sugata.mari() && bounce(dx, dz)) break; // 鞠の童は風船なので、建物に当たると弾んで戻る
+    else if (air && own && goal) (eye.x = x), (eye.z = z); // 弾んでも越えられない軒の下は、通り抜ける
+    else if (air) {
+      A.go = null; // 壁ぎわで止まって、降りる
+      break;
+    }
     else if (ok(x, eye.z)) eye.x = x;
     else if (ok(eye.x, z)) eye.z = z;
     else break;
@@ -219,12 +224,39 @@ function step(eye, dx, dz, own) {
     }
   }
 }
+// 飛んでいて建物に当たった：ボヨヨンと弾んで戻る（今の版の HEIAN_BOUNCE と、飛ぶ時の F.bk。速いほど遠くまで戻る）
+//   目的地へ飛んでいる間は、上へよけられない軒の下でだけ弾む。二度弾んでも越えられなければ、false
+function bounce(dx, dz) {
+  if (T < (A.sore || 0)) return true; // 続けては弾まない
+  if (goal && (A.hits = (A.hits || 0) + 1) > 2) return false;
+  const v = hypot(dx, dz) / DT || 1,
+    L = hypot(dx, dz) || 1,
+    dist = min(7, 1.4 + max(0, v - 2) * 0.3),
+    u = (dist - 1.4) / 5.6;
+  A.bk = { t: 0, dur: 0.5 + 0.35 * u, x: -dx / L, z: -dz / L, dist, done: 0 };
+  A.vy = max(A.vy, 1.5 + 2 * u);
+  Object.assign(A, { go: null, wing: null, lift: null, want: null, glide: false });
+  sugata.boing(0.17 * (0.75 + 0.5 * u), 16, 2.8);
+  bus.emit('sfx', { k: 'mari.ochiru', v: 1 });
+  return true;
+}
+function back(dt, eye) {
+  const b = A.bk,
+    q = min(1, (b.t += dt) / b.dur),
+    s = b.dist * (1 - (1 - q) ** 3) - b.done,
+    x = eye.x + b.x * s,
+    z = eye.z + b.z * s;
+  if (clear(x, z, A.y)) (eye.x = x), (eye.z = z), (b.done += s);
+  else b.dist = b.done; // うしろにも物がある
+  eye.pose = { yaw: Math.atan2(-b.x, -b.z) };
+  if (q >= 1) (A.bk = null), (A.sore = T + 0.3);
+}
 // 行く手の塀・壁・屋根の上まで、よける高さを決める。頭の上に軒がかぶさっている時は上がれないので、false（横へすべる）
-function rise(eye, x, z) {
+function rise(eye, x, z, most) {
   let t = -1e9;
   for (const [a, b] of [[0, 0], [R0, 0], [-R0, 0], [0, R0], [0, -R0]]) if (yane.solid(x + a, z + b, A.y + STEP, A.y + TALL)) t = max(t, yane.top(x + a, z + b) ?? -1e9);
   const u = yane.under(eye.x, eye.z);
-  if (t < -1e8 || (u != null && u > A.y + 1 && u < t + TALL)) return false;
+  if (t < -1e8 || t - A.y > most || (u != null && u > A.y + 1 && u < t + TALL)) return false;
   A.lift = t + 0.15;
   return true;
 }
@@ -304,7 +336,8 @@ function fly(dt, eye) {
     } else Object.assign(A, { y: A.leap.now, vy: A.leap.vy });
   } else if (!A.on) {
     // 目的地へ飛ぶか、勢いのまま、跳んだ向きへ進む
-    if (goal && sugata.mari()) soar(dt, eye);
+    if (A.bk) back(dt, eye);
+    else if (goal && sugata.mari()) soar(dt, eye);
     else if (!A.fed && A.go && hypot(...A.go) > 0.3) step(eye, A.go[0] * dt, A.go[1] * dt, true), (A.go = A.go.map((v) => v * Math.exp(-dt * 0.35)));
     A.fed = false;
     hold += dt;
@@ -326,7 +359,7 @@ function fly(dt, eye) {
       y = g;
       A.on = true;
       A.roof = roof;
-      Object.assign(A, { go: null, wing: null, want: null, glide: false });
+      Object.assign(A, { go: null, wing: null, want: null, glide: false, bk: null, hits: 0 });
       land(eye);
       A.vy = 0;
     }

@@ -68,6 +68,19 @@ function line(a, T) {
   const L = { ...at(l), y: H(l), jump: true, roof: true };
   return fly(L) ? { way: [...run, L] } : null;
 }
+// 自分で走っていて縁まで来た時に、その向きの先で乗り移れる屋根。{ to, L 弧 } か null
+export function ahead(eye, y, ux, uz, v) {
+  const H = (r) => yane.top(eye.x + ux * r, eye.z + uz * r);
+  for (let q = 1; q < min(LONG, 3 + v * 1.1); q += 0.4) {
+    const [m, n, o] = [H(q), H(q + 0.6), H(q + 1.2)];
+    if (m == null || n == null || o == null || abs(n - m) > 0.9 || abs(o - n) > 0.9 || m - y > 5 || y - m > 9) continue;
+    const to = { x: eye.x + ux * (q + 0.9), z: eye.z + uz * (q + 0.9), y: H(q + 0.9), roof: true };
+    if (to.y == null) continue;
+    const L = arc(eye, y, to, v);
+    return L && { to, L };
+  }
+  return null;
+}
 export function plan(eye, y, goalT) {
   const far = hypot(goalT.x - eye.x, goalT.z - eye.z),
     cut = far > SPAN ? (SPAN - 14) / far : 1, // 遠い屋根へは、見える範囲で、いちばん近づける所まで
@@ -111,6 +124,8 @@ export function plan(eye, y, goalT) {
       }
     // 足場にする点：まわりも同じ面の所を、1.5mおきに
     const pads = list.filter((k) => (k % w) % 3 === 0 && floor(k / w) % 3 === 0 && side.every((d) => inside(k, d) && F[k + d] === id && abs(H[k + d] - H[k]) < 0.75));
+    // 塔の各層のように、急で細い屋根では、まわり四方が同じ面なら足場にする
+    if (roof[s] && pads.length < 4) pads.push(...list.filter((k) => ((k % w) + floor(k / w)) % 2 === 0 && side.every((d) => inside(k, d) && F[k + d] === id)));
     faces.push({ id, list, pads, roof: !!roof[s] });
   }
   const from = near(cell(eye.x, eye.z), y),

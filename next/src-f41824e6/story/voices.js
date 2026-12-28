@@ -295,8 +295,8 @@ const seen = (p, eye) => {
 const free = (p, cam, eye) => {
   if (p.hidden()) return false;
   const a = screen(p, cam);
-  const edge = Math.min(145, innerWidth * 0.32); // 吹き出しが画面の端で切れない所にいる人だけ
-  return !!a && a[0] > edge && a[0] < innerWidth - edge && live.every((b) => b.p === p || !b.at || Math.abs(b.at[0] - a[0]) > 290 || Math.abs(b.at[1] - a[1]) > 56) && seen(p, eye);
+  const edge = Math.min(110, innerWidth * 0.2); // 吹き出しが画面の端で切れない所にいる人だけ
+  return !!a && a[0] > edge && a[0] < innerWidth - edge && live.every((b) => b.p === p || !b.at || Math.abs(b.at[0] - a[0]) > Math.min(230, innerWidth * 0.5) || Math.abs(b.at[1] - a[1]) > 50) && seen(p, eye);
 };
 function speak(p, t, now, cam) {
   if (live.some((b) => b.t === t && b.p !== p)) return; // 同じ言葉を、二人から同時に出さない
@@ -305,9 +305,9 @@ function speak(p, t, now, cam) {
   heard.set(t, (heard.get(t) || 0) + 1);
   recent.push(t);
   if (recent.length > 120) recent.shift();
-  live.push({ p, t, until: now + TALK.bubbleSec * 1000, at: screen(p, cam) });
+  live.push({ p, t, until: now + Math.min(TALK.bubbleSec, 2.2 + t.length * 0.11) * 1000, at: screen(p, cam) });
   const [a, b] = VOICE.again;
-  rest.set(p.key, now + (a + Math.random() * (b - a)) * 1000);
+  rest.set(p.key, now + (a + Math.random() * (b - a)) * 1000 * (talk.voice().max > 1 ? 0.38 : 1)); // にぎやかな時は、同じ人も早くまた話す
   spoke = now;
   last.push({ n: ++total, t });
   if (last.length > 20) last.shift();
@@ -388,9 +388,9 @@ export function tick(now, eye, cam) {
     speak(p, l[1], now, cam);
     c.next = now + Math.min(TALK.bubbleSec, 2.2 + l[1].length * 0.09) * 1000;
   }
-  if (chats.length) return;
+  if (chats.length && talk.voice().max < 2) return; // にぎやかな時は、立ち話のそばで、ほかの人の声もする
   const e = clock.now().hour,
-    ok = (q) => (rest.get(q.key) || 0) < now && free(q, cam, eye);
+    ok = (q) => (rest.get(q.key) || 0) < now && !chats.some((c) => c.who.includes(q)) && free(q, cam, eye);
   // 近くまで寄った人は、間をおかずに声をかけてくる（1人1回）
   if (now - spoke > (talk.voice().gap > 1 ? 6000 : 700) && live.length < talk.voice().max + (talk.voice().max > 1 ? 1 : 0)) {
     const p = cands.find((q) => !q.id && !met.has(q.key) && q.pos().distanceTo(V.set(eye.x, q.pos().y, eye.z)) < VOICE.close && ok(q));
@@ -408,12 +408,12 @@ export function tick(now, eye, cam) {
     const t = charLine(named);
     if (t) return speak(named, t, now, cam);
   }
-  if (Math.random() < VOICE.talk && chat(now, e, list)) return;
+  if (chats.length < 2 && Math.random() < VOICE.talk && chat(now, e, list)) return;
   const p = weighted(
       list.filter((q) => !q.id),
       (q) => 1 / (q.d + 12),
     ),
     t = p && lineFor(p, e);
   if (t) speak(p, t, now, cam);
-  else if (p) rest.set(p.key, now + 5000);
+  else if (p) rest.set(p.key, now + 2500);
 }

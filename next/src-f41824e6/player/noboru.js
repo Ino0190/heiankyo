@@ -11,7 +11,7 @@ import * as sugata from './sugata.js';
 import * as rou from './rou.js';
 import * as leap from './leap.js';
 import { footing, slope, STEP } from './tobu.js';
-import { STEP as RIDGE } from './tobiishi.js';
+import { STEP as RIDGE, ahead as beyond } from './tobiishi.js';
 /* 土蜘蛛の脚：壁に向かって進み続けると、壁を登る。軒の下では軒裏を伝って縁へ出て、屋根へ上がる。屋根の上は歩ける
    屋根の縁から出ると、糸にぶら下がって降りる。「跳ぶ」で、低い塀や縁側は飛び越える
    速さは今の版の HEIAN_ROBOT_TUNE.spider（登り 5.8m/秒、糸 8m/秒）。町の人は、怖がって道を空ける（HEIAN_SPIDER_FEAR） */
@@ -67,8 +67,8 @@ export function jumpTo(eye, p, L = null) {
 // 登る壁が無い所（門の通り道など）：軒先へ糸をかけて、体を巻き上げ、屋根 p の縁へ乗る。eye は軒の外に立っている
 export function reel(eye, p) {
   eyeNow = eye;
-  if (!can() || C) return false;
-  C = { m: 'reel', y: footY(eye), vy: 0, d: null, to: p };
+  if (!can() || (C && C.m !== 'roof')) return false;
+  C = { m: 'reel', y: footY(eye), vy: 0, d: null, to: p, s: C?.s }; // 塔では、下の層の屋根の上からも、上の層へ糸をかける
   rope();
   C.anchor = p.y + 0.9;
   return true;
@@ -275,9 +275,17 @@ export function step(eye, dx, dz) {
           break;
         }
         if (g < C.y - STEP && ridge(eye.x, eye.z) == null) {
+          const v = want / DT,
+            q = v > 6 && beyond({ x: px, z: pz }, C.y, dx / want, dz / want, v);
+          if (q) {
+            // ダッシュのまま縁まで来たら、向こうの屋根へ跳び移る
+            (eye.x = px), (eye.z = pz);
+            jumpTo(eye, q.to, q.L);
+            break;
+          }
           if (C.y - g < ROPE && want) {
             // 浅い所へは、跳び降りる
-            Object.assign(C, { m: 'air', vy: 2.2, fed: false, slide: [(dx / want) * 4.5, (dz / want) * 4.5] });
+            Object.assign(C, { m: 'air', vy: 2.2, fed: false, slide: [(dx / want) * max(4.5, v * 0.8), (dz / want) * max(4.5, v * 0.8)] }); // 走っていた勢いを残す
             break;
           }
           C.m = 'drop'; // 縁から、糸で降りる。体の幅のぶん、軒から離れる
