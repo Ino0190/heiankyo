@@ -26,15 +26,16 @@ function put(zone, seed, x, z, r, walk = 0) {
     k = robe('官', hash(i, 3, 41));
   list.push({ zone, seed, x, z, r, s: 0.96 + hash(i, 8, 41) * 0.08, walk: walk ? [0.8 + hash(i, 5, 41) * 0.4, walk, hash(i, 10, 41), 0.8] : [0, 0.02, hash(i, 10, 41), 0.01], tint: [k.r, k.g, k.b, 1], v: floor(hash(i, 9, 41) * variants('官')) });
 }
+const NEAR = 223.5; // 列の真ん中の z。今の版（232）は壇から13mあいて遠いので、前へ詰める（井内さん 2026-12-28）
 let chunks = [],
   shown = {};
 // crowd＝話しかけられる通行人の一覧（life.js）
 export function load(crowd) {
   // 大極殿の前：北を向いて12人ずつ12列。その左右に、向かい合って2列ずつ
-  for (let j = 0; j < 144; j++) put('daigokuden', (j + 0.5) / 144, ((j % 12) - 5.5) * 3.2, 232 + (floor(j / 12) - 5.5) * 4.5, PI);
+  for (let j = 0; j < 144; j++) put('daigokuden', (j + 0.5) / 144, ((j % 12) - 5.5) * 3.2, NEAR + (floor(j / 12) - 5.5) * 4.5, PI);
   for (let j = 0; j < 40; j++) {
     const side = j % 2 ? 1 : -1;
-    put('daigokuden', (j + 0.5) / 40, side * (25 + (floor(j / 2) % 2) * 2.8), 222 + (j >> 2) * 4.4, (-side * PI) / 2);
+    put('daigokuden', (j + 0.5) / 40, side * (25 + (floor(j / 2) % 2) * 2.8), NEAR - 10 + (j >> 2) * 4.4, (-side * PI) / 2);
   }
   for (const [x, z, n] of GATES)
     for (let k = 0; k < n; k++) put('gate', (k + 0.5) / n, x + Math.sign(x) * (6 + (k % 3) * 2.2), z + (k % 2 ? 1 : -1) * (4 + floor(k / 2) * 3.4), (-Math.sign(x) * PI) / 2);

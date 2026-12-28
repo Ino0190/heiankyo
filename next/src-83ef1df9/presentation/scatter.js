@@ -10,6 +10,23 @@ export const M4 = new THREE.Matrix4(),
   V2 = new THREE.Vector3(),
   UP = new THREE.Vector3(0, 1, 0);
 // levels: [[形, この距離まで, 素材(省略可)], …]。形が null の段は描かない（近い所を、ほかの並びが受け持つ時）。each＝いつも1本ずつの距離で段を分ける。live＝away の付いた物を、その都度はぶく。区画ごとに、画面での大きさに見合う形を1つだけ描く。o.c=[r,g,b] があれば1つずつの色（今の版の木の色むら）
+const HOME = new WeakMap(); // 歩く人 → [区画, 何番目]
+// その人を、しばらく描かない（笛や踊りの輪に来ている間。story/yoru.js）
+export function lend(o, on) {
+  const h = HOME.get(o);
+  if (!h) return false;
+  o.lent = on;
+  h[0].turn = null;
+  return true;
+}
+// 立ち止まっていた秒を足す（そのぶん、道の先へ飛ばずに、止まった所から歩き出す）
+export function late(o, sec) {
+  const h = HOME.get(o);
+  if (!h) return;
+  o.lag = (o.lag || 0) + sec;
+  h[0].walk[2][1][h[1] * 2 + 1] = o.lag;
+  h[0].turn = null;
+}
 export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 0, wide = 400, real = false, join = 0, each = false, live = false } = {}) {
   const map = new Map();
   for (const o of list) {
@@ -24,7 +41,7 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
     const mx = new THREE.InstancedBufferAttribute(new Float32Array(os.length * 16), 16),
       w = os[0].walk && new Float32Array(os.length * 4),
       c = w && new Float32Array(os.length * 4),
-      sl = w && new Float32Array(os.length),
+      sl = w && new Float32Array(os.length * 2), // 坂の傾き・立ち止まっていた秒（lag）
       ic = os[0].c && new THREE.InstancedBufferAttribute(new Float32Array(os.length * 3), 3);
     os.forEach((o, i) => {
       M4.compose(V.set(o.x, o.y ?? Y(o.x, o.z), o.z), Q.setFromAxisAngle(UP, o.r || 0), Array.isArray(o.s) ? V2.set(...o.s) : V2.setScalar(o.s || 1));
@@ -35,7 +52,7 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
         c.set(o.tint, i * 4);
         const L = o.walk[1] / 2,
           r = o.r || 0;
-        sl[i] = L ? (Y(o.x + sin(r) * L, o.z + cos(r) * L) - Y(o.x - sin(r) * L, o.z - cos(r) * L)) / (2 * L) : 0;
+        sl[i * 2] = L ? (Y(o.x + sin(r) * L, o.z + cos(r) * L) - Y(o.x - sin(r) * L, o.z - cos(r) * L)) / (2 * L) : 0;
       }
     });
     const ms = geos.map((g0, li) => {
@@ -45,7 +62,7 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
         g = g0.clone();
         g.setAttribute('iW', new THREE.InstancedBufferAttribute(w, 4));
         g.setAttribute('iC', new THREE.InstancedBufferAttribute(c, 4));
-        g.setAttribute('iW2', new THREE.InstancedBufferAttribute(sl, 1));
+        g.setAttribute('iW2', new THREE.InstancedBufferAttribute(sl, 2));
       }
       const lm = levels[li][2] || mat,
         m = new THREE.InstancedMesh(g, lm, os.length);
@@ -68,7 +85,8 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       k.each = mx.array;
       k.items = os; // away の付いた物は描かない（people/kanjin.js）
       k.tint = ic?.array;
-      if (w) k.walk = [['iW', w, 4], ['iC', c, 4], ['iW2', sl, 1]];
+      if (w) k.walk = [['iW', w, 4], ['iC', c, 4], ['iW2', sl, 2]];
+      for (let i = 0; w && i < os.length; i++) HOME.set(os[i], [k, i]);
       for (const m of ms) {
         if (!m.isMesh) continue;
         m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(mx.array.length), 16).setUsage(THREE.DynamicDrawUsage);
@@ -157,7 +175,7 @@ function deal(k, eye, z, d) {
     const A = k.each,
       n = k.ms.map(() => 0);
     for (let i = 0; i < A.length; i += 16) {
-      if (k.items[i / 16].away && k.live) continue;
+      if (k.items[i / 16].lent || (k.items[i / 16].away && k.live)) continue;
       let l = last;
       if (!mid) {
         const r = hypot(A[i + 12] - eye.x, A[i + 13] - eye.y, A[i + 14] - eye.z) * z;

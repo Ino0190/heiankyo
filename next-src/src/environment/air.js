@@ -36,6 +36,8 @@ export const U = {
   uHeadD: Array.from({ length: 2 }, () => new THREE.Vector3(0, 0, 1)), // その向き
   uHalt: Array.from({ length: 4 }, () => new THREE.Vector4()), // 朱雀大路の牛車16台が、土蜘蛛を恐れて止まっていた秒（4台ずつ。people/yield.js が書く）
   uPace: Array.from({ length: 4 }, () => new THREE.Vector4(1, 1, 1, 1)), // その牛車の歩み（1 歩く〜0 止まる）
+  uDanceP: 0.85, // 近くの人のうち、踊る人の割合
+  uNori: new THREE.Vector4(1e9, 1e9, 1e9, 1e9), // 笛や踊りにのる人（x・z＝こちらの場所…の y は z 座標、z＝始めた時刻 uT、w＝やめた時刻）。story/shigusa.js が書き、人の素材と people/body.js の noriAt() が読む
   uBeat: 0, // 踊りの拍（1＝手足が左右1回）
   uStop: new THREE.Vector4(1e9, 1e9, 0, -99), // 話していて引き止めている人（x・z＝形を置いた場所、z＝止めている秒、w＝向く方角）。people/body.js が書く
   uEye: new THREE.Vector3(), // 見ている目の位置（影の地図を描くときの cameraPosition は光の位置になるので、別に持つ）
@@ -74,10 +76,10 @@ if (!LEAN.includes('2.2')) throw new Error('three.js の影の書き方が変わ
 if (!LIGHTS.includes('bothKage')) throw new Error('three.js の影の書き方が変わっています。air.js の LIGHTS を合わせてください');
 // 素材1つに、空気・動きを着せる。新しい物を足すときも、これを通すだけ
 // uni＝この素材だけが持つ uniform（季節の木の PLANT[種類] など）
-// うしろの目と体の間にある物を、細かい網の目に抜いて透かす。目のすぐそばの物と、目から体への太い筒の中の物が対象。影はそのまま残る
+// うしろの目と体の間にある物を、細かい網の目に抜いて透かす（体が建物に隠れている時だけ。player/sugata.js の hidden）。目のすぐそばの物と、目から体への太い筒の中の物が対象。影はそのまま残る
 const SEE = `
 uniform vec4 uSee;
-void seeThrough(vec3 w){if(uSee.w<=0.)return;vec3 e=cameraPosition,a=uSee.xyz-e,p=w-e;float L=length(a);a/=L;float t=dot(p,a);if(t>L-.55)return;
+void seeThrough(vec3 w){if(uSee.w<=0.)return;vec3 e=cameraPosition;if(w.y<uSee.y-.98&&e.y>uSee.y-1.1)return; /* 足もとより下の床や壇は、体を隠さないので透かさない */ vec3 a=uSee.xyz-e,p=w-e;float L=length(a);a/=L;float t=dot(p,a);if(t>L-.55)return;
   float r=length(p-a*t),wide=mix(3.6,1.6,smoothstep(.35,1.,t/L)),k=1.-smoothstep(wide*.72,wide,r);k=max(k,1.-smoothstep(1.4,2.6,length(p)));k*=smoothstep(L-.55,L-1.1,t)*uSee.w;
   if(k<=0.)return;float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));if(n<k*1.02)discard;}
 `;

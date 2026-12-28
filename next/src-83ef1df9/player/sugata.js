@@ -12,6 +12,7 @@ import * as tomoshi from './tomoshi.js';
 import * as kirari from './kirari.js';
 import * as soju from './soju.js';
 import * as suna from './suna.js';
+import * as yane from '../world/yane.js';
 /* 姿：鉄の童・鞠の童・土蜘蛛を選ぶ。うしろから見ると、体が見える（今の版の見え方）。自分の目で見る時は、体を描かない。
    どちらの姿かは覚えておく。会話・遊び・荷物を持つ間は、自分の目に戻る
    動きは people/dou.js のコマから選ぶ（歩く・スキップ・浮く・飛ぶ・しぐさ）。しぐさの間の動きは act() で受け取る（story/shigusa.js） */
@@ -112,6 +113,21 @@ addEventListener('keydown', (e) => {
 // ── うしろの目 ── いつも同じ距離から見る（main.js が、目を置いたあとに呼ぶ）
 const F = new THREE.Vector3(),
   P = new THREE.Vector3();
+// 目から胸か頭までの間に、建物があるか（井内さん 2026-12-28「隠れるときだけ透過したい」）
+let veil = 0;
+function hidden(from, eye, feet) {
+  for (const h of kumo() ? [1] : [1.1, 1.75]) {
+    const dx = eye.x - from.x,
+      dy = feet + h - from.y,
+      dz = eye.z - from.z,
+      L = hypot(dx, dy, dz);
+    for (let t = 0; t < L - 0.7; t += 0.3) {
+      const y = from.y + (dy * t) / L;
+      if (yane.solid(from.x + (dx * t) / L, from.z + (dz * t) / L, y - 0.1, y + 0.1)) return true;
+    }
+  }
+  return false;
+}
 let lag = null,
   indoor = false;
 // 土蜘蛛のお尻の突起の場所（糸を出す所。noboru.js）
@@ -173,7 +189,8 @@ export function camera(cam, eye, feet, dt, zoom) {
   P.y = max(P.y, Y(P.x, P.z) + 0.45); // 地面にはもぐらない
   cam.position.lerp(P, e);
   cam.rotation.x -= (cam.aspect < 1 ? 0.1 : 0.075) * e; // 足もとが、下のボタンに隠れないように
-  U.uSee.value.set(eye.x, feet + 1.1, eye.z, e);
+  veil += ((hidden(cam.position, eye, feet) ? 1 : 0) - veil) * (1 - Math.exp(-dt * (veil < 0.5 ? 14 : 7)));
+  U.uSee.value.set(eye.x, feet + 1.1, eye.z, veil < 0.02 ? 0 : e * veil);
   U.uEye.value.set(eye.x, feet + 1.6, eye.z); // 町の人がよけるのは、目ではなく体
   return true;
 }

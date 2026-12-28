@@ -17,10 +17,14 @@ import * as omakase from '../player/omakase.js';
 import * as mari from './mari.js';
 import * as dou from '../people/dou.js';
 import { fan } from '../people/ogi.js';
-/* しぐさ：お辞儀・手を振る・祈る・座る・笛を吹く。お辞儀と手を振るのには、16m までの人が返す（動きは素材「人」の頂点シェーダー。知らせは U.uAct）。
+import * as yoru from './yoru.js';
+import * as voices from './voices.js';
+import { late } from '../presentation/scatter.js';
+import { noriAt } from '../people/body.js';
+/* しぐさ：お辞儀・手を振る・祈る・座る・笛を吹く。お辞儀と手を振るのには、45m までの人が返す（動きは素材「人」の頂点シェーダー。知らせは U.uAct）。
    社寺や辻の神（data/sugo.json の worship 16か所）の前で祈ると、参拝になる。
-   笛は「犬丸の竹笛」をもらってから。吹き続けると、9秒で笙、20秒で篳篥、32秒で鼓が加わる（今の版の HEIAN_FUE_SESSION のまま）。聞く人は、近くの道から歩いてくる
-   踊ると、12秒ほどでまわりの人がつられて踊り出す（15mまで。知らせは U.uDance、拍は U.uBeat）。曲は今の版の HEIAN_DANCE_TUNES の5つを順に回す
+   笛は「犬丸の竹笛」をもらってから。吹き続けると、9秒で笙、20秒で篳篥、32秒で鼓が加わる（今の版の HEIAN_FUE_SESSION のまま）。まわりの人は足を止めてこちらを向き、だんだん体を揺らし、手拍子をする人も出る（U.uNori）。近くを歩いていた人は、輪に寄ってくる（yoru.js）
+   踊ると、7秒ほどでまわりの人がつられて踊り出す（45mまで。知らせは U.uDance、拍は U.uBeat）。曲は今の版の HEIAN_DANCE_TUNES の5つを順に回す
    自分の体は見えないので、目の高さ（eye.dip）とうつむき（eye.nod）と、鉄の手で表す */
 const DUR = { bow: 1.8, wave: 2, pray: 3.2 },
   JOIN = [9, 20, 32],
@@ -30,11 +34,11 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 let shrines = [],
   A = null, // いまのしぐさ { k, t, x, z }
   crowdAt = -99,
+  again = null, // まだ返してもらっていないしぐさ
   T = 0,
   hands = null,
   light = null,
   F = null, // 笛 { t, n, folk }
-  ring = null,
   eyeNow = null;
 export async function load() {
   shrines = (await (await fetch('data/sugo.json')).json()).worship;
@@ -197,7 +201,7 @@ export function act(k) {
   A = { k, t: 0, x: eyeNow.x, z: eyeNow.z };
   if (k === 'bow' || k === 'wave') {
     bus.emit('sfx', { k: 'act.' + k });
-    if (T - crowdAt > 6) (crowdAt = T), U.uAct.value.set(eyeNow.x, eyeNow.z, U.uT.value + (k === 'bow' ? 0.95 : 0.15), k === 'bow' ? 1 : 2) // お辞儀は、顔を上げた時に返してくれるのが見える;
+    again = k; // 前の返事が終わっていなければ、終わってから返す（tick）
   } else if (k === 'pray') {
     bus.emit('sfx', { k: 'act.pray' });
     bus.emit('deed', { k: 'pray' });
@@ -234,63 +238,70 @@ export function worship(w) {
 function startFue() {
   fue.start();
   bus.emit('deed', { k: 'fue' });
-  F = { t: 0, n: 0, folk: gather(['よい音じゃのう', '鉄の童が、笛を吹いておる', 'もう一曲、聞かせておくれ']) };
+  F = { t: 0, n: 0 };
+  U.uDanceP.value = 0.3;
+  U.uDance.value.set(eyeNow.x, eyeNow.z, U.uT.value + 20, 1e9); // 長く吹くと、踊り出す人もいる
+  begin(['よい音じゃのう', '鉄の童が、笛を吹いておる', 'もう一曲、聞かせておくれ'], 7);
 }
-// 近くの道から7人まで、一人ずつ歩いてくる
-const words = [];
-function gather(say) {
-  words.splice(0, 9, ...say);
-  const folk = [];
-  if (!ring) {
-    const R = [0x3f5574, 0x8c6a45, 0xb5566a, 0x6b6a45, 0xd59a5a, 0x7a3b3a, 0x5f8a7a];
-    ring = R.map((robe, i) => ({ p: post.make({ type: i === 2 || i === 4 || i === 6 ? '女' : '庶', name: i === 2 || i === 4 || i === 6 ? '女' : '町の人', robe, i, lines: words }), on: false }));
-  }
-  // 道のまっすぐ通っている向きから、一人ずつ歩いてくる
-  const { x, z } = eyeNow,
-    dirs = Array.from({ length: 28 }, (_, i) => (i / 28) * PI * 2).map((a) => {
-      let r = 3.4;
-      while (r < 26 && !wallAt(x + sin(a) * r, z + cos(a) * r) && abs(standY(x + sin(a) * r, z + cos(a) * r) - standY(x, z)) < 1.6) r += 0.8;
-      return [a, r];
-    }),
-    good = dirs.filter((d) => d[1] > 14);
-  const day = clock.now().hour >= 5.5 && clock.now().hour < 21;
-  ring.forEach((o, i) => {
-    if (!day || !good.length) return;
-    // 前のほうに半円に並ぶ（笙・篳篥・鼓の3人は前列）
-    const a = eyeNow.yaw + PI + (i - 3) * 0.42 + (Math.random() - 0.5) * 0.12,
-      r = i % 2 ? 4.4 : 3.6,
-      gx = x + sin(a) * r,
-      gz = z + cos(a) * r;
-    if (wallAt(gx, gz)) return;
-    const near = good.slice().sort((p, q) => abs(Math.atan2(sin(p[0] - a), cos(p[0] - a))) - abs(Math.atan2(sin(q[0] - a), cos(q[0] - a))))[i % min(3, good.length)];
-    Object.assign(o, { go: [gx, gz], from: [x + sin(near[0]) * near[1], z + cos(near[0]) * near[1]], wait: 2.5 + i * 2.6 + Math.random(), s: 0, away: false });
-    folk.push(o);
-  });
-  return folk;
+// ── まわりの人 ── 音を聞いて足を止め、のってくる。歩いていた人は寄ってくる
+const COME = 12; // 輪に来る人の数
+let N = null; // { t, next, r 輪の半径 }
+const inRing = () => yoru.folk().filter((k) => k.m === 'stay');
+// 整列の列や宮門の中のように、持ち場に立つ人ばかりの所では、輪を作らない
+const hears = () => voices.around().filter((p) => p.d < 45 && !p.hidden());
+function begin(say, r) {
+  if (N?.end) settle(); // 前の余韻が残っていれば、先に片づける
+  yoru.lines.splice(0, 9, ...say);
+  N = { t: 0, next: 1.2, r };
+  U.uNori.value.set(eyeNow.x, eyeNow.z, U.uT.value + 0.6, 1e9);
 }
-const leave = (folk) => folk.forEach((o) => ((o.away = true), (o.wait = Math.random() * 3)));
+function finish() {
+  U.uNori.value.w = U.uDance.value.w = U.uT.value;
+  yoru.send();
+  if (N) N.end = 1.3;
+}
+// 立ち止まっていた人を、止まった所から歩き出させる（素材「人」と同じ式で秒を出して、1人ずつに持たせる）
+function settle() {
+  for (const [o, sec] of voices.walkersNear(U.uNori.value.x, U.uNori.value.y, 110).filter((o) => o.cart == null && o.walk[0] > 0.01).map((o) => [o, noriAt(o)])) if (sec > 0) late(o, sec);
+  U.uNori.value.set(1e9, 1e9, 1e9, 1e9);
+  N = null;
+}
+function around(dt, eye) {
+  yoru.tick(dt, U.uNori.value.x < 1e8 ? U.uNori.value.x : eye.x, U.uNori.value.x < 1e8 ? U.uNori.value.y : eye.z);
+  if (!N) return;
+  if (N.end) return void ((N.end -= dt) <= 0 && settle());
+  N.t += dt;
+  if (N.t < N.next || yoru.folk().length >= COME) return;
+  N.next = N.t + 0.9;
+  const row = voices.around().filter((p) => p.body?.zone && p.d < 45).length > 6;
+  if (row) return;
+  for (const p of voices.around()) if (p.d < 40 && p.d > 3 && yoru.call(p, A.x, A.z, N.r)) break;
+}
 function endFue() {
   fue.stop();
-  const n = F.folk.filter((o) => o.s >= 1).length;
+  const n = hears().length + inRing().length;
   if (F.t > 8) bus.emit('note', { t: '笛を吹いた。' + (n ? `${n}人が足を止めて聞いた。` : '') + (F.n ? ['', '笙', '笙と篳篥', '笙と篳篥と鼓'][F.n] + 'が加わった。' : '') });
-  leave(F.folk);
+  finish();
   F = null;
 }
 // ── 踊り ──
-let O = null; // 踊っている間 { t, tune, x（この曲の、何拍目か）, folk }
+let O = null; // 踊っている間 { t, tune, x（この曲の、何拍目か） }
 const CALL = ['よいよい！', 'それ、もう一つ', '足がひとりでに動くわ', 'わしも踊るぞ', 'なんじゃ、楽しいのう'];
 function startOdori() {
-  O = { t: 0, tune: -1, x: 1e9, base: 0, folk: gather(['ああ、よう踊った', '鉄の童の踊りは、足がよう鳴るのう', 'もうひと踊り、していけ']), call: 14 };
+  O = { t: 0, tune: -1, x: 1e9, base: 0, call: 11 };
   bus.emit('deed', { k: 'odori' });
-  U.uDance.value.set(eyeNow.x, eyeNow.z, U.uT.value + 10.8, 1e9);
+  U.uDanceP.value = 0.85;
+  U.uDance.value.set(eyeNow.x, eyeNow.z, U.uT.value + 6, 1e9);
+  begin(['ああ、よう踊った', '鉄の童の踊りは、足がよう鳴るのう', 'もうひと踊り、していけ'], 4.6);
 }
-const joined = () => O.folk.filter((o) => o.s >= 1 && dancing(o.p.m.geometry.attributes.iW.array[2], o.p.v.x, o.p.v.z));
+const seedOf = (p) => p.body?.walk?.[2] ?? p.m?.geometry.attributes.iW.array[2];
+// いま踊っている人（吹き出しを出せる形で）
+const joined = () => [...hears().filter((p) => seedOf(p) != null && dancing(seedOf(p), p.pos().x, p.pos().z)), ...inRing().filter((k) => dancing(k.o.walk[2], k.x, k.z)).map((k) => k.b.p)];
 function endOdori() {
   odori.stop();
-  U.uDance.value.w = U.uT.value;
   const n = joined().length;
   if (O.t > 8) bus.emit('note', { t: '踊りを踊った。' + (n ? 'つられて、まわりの人も踊り出した。' : '') });
-  leave(O.folk);
+  finish();
   O = null;
 }
 function dance(dt, eye) {
@@ -318,32 +329,10 @@ function dance(dt, eye) {
   if (O.t > O.call) {
     O.call = O.t + 5 + Math.random() * 4;
     const l = joined();
-    if (l.length) talk.bubble(pick(l).p, pick(CALL));
+    if (l.length) talk.bubble(pick(l), pick(CALL));
   }
   return abs(s1) * 0.05 * k;
 }
-function listeners(dt) {
-  for (const o of ring) {
-    if (!o.go) continue;
-    if ((o.wait -= dt) > 0) {
-      if (!o.away) post.show(o.p, false);
-      continue;
-    }
-    const L = hypot(o.go[0] - o.from[0], o.go[1] - o.from[1]) || 1;
-    o.s = min(1, max(0, o.s + ((o.away ? -1 : 1) * dt * 1.25) / L));
-    if (o.away && o.s <= 0) {
-      o.go = null;
-      post.show(o.p, false);
-      continue;
-    }
-    const x = o.from[0] + (o.go[0] - o.from[0]) * o.s,
-      z = o.from[1] + (o.go[1] - o.from[1]) * o.s,
-      still = o.s >= 1;
-    post.show(o.p, true);
-    post.put(o.p, x, z, still && A ? Math.atan2(A.x - x, A.z - z) + sin(T * 1.7 + o.p.v.x) * 0.06 : Math.atan2(o.go[0] - o.from[0], o.go[1] - o.from[1]) + (o.away ? PI : 0), still ? 0 : 1.25);
-  }
-}
-
 const V = new THREE.Vector3(),
   ease = (a, b, x) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 // 手を画面の中に置く（x・y・z＝目から見た場所、rz・rx＝傾き）
@@ -375,8 +364,9 @@ export function tick(dt, eye, cam) {
   const mode = omakase.on() ? (omakase.one() ? '歩くのをやめる' : 'おまかせをやめる') : tsuite.on() ? 'ついていくのをやめる' : uku.active() ? (sugata.kumo() ? 'ゆっくり行く' : '地面に降りる') : 'しぐさ';
   if (mode !== following && !A) (following = mode), (btn.textContent = mode);
   if (U.uAct.value.w && T - crowdAt > 6) U.uAct.value.w = 0;
+  if (again && T - crowdAt > 4.6) (crowdAt = T), U.uAct.value.set(eye.x, eye.z, U.uT.value + (again === 'bow' ? 0.95 : 0.15), again === 'bow' ? 1 : 2), (again = null); // お辞儀は、顔を上げた時に返してくれるのが見える
   if (bless > 0 && (bless -= dt) < 0.6) card.style.opacity = 0;
-  if (ring) listeners(dt);
+  around(dt, eye);
   let nod = 0,
     dip = 0;
   if (hands) for (const h of hands) h.visible = false;
@@ -413,10 +403,11 @@ export function tick(dt, eye, cam) {
       if (A.k === 'fue') {
         flute(k, t);
         F.t += dt;
+        U.uBeat.value = F.t / 1.5; // ゆるやかな曲の拍（music.js の曲は1拍0.75秒）
         while (F.n < 3 && F.t > JOIN[F.n]) {
-          const o = F.folk.filter((q) => q.s >= 1)[F.n];
+          const o = inRing()[F.n]?.b.p || hears().filter((p) => p.d < 25)[F.n];
           if (!o) break; // 加わる人が来るまで待つ
-          talk.bubble(o.p, pick(SAY[F.n]));
+          talk.bubble(o, pick(SAY[F.n]));
           fue.join(++F.n);
           if (F.n === 1) bus.emit('deed', { k: 'hayashi' });
         }
@@ -508,4 +499,4 @@ bus.on('talk.start', () => A && stop());
 // 町の声の条件：笛を吹いている間・踊っている間。だれが踊っているかは voices.js が見る
 quest.word('fue', () => !!F);
 quest.word('odori', () => !!O);
-export const info = () => ({ A: A && { k: A.k, t: +A.t.toFixed(2) }, F: F && { t: +F.t.toFixed(1), n: F.n, folk: F.folk.map((o) => +o.s.toFixed(2)) }, O: O && { t: +O.t.toFixed(1), tune: O.tune, n: joined().length }, act: U.uAct.value.toArray(), flute: hasFlute(), shrines: shrines.length });
+export const info = () => ({ A: A && { k: A.k, t: +A.t.toFixed(2) }, F: F && { t: +F.t.toFixed(1), n: F.n, folk: yoru.folk().map((k) => k.m + k.b.look) }, O: O && { t: +O.t.toFixed(1), tune: O.tune, n: joined().length }, act: U.uAct.value.toArray(), flute: hasFlute(), shrines: shrines.length });

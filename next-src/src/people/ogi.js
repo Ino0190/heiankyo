@@ -1,32 +1,55 @@
-import { THREE, min, max, PI } from '../core/core.js';
+import { THREE, min, max, abs, floor, PI } from '../core/core.js';
 import { scene } from '../presentation/scatter.js';
 import { point } from './dou.js';
 /* 鞠の童の扇：踊りの間に開いて閉じる（形と持ち方は今の版の heianRobotFanBuild・heianRobotFanTick のまま） */
-const N = 10,
+const N = 10, // 骨の数
+  M = (N - 1) * 2, // 紙の面の数。骨と骨の間で、山に1度折る（じゃばら。井内さん 2026-12-28）
   SPAN = (150 * PI) / 180,
-  D = SPAN / (N - 1),
+  R0 = 0.42,
+  FULL = 1.12, // 開ききっても、折り目が少し残る
   ease = (x, a, b) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 let G = null,
   ribs,
-  wings,
+  paper,
+  shown = -1,
   used = 0;
 function build() {
   G = new THREE.Group();
   const rib = new THREE.MeshLambertMaterial({ color: 3811868 }),
-    paper = [15984588, 14267754].map((color) => new THREE.MeshLambertMaterial({ color, side: 2, emissive: color, emissiveIntensity: 0.3 })),
-    rg = new THREE.BoxGeometry(0.035, 1, 0.014).translate(0, 0.5, 0),
-    sh = new THREE.Shape(),
-    at = (a, r, f) => sh[f](-Math.sin(a) * r, Math.cos(a) * r);
-  at(-D / 2, 0.42, 'moveTo');
-  for (let k = 0; k <= 6; k++) at(-D / 2 + (D * k) / 6, 1, 'lineTo');
-  for (let k = 6; k >= 0; k--) at(-D / 2 + (D * k) / 6, 0.42, 'lineTo');
-  const wg = new THREE.ShapeGeometry(sh);
+    g = new THREE.BufferGeometry(),
+    c = new Float32Array(M * 6 * 3),
+    K = [15984588, 14267754].map((q) => new THREE.Color(q));
+  for (let i = 0; i < M * 6; i++) K[floor(i / 12) % 2].toArray(c, i * 3); // 骨の間ごとに、色を替える（今の版の色）
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(M * 18), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(M * 18), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  paper = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: 2, emissive: 0xe8d8b0, emissiveIntensity: 0.12 }));
+  paper.frustumCulled = false;
+  const rg = new THREE.BoxGeometry(0.03, 0.98, 0.012).translate(0, 0.49, 0);
   ribs = Array.from({ length: N }, () => new THREE.Mesh(rg, rib));
-  wings = Array.from({ length: N - 1 }, (_, i) => new THREE.Mesh(wg, paper[i % 2]));
-  ribs.forEach((m) => (m.position.z = 0.006));
-  G.add(...ribs, ...wings);
+  G.add(...ribs, paper);
   G.traverse((m) => (m.castShadow = true));
   scene.add(G);
+}
+// 開き具合 th（ラジアン）の、じゃばらの形。面の幅は変わらないので、閉じるほど折り目が深くなる
+function fold(th) {
+  if (abs(th - shown) < 0.004) return;
+  shown = th;
+  const p = paper.geometry.attributes.position,
+    wide = (SPAN * FULL) / M,
+    chord = th / M,
+    deep = Math.sqrt(max(0, wide * wide - chord * chord)) / 2, // 半径1の所での、山と谷の高さ
+    at = (k, r) => {
+      const a = (-0.5 + k / M) * th;
+      return [-Math.sin(a) * r, Math.cos(a) * r, (k % 2 ? deep : -deep) * r];
+    };
+  for (let k = 0; k < M; k++) {
+    const [a, b, c, d] = [at(k, R0), at(k, 1), at(k + 1, 1), at(k + 1, R0)];
+    [a, b, c, a, c, d].forEach((v, i) => p.setXYZ(k * 6 + i, ...v));
+  }
+  p.needsUpdate = true;
+  paper.geometry.computeVertexNormals();
+  ribs.forEach((q, i) => ((q.rotation.z = (-0.5 + i / (N - 1)) * th), (q.position.z = 0), q.rotation.x = 0, (q.rotation.order = 'ZXY'), (q.rotation.x = -Math.atan(deep) * 0.98)));
 }
 const V = () => new THREE.Vector3(),
   a = V(),
@@ -56,13 +79,12 @@ export function fan(o, F, t) {
     x = c.crossVectors(up, z).normalize(),
     open = ease(t, F[1], F[2]) * (1 - ease(t, F[3], F[4])),
     pop = min(ease(t, F[0], F[0] + 0.1), 1 - ease(t, F[4], F[5])),
-    th0 = PI / 18 + (SPAN - PI / 18) * open;
+    th0 = PI / 14 + (SPAN - PI / 14) * open;
   G.visible = pop > 0.01 && o.mesh.visible;
   G.position.copy(a);
   G.quaternion.setFromRotationMatrix(X.makeBasis(x, up, z));
   G.scale.setScalar(o.height * 0.3 * (0.6 + 0.4 * pop));
-  ribs.forEach((q, i) => (q.rotation.z = (-0.5 + i / (N - 1)) * th0));
-  wings.forEach((q, i) => ((q.rotation.z = (-0.5 + (i + 0.5) / (N - 1)) * th0), (q.scale.x = max(0.06, th0 / SPAN))));
+  fold(th0);
 }
 // 踊りをやめたら消す（player/sugata.js が毎フレーム呼ぶ）
 export const rest = () => G?.visible && performance.now() - used > 60 && (G.visible = false);
