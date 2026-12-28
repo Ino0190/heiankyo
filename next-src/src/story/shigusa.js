@@ -306,7 +306,7 @@ function startOdori() {
   bus.emit('deed', { k: 'odori' });
   U.uDanceP.value = 0.85;
   U.uDance.value.set(eyeNow.x, eyeNow.z, U.uT.value + 6, 1e9);
-  begin(['ああ、よう踊った', '鉄の童の踊りは、足がよう鳴るのう', 'もうひと踊り、していけ'], 4.6);
+  begin(['ああ、よう踊った', '鉄の童の踊りは、足がよう鳴るのう', 'もうひと踊り、していけ'], sugata.kumo() ? 7.6 : 4.6); // 土蜘蛛は走り回るので、輪を広くとる
 }
 const seedOf = (p) => p.body?.walk?.[2] ?? p.m?.geometry.attributes.iW.array[2];
 // いま踊っている人（吹き出しを出せる形で）
@@ -458,22 +458,22 @@ function show(eye) {
     if (A.k === 'fue') {
       // 構えたあとは、曲に合わせて体をゆらしながら吹く（今の版と同じ）
       const L = C.fueLoop;
-      A.face ??= eye.yaw + 0.55; // 笛と手が見えるように、こちらを向く
-      sugata.act({ ...(A.t < c.hold ? { clip: 'fue', t: A.t } : { clip: 'fueLoop', t: (A.t - c.hold) / L.dur }), yaw: A.face });
+      sugata.act({ ...(A.t < c.hold ? { clip: 'fue', t: A.t } : { clip: 'fueLoop', t: (A.t - c.hold) / L.dur }), fix: true });
       held(b);
     } else if (c) sugata.act({ clip: AS[A.k], t: LONG[A.k] ? min(A.t, c.hold) : A.t, smile: A.k === 'wave' });
     return;
   }
   const c = C['dance' + O.tune] || C.dance0;
-  if (sugata.kumo()) {
-    // 土蜘蛛の踊りは、爪と顔で見せる。うしろからでは腹に隠れるので、こちらを向く
-    O.face ??= eye.yaw + 0.45;
-    return sugata.act({ clip: 'dance0', t: O.x % c.dur, smile: true, fix: true, yaw: O.face });
-  }
   sugata.act({ clip: C['dance' + O.tune] ? 'dance' + O.tune : 'dance0', t: O.x % c.dur, smile: true, fix: true });
   // 曲の途中で一回りする
   const sp = c.spin;
-  O.face ??= sugata.heading();
+  O.face ??= sugata.heading(); // 向きは、始めた時のまま（井内さん 2026-12-28）
+  if (sugata.kumo()) {
+    // 土蜘蛛は、車輪で8の字に走りながら踊る（今の版の heianRobotDance。横に5m・前後に2.2m、8秒で一回り）
+    const a = (O.t * PI) / 4;
+    sugata.roam(5 * sin(a), 2.2 * sin(a * 2), O.face);
+    return sugata.face(O.face + 0.55 * sin(a));
+  }
   sugata.face(O.face + (sp ? ease(sp[0], sp[1], O.x % c.dur) * PI * 2 : 0));
   fan(b, c.fan, O.x % c.dur);
 }
