@@ -223,7 +223,7 @@ export function frame(now, still) {
 }
 // 毎フレームの仕事の一覧（core/tick.js）。上から順に動く。2つ目の数＝何msおきか（0＝毎フレーム）
 const told = () => story;
-const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿', 'お堂', '指した所へ']);
+const INDOOR = new Set(['時計', '雨', '音', '曲', '話す相手', '宿', 'お堂', '指した所へ', '姿']);
 let MEGURI = null; // 部屋の中にいる間も動かす仕事
 tick.every('時計', 0, (f) => clock.tick(f.dt));
 tick.every('雨', 250, () => rain.tick());
@@ -273,6 +273,7 @@ tick.every('独楽', 0, (f) => koma.tick(f.dt, f.eye), told);
 tick.every('盤双六', 0, (f) => sugo.tick(f.dt, f.eye), told);
 tick.every('しぐさ', 0, (f) => shigusa.tick(f.dt, f.eye, f.cam), told);
 rou.room(yado.enter);
+sugata.indoors(() => (yado.scene() ? { scene: yado.scene(), box: yado.box() } : odou.scene() ? { scene: odou.scene(), box: odou.box() } : null));
 // 楼の部屋の、窓と戸口の外の景色を1枚写す
 const outCam = new THREE.PerspectiveCamera(60, 1, 0.3, cam.far);
 yado.outside((at, yaw, fov, aspect) => {

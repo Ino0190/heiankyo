@@ -13,9 +13,9 @@ const DECKS = [
   { gate: '応天門', id: 'oten', out: [-10.26, 11.57, 550.48, 560.08], room: [-8.66, 9.97, 552.08, 558.48], top: 2.9, x: 8.32, foot: 552.78, head: 555.53 },
   { gate: '羅城門', id: 'rajo', out: [-19.1, 19.1, 4537.08, 4549.28], room: [-17.5, 17.5, 4538.68, 4547.68], top: -15.4, x: 14.9, foot: 4539.38, head: 4542.13 },
 ];
-const SPEED = 1.1, // 梯子を上る速さ(m/秒)。手と足を一段ずつ掛けるので、今の版の半分
-  RUNG = 0.5, // 梯子の桟の間
-  AWAY = 0.62, // 梯子から体の芯まで
+const SPEED = 2.2, // 梯子を上る速さ(m/秒)。今の版の HEIAN_GATE_DECK.speed
+  PULL = 0.9, // よじ登る動き（今の版の climb）1回の秒。両手を高く伸ばして桟をつかみ、体を引き上げる
+  AWAY = 0.4, // 梯子から体の芯まで（今の版と同じ）
   RAIL = 0.45, // 欄干から内へ
   WALL = 0.3; // 部屋の壁から外へ
 let R = null, // { D, m: 'up' 上っている | 'on' 縁の上 | 'down', k: 0〜1, len }
@@ -47,6 +47,35 @@ box.setAttribute('role', 'status');
 btn.hidden = inBtn.hidden = true;
 inBtn.textContent = '中へ入る';
 inBtn.onclick = () => goIn();
+// 縁の上（部屋の外）にいる時の、その縁。yubi.js が、指した所へ歩かせる
+export const deck = () => (R?.m === 'on' && !R.inside && !R.busy && !eyeNow?.room ? R.D : null);
+// 縁を伝って行く道。四角い輪の、近いほうの回り
+export function way(D, from, to) {
+  const m = 0.875,
+    [a, b, c, d] = [D.out[0] + m, D.out[1] - m, D.out[2] + m, D.out[3] - m],
+    W = b - a,
+    H = d - c,
+    L = 2 * (W + H),
+    corner = [[0, a, c], [W, b, c], [W + H, b, d], [2 * W + H, a, d]],
+    put = (p) => {
+      const x = clamp(p.x, a, b),
+        z = clamp(p.z, c, d);
+      return [[Math.abs(p.z - c), x - a, x, c], [Math.abs(p.x - b), W + z - c, b, z], [Math.abs(p.z - d), W + H + b - x, x, d], [Math.abs(p.x - a), 2 * W + H + d - z, a, z]].sort((p, q) => p[0] - q[0])[0].slice(1);
+    },
+    s = put(from),
+    e = put(to),
+    fw = (((e[0] - s[0]) % L) + L) % L,
+    dir = fw <= L / 2 ? 1 : -1,
+    gone = (q) => (((q - s[0]) * dir) % L + L) % L,
+    all = gone(e[0]);
+  return [...corner.filter((q) => gone(q[0]) > 0.05 && gone(q[0]) < all - 0.05).sort((p, q) => gone(p[0]) - gone(q[0])), e].map(([, x, z]) => ({ x, z }));
+}
+// 縁から、地面の所を指した：梯子を下りてから、そこへ向かう
+let then = null;
+export function leaveFor(f) {
+  then = f;
+  down();
+}
 btn.onclick = () => (R ? down() : near && up(near));
 addEventListener('keydown', (e) => e.code === 'KeyF' && !e.repeat && $('yadoDoor').hidden && e.target.tagName !== 'INPUT' && !eyeNow?.room && (inBtn.hidden ? btn.hidden || btn.click() : inBtn.click()));
 const ground = (D) => Y(D.x, D.foot) + floorAt(D.x, D.foot);
@@ -89,6 +118,7 @@ function arrive() {
       gone = T + 13;
       bus.emit('note', { t: `${c[0]}へ上がった。${c[1]}` });
     }
+    goIn(ladderTop(D)); // 今の版と同じく、梯子の上は部屋の中。縁へは、部屋から出る
   }, 260);
 }
 // 縁の上：欄干と部屋の壁のあいだだけ歩ける
@@ -119,14 +149,17 @@ const doors = (D) => {
   ];
 };
 const doorAt = () => R?.m === 'on' && doors(R.D).find((q) => hypot(eyeNow.x - q.x, eyeNow.z - q.z) < 2.3);
-async function goIn() {
-  const q = doorAt();
+// 梯子を上がった所（部屋の中）
+const ladderTop = (D) => {
+  const q = doors(D)[1];
+  return { ...q, at: [D.x - q.cx - 1.8, D.head + 1.8 - q.cz], yaw: 1.35 };
+};
+async function goIn(q = doorAt()) {
   if (!q || R.busy) return;
   R.busy = true;
   R.at = [q.x, q.z];
   R.inside = await enterRoom(R.D.id, { x: q.cx, z: q.cz, y: R.D.top, at: q.at, yaw: q.yaw });
   R && (R.busy = false);
-  if (R?.inside) (gone = 0), (box.style.opacity = 0);
 }
 function off() {
   if (eyeNow.step === step || eyeNow.step === still) delete eyeNow.step, delete eyeNow.y, delete eyeNow.low;
@@ -171,12 +204,18 @@ export function tick(dt, eye) {
     eye.x = D.x;
     eye.z = lerp(D.foot - AWAY, D.head - AWAY, R.k);
     eye.y = lerp(R.y0, D.top, R.k);
-    const t = (R.k * R.len) / RUNG, // 上った段の数
+    const t = (R.pull = (R.pull || 0) + dt) / PULL,
       n = Math.floor(t * 2);
-    sugata.act({ clip: 'climb', t, fix: true, yaw: 0, lean: Math.atan2(D.head - D.foot, D.top - R.y0) });
+    sugata.act({ clip: 'climb', t: t % 1, fix: true, yaw: 0, lean: 0 });
     if (n !== R.tap) (R.tap = n), bus.emit('sfx', { k: 'kumo.ashi', v: 0.6 });
     if (R.m === 'up' && R.k >= 1) arrive();
-    else if (R.m === 'down' && R.k <= 0) (eye.z = D.foot - 0.9), off();
+    else if (R.m === 'down' && R.k <= 0) {
+      eye.z = D.foot - 0.9;
+      off();
+      const f = then;
+      then = null;
+      f?.();
+    }
     return;
   }
   if (R.m === 'on') {
