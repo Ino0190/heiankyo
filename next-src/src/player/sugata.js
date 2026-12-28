@@ -262,6 +262,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
 let flown = 0,
   hop = false,
   roll = 0,
+  dash = false,
   rest5 = null,
   restAt = 3,
   turn = 0,
@@ -287,6 +288,13 @@ function crawl(dt, d, nobori) {
   if (want) return [want.clip, want.t];
   if (C?.m === 'drop' || C?.m === 'reel') return ['hang', 0];
   if (C?.m === 'air') return ['jump', 0.45 * (B.H.clips.jump?.dur || 1)];
+  dash = C?.m === 'roof' && speed > (dash ? 5 : 6.5);
+  if (dash) {
+    // 屋根の上でも、ダッシュの時は六輪で走る（井内さん 2026-12-28）
+    roll += d / 0.185;
+    B.spin = roll;
+    return ['drive', 0];
+  }
   if (C) {
     phase += min(go / 1.5, dt * 1.9);
     return ['walk', phase];

@@ -41,7 +41,7 @@ export function drive(dt, want, left, o) {
   // ── 速さ ──
   const full = pace(o.gear) * (1 + 0.35 * S.surge) * (o.slope ?? 1);
   let v = full;
-  if (kumo && fast) v = max(base, full * min(1, left / (o.gear > 2 ? 19.2 : 10.8)));
+  if (kumo && fast) v = max(base, full * min(1, left / ((o.gear > 2 ? 19.2 : 10.8) * (o.brake || 1))));
   else if (fast) {
     // 着く手前で、足を突っぱって止まる
     if (!S.skid && o.end && left <= full * 0.4) (S.skid = { d: left, v: max(S.v, base) }), S.v > pace(2) * 0.6 && bus.emit('brake', { v: S.v, t: clamp((2 * left) / S.v, 0.35, 1.6) });

@@ -320,6 +320,22 @@ function scale(T, y, d, ux, uz, dt) {
   }
   return false;
 }
+// 塔や重層の門：いる層のすぐ上に、次の層の軒がせり出している時の、上がって乗る所。無ければ null
+function tier(T, y, d, ux, uz) {
+  if (T.y < y + 3) return null;
+  const top = (r) => yane.top(eye.x + ux * r, eye.z + uz * r);
+  for (let r = 0.3; r < min(d, 5); r += 0.2) {
+    const t = top(r);
+    if (t == null || t < y - 2.5) return null;
+    if (t < y + 2.4) continue;
+    for (let q = r + 0.3; q < r + 1.6; q += 0.2) {
+      const m = top(q);
+      if (m != null && abs(m - t) < 1.2) return { x: eye.x + ux * q, z: eye.z + uz * q, y: m, roof: true };
+    }
+    return null;
+  }
+  return null;
+}
 // 屋根の上を行く時、段や軒の切れ目までの長さ
 function edge(ux, uz, L, y) {
   for (let r = 0.5, h = y; r < L; r += 0.35) {
@@ -380,6 +396,10 @@ export function tick(dt) {
   // 土蜘蛛：同じ面の屋根は歩き、別の屋根へは、縁まで歩いて一度に跳ぶ（tobiishi.js）
   if (K === 'kumo' && T.roof && !up && (G.noway !== onTop || hypot(eye.x - G.noAt[0], eye.z - G.noAt[1]) > 10) && !/wall|eave/.test(noboru.state()?.m || '') && (G.way || onTop || (d < tobiishi.SPAN && yane.ready(T.x, T.z)))) {
     G.way ||= course(y, T);
+    if (onTop && G.part) {
+      const p = tier(T, y, d, ...aim);
+      if (p && noboru.reel(eye, p)) return void ((G.way = null), (G.still = 0), (G.best = 1e9));
+    }
     if (G.way) return follow(dt, y);
     G.noAt = [eye.x, eye.z]; // 10m 動いたら、また考える
     G.noway = onTop; // 跳んで行ける足場が無い。壁か糸で上がり、屋根に乗ったら、もう一度考える
@@ -482,7 +502,7 @@ export function tick(dt) {
 }
 function course(y, T) {
   const q = tobiishi.course(eye, y, T);
-  G.part = !!q?.part;
+  G.part = !q || !!q.part; // 行き先まで届く道が無い
   return q?.way?.length ? q.way : null;
 }
 // 飛び石の道 G.way をたどる：歩く所は屋根に沿って走り、jump の付いた所へは、重い弧で跳ぶ。踏み切る所でも、降りた所でも、止まらない
@@ -505,8 +525,8 @@ function follow(dt, y) {
   const gap = W.findIndex((w) => w.jump),
     need = gap < 1 ? 0 : ((q) => (q > 15 ? 3 : q > 7 ? 2 : 1))(hypot(W[gap].x - W[gap - 1].x, W[gap].z - W[gap - 1].z)); // 広い隙間の前では、助走を速くする（今の版の heianSpiderRunJumpStage）
   const q = dirTo(p),
-    go = soju.drive(dt, Math.atan2(q[0], q[1]), left, { gear: max(G.gear, need), end: true, clear: () => false }),
-    v = min(hypot(p.x - eye.x, p.z - eye.z), min(go.v, 3.2 + left * 1.6) * dt),
+    go = soju.drive(dt, Math.atan2(q[0], q[1]), left, { gear: max(G.gear, need), end: true, brake: 0.42, clear: () => false }), // 屋根は短いので、着く間際まで速さを落とさない
+    v = min(hypot(p.x - eye.x, p.z - eye.z), min(go.v, 3.2 + left * 3) * dt),
     [x, z] = [eye.x, eye.z];
   G.v = go.v;
   eye.rushTo = G.gear > 1;

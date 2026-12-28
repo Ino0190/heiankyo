@@ -89,7 +89,7 @@ export function tick(dt) {
   eye.down = shift; // 飛んでいる間は、急いで降りる（tobu.js）
   if (eye.wheel?.(clamp(f, -1, 1), clamp(s, -1, 1), !!(stick.x || stick.y))) return void ((full = 0), (eye.rush = false)); // 自動で進んでいる間の舵（yubi.js）
   // Shift で、スキップ。棒をいっぱいに倒し続けるか、Shift のまま進み続けると、2秒で浮いて走り、4.5秒で全速になる
-  full = held && !eye.room ? full + dt : 0;
+  full = held && !eye.room ? full + dt * (eye.y != null && eye.step ? 3 : 1) : 0; // 屋根の上は短いので、早く速くなる
   eye.rush = full > 2;
   if (!(eye.walk || eye.room) || eye.ride || eye.dizzy || eye.pop || !(f || s)) return void (go_ = null); // dizzy＝ぶつかって、よろけている（butsukaru.js）
   // ride＝舟の上（story/fune.js）
