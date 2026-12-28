@@ -113,6 +113,12 @@ addEventListener('keydown', (e) => {
 const F = new THREE.Vector3(),
   P = new THREE.Vector3();
 let lag = null;
+// 土蜘蛛のお尻の突起の場所（糸を出す所。noboru.js）
+export function tail(out) {
+  if (!B?.silk) return null;
+  B.mesh.updateMatrixWorld(); // 傾けたあとの場所で測る
+  return dou.point(B, B.silk.at, ...B.silk.p, out);
+}
 export function camera(cam, eye, feet, dt, zoom) {
   const show = S.back && !!B && !!eye.walk && !eye.room && !eye.ride && !eye.tour && !talk.isOpen() && !carry.holding() && !document.body.classList.contains('playing');
   if (!eye.walk || eye.room) k = 0; // 部屋の中では、すぐに自分の目で見る（体の場所は都の側に残っているので、混ぜると目が部屋の外へ飛ぶ）

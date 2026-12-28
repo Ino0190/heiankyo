@@ -11,12 +11,14 @@ import * as sugata from './sugata.js';
 import * as rou from './rou.js';
 import * as leap from './leap.js';
 import { footing, slope, STEP } from './tobu.js';
+import { STEP as RIDGE } from './tobiishi.js';
 /* 土蜘蛛の脚：壁に向かって進み続けると、壁を登る。軒の下では軒裏を伝って縁へ出て、屋根へ上がる。屋根の上は歩ける
    屋根の縁から出ると、糸にぶら下がって降りる。「跳ぶ」で、低い塀や縁側は飛び越える
    速さは今の版の HEIAN_ROBOT_TUNE.spider（登り 5.8m/秒、糸 8m/秒）。町の人は、怖がって道を空ける（HEIAN_SPIDER_FEAR） */
 const UP = 5.8,
   DOWN = 8,
   TALL = 1.7, // 平たい体なので、鉄の童より低い
+  ROPE = 8, // これより深い所へは糸で、浅い所へは跳んで降りる（今の版の threadDrop）
   JUMP = 7.4,
   G = 13,
   // 今の版の HEIAN_SPIDER_FEAR_LINES
@@ -55,7 +57,7 @@ export function jump() {
 // 指した所へ跳ぶ（yubi.js）
 export function jumpTo(eye, p, L = null) {
   eyeNow = eye;
-  if (!can() || (C && C.m !== 'roof')) return false;
+  if (!can() || (C && !/roof|wall|eave/.test(C.m))) return false;
   const y = footY(eye);
   if (!yane.ready(p.x, p.z) || (!L && !leap.reach(eye, y, p))) return false; // L＝届く弧を、呼ぶ側で計算してある
   C = { m: 'air', y, vy: 0, d: null, s: C?.s, leap: L || leap.arc(eye, y, p, [], leap.HEAVY) };
@@ -70,6 +72,50 @@ export function reel(eye, p) {
   rope();
   C.anchor = p.y + 0.9;
   return true;
+}
+// 押した壁の、その高さまで登って、とどまる。q＝{ d 壁の向き, x, z, y }。壁ぎわの地面か、同じ壁の上から
+export function cling(eye, q) {
+  eyeNow = eye;
+  if (!can() || (C && !(C.m === 'wall' && C.d[0] === q.d[0] && C.d[1] === q.d[1]))) return false;
+  if (!C) {
+    const y = footY(eye);
+    C = { m: 'wall', y, d: q.d, s: undefined, base: y, go: 0.2 };
+    bus.emit('deed', { k: 'noboru' });
+  }
+  C.to = q;
+  C.hold = false;
+  return true;
+}
+// 押した軒裏へ、真下から糸で上がって、さかさに張りつく
+export function hang(eye, u) {
+  eyeNow = eye;
+  if (!can() || C) return false;
+  const y = footY(eye);
+  C = { m: 'reel', y, vy: 0, d: null, eave: u - TALL * 0.6 - 0.02 };
+  rope();
+  C.anchor = u;
+  return true;
+}
+export const still = () => !!C?.hold; // 押した所に着いて、とどまっている
+// 壁を、横とたてに伝う
+function crawl(dt, eye) {
+  const q = C.to,
+    [a, b] = [abs(C.d[1]), abs(C.d[0])], // 壁に沿う向き
+    s = (q.x - eye.x) * a + (q.z - eye.z) * b,
+    v = UP * 1.4 * dt,
+    u = yane.under(eye.x, eye.z);
+  let h = q.y - C.y;
+  if (u != null && C.y < u) h = min(h, u - TALL * 0.6 - 0.05 - C.y);
+  const L = hypot(s, h),
+    k = L > v ? v / L : 1,
+    x = eye.x + a * s * k,
+    z = eye.z + b * s * k,
+    held = [0.5, 0.8, 1.1].some((r) => yane.solid(x + C.d[0] * r, z + C.d[1] * r, C.y + 0.3, C.y + 1.1));
+  const slid = abs(s) > 0.02 && held && clear(x, z, C.y);
+  if (slid) (eye.x = x), (eye.z = z);
+  C.y += h * k;
+  C.go = 0.2;
+  if (abs(h) < 0.03 && (abs(s) < 0.05 || !slid)) (C.to = null), (C.hold = true);
 }
 // 弧の途中で、行き先を替える
 export function loosen() {
@@ -194,7 +240,8 @@ function climb(eye, dx, dz) {
   bus.emit('sfx', { k: 'kumo.ashi' });
 }
 export function step(eye, dx, dz) {
-  if (C && (C.m === 'wall' || C.m === 'eave')) return climb(eye, dx, dz);
+  if (C?.m === 'eave' && C.hold) return (C.m = 'drop'), (C.hold = false), rope(); // 軒裏からは、糸で降りる
+  if (C && (C.m === 'wall' || C.m === 'eave')) return (C.to = null), (C.hold = false), climb(eye, dx, dz);
   if (C?.hop || C?.leap || C?.m === 'reel') return;
   if (C?.m === 'air') C.fed = true;
   const want = hypot(dx, dz),
@@ -205,7 +252,12 @@ export function step(eye, dx, dz) {
     const k = C.m === 'drop' ? 0.3 : 1,
       n = Math.ceil((want * k) / 0.25) || 1,
       stuck = !clear(eye.x, eye.z, C.y),
-      ok = (x, z) => stuck || clear(x, z, C.y);
+      // 屋根の上では、棟や谷の段を、止まらずに乗り越える
+      ridge = (x, z) => {
+        const t = C.m === 'roof' ? yane.top(x, z) : null;
+        return t != null && abs(t - C.y) <= RIDGE ? t : null;
+      },
+      ok = (x, z) => stuck || ridge(x, z) != null || clear(x, z, C.y);
     for (let i = 0; i < n; i++) {
       const x = eye.x + (dx * k) / n,
         z = eye.z + (dz * k) / n;
@@ -214,8 +266,13 @@ export function step(eye, dx, dz) {
       else if (ok(eye.x, z)) eye.z = z;
       else break;
       if (C.m === 'roof') {
-        const [g] = footing(eye.x, eye.z, C.y);
-        if (g < C.y - STEP) {
+        const g = ridge(eye.x, eye.z) ?? footing(eye.x, eye.z, C.y)[0];
+        if (g < C.y - STEP && ridge(eye.x, eye.z) == null) {
+          if (C.y - g < ROPE && want) {
+            // 浅い所へは、跳び降りる
+            Object.assign(C, { m: 'air', vy: 2.2, fed: false, slide: [(dx / want) * 4.5, (dz / want) * 4.5] });
+            break;
+          }
           C.m = 'drop'; // 縁から、糸で降りる。体の幅のぶん、軒から離れる
           for (let j = 0; j < 7 && want; j++) {
             const a = eye.x + (dx / want) * 0.25,
@@ -254,7 +311,7 @@ export function step(eye, dx, dz) {
 // 糸
 function rope() {
   if (!thread) {
-    thread = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), new THREE.MeshBasicMaterial({ color: 0xf2efe6, transparent: true, opacity: 0.8 }));
+    thread = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6), new THREE.MeshBasicMaterial({ color: 0xf2efe6, transparent: true, opacity: 0.8 }));
     scene.add(thread);
   }
   C.anchor = C.y + 0.6;
@@ -325,16 +382,12 @@ export function tick(dt, eye) {
     }
     C.y = y;
   } else if (C.m === 'reel') {
-    const up = C.to.y + 0.5;
+    const up = C.eave ?? C.to.y + 0.5;
     C.vy = min(DOWN * 0.8, C.vy + dt * 9);
     C.y = min(up, C.y + C.vy * dt);
-    if (thread) {
-      const h = max(0.05, C.anchor - C.y);
-      thread.visible = sugata.seen();
-      thread.position.set(eye.x, C.y + h / 2, eye.z);
-      thread.scale.y = h;
-    }
-    if (C.y >= up - 0.01) {
+    if (C.eave != null && C.y >= up - 0.01) {
+      Object.assign(C, { m: 'eave', y: C.eave, hold: true, go: 0, d: [sin(eye.yaw + PI), cos(eye.yaw + PI)] });
+    } else if (C.y >= up - 0.01) {
       const p = C.to,
         y = C.y;
       C = { m: 'air', y, vy: 0, d: null, s: y, leap: leap.arc(eye, y, p, [], { ...leap.HEAVY, wait: 0 }) };
@@ -343,21 +396,16 @@ export function tick(dt, eye) {
     C.vy = min(DOWN, C.vy + dt * 9);
     const [g, roof] = footing(eye.x, eye.z, C.y);
     C.y = max(g, C.y - C.vy * dt);
-    if (thread) {
-      const h = max(0.05, C.anchor - C.y - 0.9);
-      thread.visible = sugata.seen() && h > 0.3;
-      thread.position.set(eye.x, C.y + 0.9 + h / 2, eye.z);
-      thread.scale.y = h;
-    }
     if (C.y <= g + 0.001) {
       bus.emit('sfx', { k: 'kumo.ochiru', v: 0.4 });
       if (!roof) return off(eye);
       C.m = 'roof';
     }
   } else if (C.m === 'wall' || C.m === 'eave') {
+    if (C.to) crawl(dt, eye);
     if ((C.go -= dt) > 0 && (C.tap = (C.tap || 0) - dt) < 0) (C.tap = 0.13), bus.emit('sfx', { k: 'kumo.ashi', v: 0.5 });
     if (C.y <= ground(eye.x, eye.z) - 0.01 && !wallAt(eye.x, eye.z)) return off(eye);
-  } else if (C.m === 'roof' && !footing(eye.x, eye.z, C.y)[1]) return off(eye);
+  } else if (C.m === 'roof' && !footing(eye.x, eye.z, C.y)[1] && !(abs((yane.top(eye.x, eye.z) ?? 1e9) - C.y) <= RIDGE)) return off(eye);
   const h = C.y - Y(eye.x, eye.z);
   C.h = h;
   if (h > best) best = h;
@@ -368,12 +416,27 @@ export function tick(dt, eye) {
   if (h > 3) talk.pause(true), (C.quiet = true);
   else if (C.quiet) talk.pause(false), (C.quiet = false);
 }
+// 糸は、お尻の突起（排気口のコーン）から、かけた所までまっすぐ張る。体を置いたあとに呼ぶ
+const A = new THREE.Vector3(),
+  E = new THREE.Vector3();
+export function silk() {
+  if (!thread) return;
+  const on = (C?.m === 'drop' || C?.m === 'reel') && sugata.seen() && sugata.tail(A);
+  thread.visible = false;
+  if (!on) return;
+  E.set(A.x, C.anchor, A.z);
+  const h = E.y - A.y;
+  if (h < 0.15) return;
+  thread.visible = true;
+  thread.scale.y = h;
+  thread.position.set(A.x, A.y + h / 2, A.z);
+}
 // 体の傾き：壁では頭を上に、軒裏ではさかさに、糸では頭を下に。屋根では、屋根の勾配に合わせる（角度は今の版の heianSpiderSurfaceTilt）
 export function tilt(eye, yaw) {
   if (C?.m === 'wall') return { p: -1.43, r: 0, x: C.d, yaw: Math.atan2(C.d[0], C.d[1]) };
   if (C?.m === 'eave') return { p: -2.97, r: 0, up: TALL * 0.6, yaw: Math.atan2(C.d[0], C.d[1]) };
   if (C?.m === 'drop') return { p: 1.33, r: 0, up: 0.9 };
-  if (C?.m === 'reel') return { p: -1.2, r: 0, up: 0.6 };
+  if (C?.m === 'reel') return { p: 1.33, r: 0, up: 0.6 };
   if (C?.m === 'air') return { p: -C.vy * 0.03, r: 0 };
   const y = C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z),
     g = (a, b) => (C ? footing(eye.x + a, eye.z + b, C.y)[0] : Y(eye.x + a, eye.z + b) + (wallAt(eye.x + a, eye.z + b) ? y - Y(eye.x, eye.z) : floorAt(eye.x + a, eye.z + b)));
