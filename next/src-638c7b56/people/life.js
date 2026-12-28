@@ -47,10 +47,13 @@ export const carts = []; // 朱雀大路の牛車（読むだけ。environment/s
 export const crowd = { 官: [], 庶: [], 女: [], 童: [] }; // 通行人の一覧（読むだけ。story/voices.js が話す人をここから選ぶ）
 // 童の、距離ごとの形。遠くは庶民の簡単な形を小さくして使う
 const youth = () => [[childShape(), 34], levels('庶', 0)[1], [levels('庶', 0)[2][0], 450]];
-const TOWN = { walkers: 13000, kids: 700, west: 0.45 }; // 町なかの通行人の数、童の組の数、右京に置く割合
+const TOWN = { walkers: 13000, kids: 700, west: 0.45, wet: 0.03, edge: 0.3 }; // 町なかの通行人の数、童の組の数、右京に置く割合、湿地とそのふちに残す割合（井内さん 2026-12-28「湿地帯の方は人はすごく少なくしてほしい」）
 export async function load() {
-  const [smoke, roji] = await Promise.all(['kemuri', 'roji'].map(async (k) => (await fetch(`data/${k}.json`)).json()));
+  const [smoke, roji, numa] = await Promise.all(['kemuri', 'roji', 'numa'].map(async (k) => (await fetch(`data/${k}.json`)).json()));
+  const wet = new Map([...numa.edge.map((c) => [c.join(), TOWN.edge]), ...numa.wet.map((c) => [c.join(), TOWN.wet])]),
+    lonely = (i, x, z) => hash(i, 97) > (wet.get(floor(x / numa.size) + ',' + floor(z / numa.size)) ?? 1); // 湿地で、人を置かずにおく番か（data/numa.json。tools/bake_numa.py）
   const add = (i, x, z, r, len, lane, slow) => {
+      if (lonely(i, x, z)) return true; // 数には入れる。減らした分を、ほかの町へ足さない
       const t = i >= 40000 && hash(i, 12) < 0.85 && i % 9 < 2 ? '庶' : i % 9 < 2 ? '官' : i % 9 < 5 ? '女' : '庶',
         k = robe(t, hash(i, 3)), // 衣の色・形は body.js（名前のある人・場面の人と同じ）
         kid = t === '女' && hash(i, 4) > 0.6 ? 0.82 : 1;
@@ -68,6 +71,7 @@ export async function load() {
       return true;
     };
   const youths = (i, x, z, r, walk) => {
+    if (lonely(floor(x * 7 + z), x, z)) return true; // 同じ組は、そろって出すか、そろって出さない
     const k = robe('庶', hash(i, 89)),
       o = { x, z, r, s: 0.62 + hash(i, 90) * 0.14, walk, tint: [k.r, k.g, k.b, 1] };
     if (overWater(o)) return false;

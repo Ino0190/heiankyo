@@ -464,9 +464,17 @@ window.heian = {
   tsukai,
   boot: () => boot,
   ticks: tick.report,
+  troubles: tick.troubles,
   pixels: R.domElement,
 }; // 検査（tools/shot.mjs）用
-if (!new URLSearchParams(location.search).has('still')) R.setAnimationLoop(() => frame(performance.now()));
+if (!new URLSearchParams(location.search).has('still')) R.setAnimationLoop(() => {
+    // 1コマの失敗で、描く繰り返しごと止まらないようにする（three.js は、例外が出ると次のコマを呼ばない）
+    try {
+      frame(performance.now());
+    } catch (e) {
+      tick.tell('描画', e);
+    }
+  });
 // 画面が出たあとに、今の版の台詞・人物・頼みごとを読む（起動を遅くしない）。?story=0 で読まない
 if (new URLSearchParams(location.search).get('story') !== '0')
   legacy
