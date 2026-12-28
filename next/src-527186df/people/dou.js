@@ -215,7 +215,7 @@ ${METER(GAUGE[kind] || GAUGE.mari)}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.
     part: kind === 'kumo' ? { head: ix(/^顔の球/)[0], eyes: ix(/^[右左]目\s/), eyesAll: ix(/^([右左]目|[右左](笑い|閉じ)目)\s/), mouth: ix(/^口\s/), palms: ix(/^[右左]掌/), lens: ix(/^[右左]ライトのレンズ/), tail: ix(/^[右左]テールランプ/) } : { ball: ix(/^アンテナ球/), meter: ix(/^メーター( |盤)/),
       head: ix(/^頭\s/)[0], face: ix(/^顔パネル/)[0], torso: ix(/^胴\s/)[0], eyes: ix(/^目\s/), shut: ix(/^閉じ目/), smile: ix(/^笑い目/), mouth: ix(/^口スリット/), talk: ix(/^話す口/), lit: ix(/^(目|閉じ目|笑い目|ピンチ目|口スリット|話す口|困り口)\s/),
       jets: ix(/^ロケット/), // 鞠の童の背の筒（左右）
-      wrist: right(/^手首ブロック/), grip: [right(/^ジョー前/), right(/^中指/), right(/^薬指/)], palms: ix(/^ジョー前/),
+      wrist: right(/^手首ブロック/), grip: [right(/^ジョー前/), right(/^中指/), right(/^薬指/)], palms: ix(/^ジョー前/), wrists: ix(/^手首ブロック/), fingers: ix(/^(ジョー後|中指|薬指)/),
     },
   };
 }

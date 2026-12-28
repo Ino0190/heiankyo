@@ -74,14 +74,16 @@ function setHour(h) {
   U.uHaze.value.lerp(U.uZen.value, 0.3 * clamp(alt / 0.45, 0, 1)).multiplyScalar(lerp(0.94, 1, night)); // 霞に空の青みを混ぜ、少し暗くする（地平の色だけだと土ぼこりのように見えた）
   mix(3, U.uSunC.value);
   sun.color.copy(U.uSunC.value);
-  sun.intensity = num(4) * (abs(alt + 0.02) < 0.02 ? 0.25 : 1) * lerp(1, 0.07, cloud) * (alt > -0.02 ? 1 : lerp(0.55, 1.25, moon.light)); // 夜は月の明るさしだい。曇り・雨は日差しが弱い（雨は影がほとんど出ない）
+  // 日陰：空と地面から回る光を強くし、そのぶん日差しを少し弱める（井内さん 2026-12-28「影が濃すぎる。人や建物が真っ暗になる」）
+  const day = 1 - night;
+  sun.intensity = num(4) * lerp(1, 0.8, day) * (abs(alt + 0.02) < 0.02 ? 0.25 : 1) * lerp(1, 0.07, cloud) * (alt > -0.02 ? 1 : lerp(0.55, 1.25, moon.light)); // 夜は月の明るさしだい。曇り・雨は日差しが弱い（雨は影がほとんど出ない）
   U.uDens.value = num(6) * lerp(0.6, 1, night) * lerp(1, 2.6, cloud); // 雨の日は遠くが煙る
   U.uCloud.value = cloud;
   { const g = U.uHaze.value, l = g.r * 0.3 + g.g * 0.59 + g.b * 0.11; g.lerp(col(0xffffff).multiplyScalar(l * 0.92), cloud * 0.7); } // 霞の色を灰色へ
   sky.mist = num(7) * lerp(0.6, 1, night);
-  hemi.color.copy(U.uZen.value).lerp(U.uHaze.value, 0.38).multiplyScalar(1.6);
-  hemi.groundColor.copy(U.uHaze.value).multiply(col(0xa08a68)).multiplyScalar(0.75);
-  hemi.intensity = num(5) * (night > 0.5 ? 3.2 : 0.95) * lerp(1, 1.35, cloud); // 曇りは空じゅうから回る光が勝つ
+  hemi.color.copy(U.uZen.value).lerp(U.uHaze.value, lerp(0.38, 0.62, day)).multiplyScalar(1.6);
+  hemi.groundColor.copy(U.uHaze.value).multiply(col(0xa08a68)).multiplyScalar(lerp(0.95, 2.6, day));
+  hemi.intensity = num(5) * (night > 0.5 ? 4 : 2.1) * lerp(1, 1.35, cloud); // 曇りは空じゅうから回る光が勝つ
   U.uNight.value = night;
   U.uFire.value = clamp((0.12 - alt) / 0.16, 0, 1);
   U.uSmoke.value = max(clamp(1 - abs(h - 6.6) / 1.7, 0, 1), clamp(1 - abs(h - 17.2) / 1.5, 0, 1));

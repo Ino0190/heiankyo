@@ -459,6 +459,36 @@ let SET = TUNES,
 // 鞠の童の踊りは雅楽（今の版の HEIAN_DANCE_TUNES_MARU。data/dou_mari.bin.gz に入っている）。踊りごとの曲に並べ直す
 const gaku = new Map();
 const gakuOf = (H) => (gaku.has(H) || gaku.set(H, Object.keys(H.clips).filter((k) => k.startsWith('dance')).map((k) => ((T) => ({ ...T, steps: T.steps || T.len }))(H.tunes[H.clips[k].tune]))), gaku.get(H));
+// 加わった人の楽器（今の版の heianDanceJoinPlay）：笛が節を重ね、笙が長く響き、鼓が拍を打つ
+function hayashi(T) {
+  const B = T.beat,
+    N = T.steps || T.len,
+    t = C.currentTime + 0.03;
+  if (T.sho) {
+    G ??= band(O);
+    for (const [x, n, k] of T.mel) G.ryu(t + x * B, n * B, k);
+    if (JOINED > 1) G.sho(t, N * B + 0.3, '乞');
+  } else {
+    T.mel.forEach(([x, f], k) => {
+      const a = t + x * B,
+        e = t + (T.mel[k + 1]?.[0] ?? N) * B,
+        v = gain(0, O),
+        o = osc('triangle', a, e + 0.05, v),
+        w = gain(8, o.detune);
+      osc('sine', a, e + 0.05, w).frequency.value = 5.5;
+      line(o.frequency, [[a, f * 2.08], [a + 0.05, f * 2, 2]]);
+      line(v.gain, [[a, 1e-4], [a + 0.03, 0.028, 1], [Math.max(a + 0.05, e - 0.06), 0.026, 1], [e, 1e-4, 2]]);
+    });
+    if (JOINED > 1)
+      for (const f of [880, 1318.5, 1760]) {
+        const v = gain(0, O),
+          e = t + N * B;
+        osc('triangle', t, e + 0.05, v).frequency.value = f;
+        line(v.gain, [[t, 1e-4], [t + 0.6, 0.011, 1], [e - 0.4, 0.011, 1], [e, 1e-4, 1]]);
+      }
+  }
+  if (JOINED > 2) for (let k = 0; k < N; k += 2) blip(t + k * B, 'sine', k % 8 ? 330 : 240, k % 8 ? 210 : 130, k % 8 ? 0.05 : 0.09, 0.16);
+}
 function gagaku(T) {
   G ??= band(O);
   const b = T.beat,
@@ -470,12 +500,15 @@ function gagaku(T) {
   if (T.kakko) roll(G, t + T.kakko[0] * b, t + T.kakko[1] * b);
   tally('鞠の童の踊り');
 }
+let JOINED = 0; // 踊りに加わった楽器の数（1＝笛、2＝笙、3＝鼓）
 export const odori = {
+  join: (n) => (JOINED = n),
   tunes: (H) => (SET = H ? gakuOf(H) : TUNES),
   play(i) {
     if (!audio.running()) return;
     C = audio.ctx;
     O ??= gain(0.9, audio.out);
+    if (JOINED) hayashi(SET[i]);
     if (SET[i].sho) return gagaku(SET[i]);
     const T = SET[i],
       B = T.beat,

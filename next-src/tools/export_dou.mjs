@@ -1,4 +1,5 @@
 // 童の体：鉄の童と鞠の童の形と動きを書き出す。今の版のフォルダには何も書かない
+// EXPORT_CLIPS=dance0,fueLoop のように名前を渡すと、書き出し済みの体に、その動きだけを入れ直す
 // 使い方: node tools/export_dou.mjs <今の版のフォルダ> <next-src/data> <tin か maru-a か spider>  → data/dou_tin.bin.gz・data/dou_mari.bin.gz・data/dou_kumo.bin.gz
 // 仕組み: 今の版を動かし、歩く・踊る・お辞儀などの姿勢を1コマずつ取らせて、部品ごとの動き（3行4列）を読む
 import http from 'node:http';
@@ -85,12 +86,26 @@ await ctx.addInitScript(() => {
   window.__noR = true;
 });
 console.log('今の版を起動しています（1〜3分）');
+const ONLY = (process.env.EXPORT_CLIPS || '').split(',').filter(Boolean); // 書き出し済みの体に、この名前の動きだけを入れ直す
+let f;
+if (ONLY.length) {
+  // 動きだけの時は、都を建てずに、今の版の中のロボットだけを作る（メモリが少なくてすむ）
+  await p.goto(base + '/CadKit/index.html');
+  f = p.mainFrame();
+  await p.waitForTimeout(5000);
+  console.log('ロボットだけを作る', await f.evaluate(async (id) => {
+    if (id === 'tin') await __X('ensureOCCT')(); // 鉄の童は、形の計算から作る
+    else await __X(id === 'spider' ? 'heianRobotLoadSpiderFile' : 'heianRobotLoadMaruFile')();
+    window.__id = id;
+    return __X('(d=>{const p=heianRobotPayloadOf(d),r=createHeianTinRobotRuntime(p?{baked:p,robot:d.id}:{forceOCCT:true,robot:d.id});return[!!p,r&&r.robotId]+""})(heianRobotDef(window.__id))');
+  }, ROBOT));
+} else {
 await p.goto(base + '/heiankyo/index.html?robot=' + (ROBOT === 'spider' ? 'tin' : ROBOT));
 for (let i = 0; await p.evaluate(() => document.getElementById('walkButton')?.disabled ?? true); i++) {
   await p.waitForTimeout(3000);
   if (i % 10 === 9) console.log('  待っています', await p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160)));
 }
-const f = p.frames().find((f) => /CadKit/.test(f.url()));
+f = p.frames().find((f) => /CadKit/.test(f.url()));
 await p.evaluate(() => document.getElementById('walkButton').click());
 for (let i = 0; i < 30; i++) {
   await p.waitForTimeout(2000);
@@ -112,11 +127,12 @@ if (ROBOT === 'spider')
     }
     return JSON.stringify([a, window.__why]);
   }));
+}
 await f.evaluate(() => {
   window.__hold = true;
 });
 await p.waitForTimeout(3000);
-const r = await f.evaluate(async () => {
+const r = await f.evaluate(async (only) => {
   const X = (q) => __X(q),
     T = X('THREE'),
     rt = X('heianTinRobotRuntime'),
@@ -179,6 +195,7 @@ const r = await f.evaluate(async () => {
   };
   const frames = [],
     shot = (a, lift = 0) => {
+      if (only && !only.includes(Object.keys(clips).pop())) return frames.push(0);
       pose(a);
       const vis = B.map((b) => b.mesh.visible);
       frames.push(B.flatMap((b, i) => {
@@ -199,6 +216,7 @@ const r = await f.evaluate(async () => {
     const fps = 12,
       n = Math.max(2, Math.round(D.dur * fps) + 1),
       at = frames.length;
+    clips[name] = { at, n, dur: D.dur, hold: D.hold || 0, spin: D.spin || 0, ...extra };
     for (let i = 0; i < n; i++) {
       const t = (i / (n - 1)) * D.dur,
         K = D.keys;
@@ -211,7 +229,6 @@ const r = await f.evaluate(async () => {
       if (D.stretchK) for (const q in a) if (/伸縮$/.test(q)) a[q] *= D.stretchK;
       shot(a, l0 + (l1 - l0) * u);
     }
-    clips[name] = { at, n, dur: D.dur, hold: D.hold || 0, spin: D.spin || 0, ...extra };
   };
   shot({});
   clips.idle = { at: 0, n: 1, dur: 1 };
@@ -219,6 +236,16 @@ const r = await f.evaluate(async () => {
   const still = (name, a) => {
     clips[name] = { at: frames.length, n: 1, dur: 1 };
     shot(a);
+  };
+  // くり返す動き：終わりの0.8秒で、始めの姿へ寄せる
+  const around = (name, L, f) => {
+    const n = Math.round(L * 12);
+    clips[name] = { at: frames.length, n, dur: L, loop: true };
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * L,
+        u = Math.max(0, (t - L + 0.8) / 0.8);
+      shot(u ? mix(f(t), f(t - L), ease(u)) : f(t));
+    }
   };
   const kumoClips = () => {
     // 土蜘蛛：歩き（壁と屋根で使う。歩幅は今の版の startGait の倍率）
@@ -241,8 +268,8 @@ const r = await f.evaluate(async () => {
     still('blink', { 目閉じ: 5 });
     still('smile', { 目笑い: 5 });
     // しぐさ：今の版の式に、時刻を渡して読む
-    const acts = (name, dur, f, extra = {}) => {
-      const m = Math.round(dur * 12) + 1;
+    const acts = (name, dur, f, extra = {}, fps = 12) => {
+      const m = Math.round(dur * fps) + 1;
       clips[name] = { at: frames.length, n: m, dur, hold: 0, spin: 0, ...extra };
       for (let i = 0; i < m; i++) shot(f((i / (m - 1)) * dur) || {});
     };
@@ -257,13 +284,28 @@ const r = await f.evaluate(async () => {
         return a;
       }, { hold: def.hold || 0 });
     }
+    // 踊り：爪を鳴らす・手首を回す動きは、heianSpiderActionAngles のほうで足している。速いので、細かく取る
     acts('dance0', 8, (t) => {
-      const D0 = { ...X('heianSpiderDanceAngles')(t) };
-      for (const [q, v] of Object.entries({ 右前: 62, 左前: -62, 右後: -62, 左後: 62 })) D0[q + '車輪向き'] = v;
-      const sw = Math.sin((t * Math.PI) / 2);
-      for (const [q, v] of [['本体振り', 4], ['腹振り', -4], ['顔向き', 10]]) D0[q] = (D0[q] || 0) + v * sw;
-      return D0;
-    }, { tune: 0 });
+      const keep = X('heianRobotDance'),
+        def = X('heianDanceMoveDef')(X('heianDanceMoves')()[0]);
+      window.__dt = t;
+      X('(heianRobotDance={spiderPin:Math.min(window.__dt,7.9999)},0)');
+      rt.action = { name: 'dance', def, t0: 0, k: 1 };
+      const a = X('heianSpiderActionAngles')(rt, { t, heading: 0 });
+      rt.action = null;
+      window.__keep = keep;
+      X('(heianRobotDance=window.__keep,0)');
+      return a;
+    }, { tune: 0 }, 24);
+    // 笛を吹いている間：左右と前後のゆれ・指の動き。始めと終わりをつないで、くり返せるようにする
+    around('fueLoop', 6.4, (t) => {
+      const def = { ...X('heianRobotActDef')(rt, 'fue'), dur: (t + 64) * 2 };
+      rt.action = { name: 'fue', def, t0: 0, k: 1 };
+      rt.posePin = { t: t + 64 };
+      const a = X('heianSpiderActionAngles')(rt, { t: t + 64, heading: 0 });
+      rt.action = rt.posePin = null;
+      return a;
+    });
     // 立っている時の身ぶり
     const vis = rt.moving;
     ['step', 'look', 'expression', 'twist', 'squat'].forEach((kind, i) => {
@@ -299,10 +341,28 @@ const r = await f.evaluate(async () => {
   still('fly', X('HEIAN_FLY_POSE'));
   still('blink', { 目閉じ: 5 });
   for (const k of ['jump', 'pray', 'bow', 'wave', 'sit', 'fue', 'kemari', 'peace', 'lift', 'crash', 'climb']) keyed(k, X('heianRobotActDef')(rt, k));
+  // 笛を吹いている間のゆれ（今の版の heianRobotActionState の式）
+  around('fueLoop', 12.982, (t) => {
+    const D = X('heianRobotActDef')(rt, 'fue'),
+      a = { ...D.keys[1][1] },
+      add = (n, v) => (a[n] = (a[n] || 0) + v),
+      S = Math.sin,
+      br = S(t * 1.96);
+    add('胴左右', S(t * 2.42) * 4);
+    add('胴ひねり', S(t * 2.42 + 1) * 4);
+    add('腰前屈', (br * 0.5 + 0.5) * 5);
+    add('首前後', br * 1.5);
+    add('首左右', S(t * 2.42 + 0.5) * 1.5);
+    add('左肘曲げ', S(t * 9.1) * 1.6);
+    add('右肘曲げ', S(t * 7.3 + 1) * 1.6);
+    if (D.stretchK) for (const q in a) if (/伸縮$/.test(q)) a[q] *= D.stretchK;
+    return a;
+  });
   const moves = X('heianDanceMoves')();
   moves.forEach((m, i) => keyed('dance' + i, X('heianDanceMoveDef')(m), { tune: m.tune ?? i, fan: X('heianDanceMoveDef')(m).fan || null }));
   }
   pose({});
+  if (only) return { id: rt.robotId, slots, clips, frames, part: true };
   // 形
   const geo = B.map((b, i) => {
       const g = b.mesh.geometry,
@@ -334,7 +394,9 @@ const r = await f.evaluate(async () => {
     }
   });
   return { id: rt.robotId, slots, clips, frames, geo, H, low, bentN, tunes: maru ? X('HEIAN_DANCE_TUNES_MARU') : kumo ? X('HEIAN_DANCE_TUNES_SPIDER') : null, swap: maru ? X('HEIAN_ROBOT_SWAP').maru : kumo ? X('HEIAN_ROBOT_SWAP').spider : null, wheels: kumo ? rt.wheelRigs.map((w) => ({ key: w.key, p: [w.spin.p].flat().length === 3 ? [...w.spin.p] : w.spin.p.toArray(), d: Array.isArray(w.spin.d) ? w.spin.d : w.spin.d.toArray() })) : null, re: String(X('HEIAN_CALL_RE_JA')) };
-});
+}, ONLY.length ? ONLY : null);
+if (r.part) patch(r);
+else
 // 詰める：頭に説明（JSON）、続けて 番地・色・頂点・法線・コマ
 {
   // 同じ頂点（場所・向き・色が同じ）は1つにまとめる。形は変わらない
@@ -380,6 +442,35 @@ const r = await f.evaluate(async () => {
     name = r.id === 'tin' ? 'dou_tin' : r.id === 'spider' ? 'dou_kumo' : 'dou_mari';
   fs.writeFileSync(path.join(out, name + '.bin.gz'), zlib.gzipSync(body, { level: 9 }));
   console.log(name, '頂点', nv, '三角形', ni / 3, 'コマ', r.frames.length, '曲げた部品', r.bentN, '高さ', r.H, r.low, JSON.stringify(Object.fromEntries(Object.entries(r.clips).map(([k, c]) => [k, [c.n, c.dur]]))), r.re, r.geo.filter((g) => g.glow).map((g) => g.name + g.glow.toString(16)).join(' '));
+}
+function patch(r) {
+  const name = r.id === 'tin' ? 'dou_tin' : r.id === 'spider' ? 'dou_kumo' : 'dou_mari',
+    file = path.join(out, name + '.bin.gz'),
+    a = zlib.gunzipSync(fs.readFileSync(file)),
+    hl = a.readUInt32LE(0),
+    H = JSON.parse(a.subarray(4, 4 + hl).toString()),
+    S = H.slots * 48,
+    f0 = 4 + hl + H.ni * 4,
+    list = [];
+  if (r.slots !== H.slots) throw new Error('部品の数が違います。EXPORT_CLIPS なしで書き出し直してください');
+  for (let i = 0; i < H.frames; i++) list.push(a.subarray(f0 + i * S, f0 + (i + 1) * S));
+  const tail = a.subarray(f0 + H.frames * S);
+  for (const k of ONLY) {
+    const c = r.clips[k],
+      old = H.clips[k];
+    if (!c) throw new Error(k + ' という動きはありません');
+    if (old) {
+      list.splice(old.at, old.n);
+      for (const q of Object.values(H.clips)) if (q.at > old.at) q.at -= old.n;
+    }
+    H.clips[k] = { ...c, at: list.length };
+    for (let i = 0; i < c.n; i++) list.push(Buffer.from(new Float32Array(r.frames[c.at + i]).buffer));
+    console.log(name, k, 'コマ', c.n, '秒', c.dur);
+  }
+  H.frames = list.length;
+  const head = Buffer.from(JSON.stringify(H)),
+    pad = Buffer.alloc((4 - (head.length % 4)) % 4, 32);
+  fs.writeFileSync(file, zlib.gzipSync(Buffer.concat([Buffer.from(new Uint32Array([head.length + pad.length]).buffer), head, pad, a.subarray(4 + hl, f0), ...list, tail]), { level: 9 }));
 }
 await b.close();
 server.close();

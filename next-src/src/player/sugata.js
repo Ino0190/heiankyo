@@ -13,6 +13,7 @@ import * as kirari from './kirari.js';
 import * as soju from './soju.js';
 import * as suna from './suna.js';
 import * as yane from '../world/yane.js';
+import { wallAt, floorAt } from '../world/solid.js';
 /* 姿：鉄の童・鞠の童・土蜘蛛を選ぶ。うしろから見ると、体が見える（今の版の見え方）。自分の目で見る時は、体を描かない。
    どちらの姿かは覚えておく。会話・遊び・荷物を持つ間は、自分の目に戻る
    動きは people/dou.js のコマから選ぶ（歩く・スキップ・浮く・飛ぶ・しぐさ）。しぐさの間の動きは act() で受け取る（story/shigusa.js） */
@@ -44,6 +45,36 @@ let thrust = () => 0; // 背のロケットの炎の強さ（main.js が tobu.js
 export const flame = (f) => (thrust = f);
 export const face = (a) => (yaw = a); // 体の向きを決める（踊りの回り）
 export const heading = () => yaw;
+// 踊りながら走る：自分のいる所から、横 x・前 z(m) だけ体をずらす。a＝もとの向き。目は動かさない
+const off = { x: 0, z: 0, to: null };
+export function roam(x, z, a) {
+  off.to = [cos(a) * x + sin(a) * z, -sin(a) * x + cos(a) * z];
+}
+// ずらした先に壁や段があれば、控えめにする
+function stray(eye, dt) {
+  let tx = 0,
+    tz = 0;
+  if (off.to)
+    for (const k of [1, 0.6, 0.3]) {
+      const x = eye.x + off.to[0] * k,
+        z = eye.z + off.to[1] * k,
+        h = floorAt(x, z);
+      if ([[0, 0], [1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4]].some(([i, j]) => wallAt(x + i, z + j) || abs(floorAt(x + i, z + j) - h) > 0.3) || abs(h - floorAt(eye.x, eye.z)) > 0.3) continue;
+      tx = x - eye.x;
+      tz = z - eye.z;
+      break;
+    }
+  const k = min(1, dt * (off.to ? 7 : 4)),
+    dx = (tx - off.x) * k,
+    dz = (tz - off.z) * k;
+  off.to = null;
+  off.x += dx;
+  off.z += dz;
+  if (abs(off.x) + abs(off.z) < 0.004) return (off.x = off.z = 0);
+  roll += hypot(dx, dz) / 0.185;
+  B.spin = roll;
+  return Y(eye.x + off.x, eye.z + off.z) + floorAt(eye.x + off.x, eye.z + off.z) - Y(eye.x, eye.z) - floorAt(eye.x, eye.z);
+}
 export const body = () => B;
 
 // ── 選ぶ ──
@@ -191,7 +222,7 @@ export function camera(cam, eye, feet, dt, zoom) {
   cam.rotation.x -= (cam.aspect < 1 ? 0.1 : 0.075) * e; // 足もとが、下のボタンに隠れないように
   veil += ((hidden(cam.position, eye, feet) ? 1 : 0) - veil) * (1 - Math.exp(-dt * (veil < 0.5 ? 14 : 7)));
   U.uSee.value.set(eye.x, feet + 1.1, eye.z, veil < 0.02 ? 0 : e * veil);
-  U.uEye.value.set(eye.x, feet + 1.6, eye.z); // 町の人がよけるのは、目ではなく体
+  U.uEye.value.set(eye.x + off.x, feet + 1.6, eye.z + off.z); // 町の人がよけるのは、目ではなく体
   return true;
 }
 // 体を置く（毎フレーム。しぐさ・飛ぶ所のあと）
@@ -253,7 +284,8 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
     q = pop < 1 ? 1 - Math.pow(2, -9 * pop) * cos(pop * 11) : 1, // ふくらんで現れる
     br = clip === 'fly' || clip === 'hover' ? 0 : soft * sin(time * 1.9) * 0.008; // 息。浮いている間は揺らさない
   const up = float(dt, clip, eye);
-  m.position.set(eye.x, feet + up + (eye.pop || 0), eye.z);
+  const rise = kumo() && !nobori.state() && (off.to || off.x || off.z) ? stray(eye, dt) : (off.to = null, off.x = off.z = 0);
+  m.position.set(eye.x + off.x, feet + up + rise + (eye.pop || 0), eye.z + off.z);
   m.rotation.set(0, yaw, 0, 'YXZ');
   const z = B.scale * q;
   const [fat, tall] = mari() ? spring(dt) : [1, 1];

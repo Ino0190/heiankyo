@@ -172,9 +172,9 @@ export const hush = () => {
 const live = [],
   KOE = 'heian2-koe';
 // 町の声の出し方。max＝同時に出る数、gap＝次の声までの間の倍率（井内さん 2026-12-27「吹き出しがすごく邪魔」）。頼みごとや遊びの言葉は、いつも出す
-export const VOICES = { none: { ja: '出さない', max: 0, gap: 1 }, few: { ja: '控えめ', max: 1, gap: 6 }, mid: { ja: 'ふつう', max: 3, gap: 0.4 }, many: { ja: 'にぎやか', max: 4, gap: 0.2 } };
+export const VOICES = { none: { ja: '出さない', max: 0, gap: 1 }, few: { ja: '控えめ', max: 1, gap: 6 }, mid: { ja: 'ふつう', max: 5, gap: 0.3 }, many: { ja: 'にぎやか', max: 7, gap: 0.15 } };
 let koe = VOICES[localStorage.getItem(KOE)] ? localStorage.getItem(KOE) : 'mid'; // 1つだけでは町がさびしいので、はじめは「ふつう」（井内さん 2026-12-28）
-export const voice = () => ({ k: koe, ...VOICES[koe], max: VOICES[koe].max - (innerWidth < 600 && VOICES[koe].max > 1 ? 1 : 0) }); // 幅の狭い画面では、1つ少なく
+export const voice = () => ({ k: koe, ...VOICES[koe], max: VOICES[koe].max - (innerWidth < 600 && VOICES[koe].max > 1 ? 2 : 0) }); // 幅の狭い画面では、2つ少なく
 export const setVoice = (k) => ((koe = k), localStorage.setItem(KOE, k), k === 'many' || live.splice(0).forEach((b) => b.el.remove()));
 // ロボットの体の、画面の中の四角 [左, 右, 上, 下]。体が見えていない時は null
 const H = new THREE.Vector3();
@@ -260,7 +260,7 @@ export function tick(now, eye, cam) {
       if (side === inside(side)) x = side;
       else y = body[2];
     }
-    for (const q of put) if (Math.abs(q[0] - x) < q[2] + b.w && y > q[1] - q[3] && y - b.h < q[1]) y = q[1] - q[3] - 4; // ほかの吹き出しの上へ
+    for (let n = 0; n < put.length; n++) for (const q of put) if (Math.abs(q[0] - x) < q[2] + b.w && y > q[1] - q[3] && y - b.h < q[1]) y = q[1] - q[3] - 4; // ほかの吹き出しの上へ。上でまた別の物に重なったら、さらに上へ
     put.push([x, y, b.w, b.h]);
     // 動く時は、なめらかに
     const k = b.x == null ? 1 : 0.18;

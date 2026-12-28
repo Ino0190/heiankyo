@@ -149,7 +149,8 @@ function beyond() {
 export function to(p, fast = 0, o = {}) {
   if (busy()) return;
   if (rou.deck() && !p.deck) return rou.leaveFor(() => to(p, fast, o));
-  const gear = min(3, typeof fast === 'number' ? fast : fast ? 1 : 0),
+  const up = !eye.room && aloft(),
+    gear = min(3, max(up ? 2 : 0, typeof fast === 'number' ? fast : fast ? 1 : 0)), // 跳んでいる間に押すと、そこから高速で飛んで行く（井内さん 2026-12-28）
     v = G || soju.driving() ? soju.speed() : 0;
   if (v < 0.5) soju.start(sugata.heading() ?? eye.yaw + Math.PI);
   else if (gear > 1) soju.kick();
@@ -157,7 +158,7 @@ export function to(p, fast = 0, o = {}) {
   stop();
   if (omakase.on()) omakase.stop();
   if (!eye.room) shine(p), yane.warm(p.x, p.z, 1);
-  if (!eye.room && aloft() && !kumo()) legs().loosen(); // 弧の途中でも、押した向きへ替える
+  if (up) legs().dash(...dirTo(p), soju.pace(gear));
   G = { cling: p.cling, eave: p.eave, road: o.road, sky: !!o.sky, bound: !!o.bound, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z), roof: !!p.roof, gear, v, px: null, yaw: eye.yaw, free: !!eye.room, near: p.near || 0.35, best: 1e9, still: 0 };
   if (p.deck) G.deck = rou.way(rou.deck(), eye, p);
 }
@@ -470,7 +471,17 @@ export function tick(dt) {
       }
     }
   } else if (K !== 'kumo') {
-    if (!up && !G.low && !(onTop && T.roof && roofWay(T))) {
+    if (!up && !onTop && G.scout == null && K === 'mari' && !T.roof && !G.sky) scout();
+    if (!up && !onTop && G.scout === 2 && !G.sky && (G.tries || 0) < 3 && (G.still > 0.4 || first(...aim, d - 0.4, 2.3) != null)) {
+      // まっすぐは行けないが、くぐって行ける
+      G.tries = (G.tries || 0) + 1;
+      G.route = true;
+      G.still = 0;
+      G.best = 1e9;
+      eye.rushTo = false;
+      return omakase.to(eye, { name: '指した所', spawn: [G.x, G.z], near: true }, G.gear);
+    }
+    if (!up && !G.low && G.scout !== 1 && !(onTop && T.roof && roofWay(T))) {
       const L = 3 + G.v * 0.45,
         r = onTop ? edge(ux, uz, min(L, d), y) : first(ux, uz, min(L, d), 2.3),
         go = r != null || (T.roof && d < 26) || G.still > 1.2;
@@ -504,6 +515,14 @@ function course(y, T) {
   const q = tobiishi.course(eye, y, T);
   G.part = !q || !!q.part; // 行き先まで届く道が無い
   return q?.way?.length ? q.way : null;
+}
+// 鞠の童：門や道を通って行ける所へは、跳び越えずに歩く・走る（井内さん 2026-12-28「門をくぐれるのに、門を越えた」）
+// G.scout：1 調べている・2 近い道がある・0 無い
+function scout() {
+  const me = G,
+    d = hypot(G.x - eye.x, G.z - eye.z);
+  me.scout = d > 3 && d < 260 ? 1 : 0;
+  if (me.scout) omakase.along(eye, G.x, G.z, d * 1.4 + 10).then((s) => (me.scout = s == null ? 0 : 2), () => (me.scout = 0));
 }
 // 飛び石の道 G.way をたどる：歩く所は屋根に沿って走り、jump の付いた所へは、重い弧で跳ぶ。踏み切る所でも、降りた所でも、止まらない
 function follow(dt, y) {

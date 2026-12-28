@@ -17,7 +17,7 @@ let ring = [], // いま来ている人 { o, b, x, z, to: [x, z], m: 'come' | 's
   seq = 0;
 export const lines = []; // 話しかけた時のひとこと
 export const folk = () => ring;
-const variantOf = (o, look) => (look === '童' ? 0 : floor(hash(o.x, o.z, 9) * variants(look)));
+const variantOf = (o, look) => (o.v != null ? o.v : look === '童' ? 0 : floor(hash(o.x, o.z, 9) * variants(look)));
 function body(look, v, o, name) {
   let b = pool.find((q) => !q.busy && q.look === look && q.v === v);
   if (!b) pool.push((b = { look, v, p: post.make({ type: look, name, robe: 0xffffff, i: v, lines }) }));
@@ -56,6 +56,16 @@ export function call(p, x, z, r) {
     return true;
   }
   return false;
+}
+// 列に並ぶ官人のように、動かない人を、その場で1人分の体に替える（楽器を持たせるため。hayashi.js）
+export function stand(p) {
+  const o = p.body;
+  if (!o || o.lent || o.who || o.cart != null || p.hidden() || !lend(o, true)) return null;
+  const q = walkAt(o, clockOf({ ...o, lent: false })),
+    look = p.key.startsWith('w') ? p.key[1] : '庶',
+    k = { o, b: body(look, variantOf(o, look), o, p.name || p.who), x: q.x, z: q.z, yaw: q.yaw, to: [q.x, q.z], m: 'stay', wait: 0 };
+  ring.push(k);
+  return k;
 }
 export const send = () => ring.forEach((k) => k.m !== 'back' && ((k.m = 'back'), (k.wait = 0.8 + Math.random() * 2.4)));
 const free = (k) => {

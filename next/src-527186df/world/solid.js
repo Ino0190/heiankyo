@@ -36,7 +36,17 @@ export const floorAt = (x, z) => {
   const p = patched(x, z);
   if (p && p[4] !== null) return p[4] - Y(x, z);
   const v = at(x, z);
-  return v === 255 ? 0 : v * 0.015;
+  if (v !== 255) return v * 0.015;
+  // 柱や旗竿の升目の上にいる時は、すぐ脇の床の高さ（地面の高さにすると、壇の中へ沈む）
+  for (const r of [0.5, 1]) {
+    let top = -1;
+    for (const [i, j] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+      const w = at(x + i, z + j);
+      if (w !== 255) top = max(top, w);
+    }
+    if (top >= 0) return top * 0.015;
+  }
+  return 0;
 };
 // 人を立たせる所の確かめ用（cast.js・setpiece.js）。ready＝そのマスの表が届いている（タイルが無い所も届いた扱い）
 const wall = (x, z) => {
