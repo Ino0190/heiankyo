@@ -27,7 +27,7 @@ export async function load() {
       [willow(27, 1, 1.05), 1e9],
     ],
     MAT.柳,
-    { cell: 93, wide: 600, join: 1800 },
+    { cell: 93, wide: 600, join: 1800, sky: [0, 380, TREES.dot, 1e9] },
   );
   yabu = kinds[4];
   const grass = [];

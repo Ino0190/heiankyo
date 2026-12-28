@@ -1,5 +1,7 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { Y } from '../world/terrain.js';
+import { U } from '../environment/air.js';
+import { TREES } from '../core/ledger.js';
 
 /* 並べる仕組み：木も人も火の籠も、これ1つ。建物だけは tiles.js が焼いたデータを読む */
 export const scene = new THREE.Scene(),
@@ -27,7 +29,7 @@ export function late(o, sec) {
   h[0].walk[2][1][h[1] * 2 + 1] = o.lag;
   h[0].turn = null;
 }
-export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 0, wide = 400, real = false, join = 0, each = false, live = false } = {}) {
+export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 0, wide = 400, real = false, join = 0, each = false, live = false, sky = null } = {}) {
   const map = new Map();
   for (const o of list) {
     const c = abs(o.x) < 175 ? cell : max(cell, wide),
@@ -80,6 +82,7 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       return m;
     });
     const k = { ms, far: levels.map((l) => l[1]), c: ms[first].boundingSphere.center, r: ms[first].boundingSphere.radius, real, shadow };
+    if (sky) (k.sky = sky), (k.home = k.far);
     // 広い区画（木）は、区画の中でも1本ずつの距離で段を分ける。区画ごとに1つだと、700m四方の木がみな、いちばん細かい形になる
     if (each || (!w && !ic && !real && ms.length > 1 && k.r > 150)) {
       k.each = mx.array;
@@ -137,9 +140,18 @@ const away = (k, cam, z) => max(0, cam.position.distanceTo(k.c) - k.r * 0.7) * (
 // 区画 k が、まるごと、いちばん遠い形になる距離にあるか
 const farOff = (k, cam, z) => (k.each ? k.r + k.far.at(-2) / z < cam.position.distanceTo(k.c) : away(k, cam, z) >= k.far.at(-2));
 // half＝足もとの影の地図の、幅の半分(m)。地図に届かない段の形には、影を落とさせない
+// 空から巡る間は、柳の形を替える距離を遠くする（sky＝その距離の並び）。近くを速く飛ぶので、形が替わるのが目に付く
+let tour = false;
+export function touring(on) {
+  if (on === tour) return;
+  tour = on;
+  turn++;
+  U.uWillowNear.value = on ? 0 : TREES.willow;
+  for (const k of CHUNKS) if (k.sky) k.far = on ? k.sky : k.home;
+}
 export function pickLevels(cam, half = 1e9) {
   const z = Math.tan((cam.fov * PI) / 360) / 0.466;
-  if (REF.distanceToSquared(cam.position) >= 64 || abs(zoomed / z - 1) >= 0.04) REF.copy(cam.position), (zoomed = z), turn++;
+  if (REF.distanceToSquared(cam.position) >= 64 || abs(zoomed / z - 1) >= 0.04) REF.copy(cam.position), (U.uTreeZ.value = zoomed = z), turn++;
   for (const b of BIG) b.m.visible = b.on = b.ks.every((k) => !k.off && farOff(k, cam, z));
   for (const k of CHUNKS) {
     if (k.big?.on) {

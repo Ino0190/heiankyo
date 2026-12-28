@@ -1,3 +1,4 @@
+import { VIEWS } from '../core/ledger.js';
 import { min, max, abs, hypot, floor, round, clamp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as controls from '../player/controls.js';
@@ -31,6 +32,7 @@ let M = null, // 下絵の置き場所
   V = { x: 0, z: 1900, s: 0.1 }, // 真ん中と、1m が何画素か
   marks = [],
   pick = null, // 選んだ印
+  foot = null, // さいごに歩いていた所
   today = [],
   saveAt = 0,
   last = null;
@@ -61,7 +63,7 @@ ui.innerHTML = `<style>
 #chizu canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
 #chizu nav{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));background:rgba(30,18,14,.88)}
 #chizuCard{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 20px));max-height:44vh;overflow:auto;padding:14px 16px;background:rgba(30,18,14,.94);border-radius:10px}
-#chizuCard h2{font-size:18px;color:#f0c49c}#chizuCard p{font-size:15px;line-height:1.6;margin-top:4px}
+#chizuCard h2{font-size:18px;color:#f0c49c;padding-right:44px}#chizuCard .x{position:absolute;top:6px;right:6px;width:40px;height:40px;padding:0;background:none;font-size:20px}#chizuCard p{font-size:15px;line-height:1.6;margin-top:4px}
 #chizuCard div{display:flex;gap:8px;margin-top:12px}#chizuCard button{flex:1;background:rgba(255,255,255,.12)}#chizuCard .ways{flex-wrap:wrap}#chizuCard .ways button{flex:1 1 30%;padding:6px 8px;line-height:1.3;white-space:nowrap}#chizuCard small{display:block;font-size:12px;opacity:.8}#chizuCard button.main{background:var(--red)}
 #maku{position:fixed;inset:0;background:#0d0906;opacity:0;transition:opacity .45s;z-index:9}
 #chizu[hidden],#maku[hidden],#chizuCard[hidden]{display:none}
@@ -115,19 +117,21 @@ function gather() {
 }
 function show() {
   card.hidden = !pick;
+  if (!pick) room();
   $('[data-a=ato]').setAttribute('aria-pressed', String(!!S.on));
   if (!pick) return;
   const el = (t, x, c) => Object.assign(document.createElement(t), { textContent: x, className: c || '' }),
     row = document.createElement('div'),
-    d = hypot(pick.x - eye.x, pick.z - eye.z),
+    from = eye.walk ? [eye.x, eye.z] : foot || [VIEWS.大路.x, VIEWS.大路.z], // 空や楼上から見ている時は、さっきまで歩いていた所から
+    d = hypot(pick.x - from[0], pick.z - from[1]),
     to = { name: pick.name, spawn: pick.at || [pick.x, pick.z], look: pick.look || [pick.x, pick.z] };
-  if (eye.walk && !eye.ride && eye.y == null && d > 12) {
+  if (!eye.ride) {
     // 行き方は三つ：歩いて行く・急いで行く・すぐ移る。急ぐ時は、鞠の童は飛んで、鉄の童は浮いて走って、土蜘蛛は塀も家も跳び越えて行く（井内さん 2026-12-28）
     const who = kind(),
       P = omakase.paces(),
       far = d * 1.25, // 道のりは、まっすぐより長い
       time = (s) => (s < 90 ? `${max(5, round(s / 5) * 5)}秒` : `${round(s / 60)}分`),
-      go = (gear, o) => () => (close(), yubi.to({ x: to.spawn[0], z: to.spawn[1] }, gear, o)),
+      go = (gear, o) => () => (close(), set(from, { x: to.spawn[0], z: to.spawn[1] }, gear, o)),
       add = (t, sub, f, c = '') => {
         const b = el('button', t, c);
         b.append(el('small', sub));
@@ -141,9 +145,38 @@ function show() {
   const j = el('button', 'すぐ移る');
   j.onclick = () => jump(to);
   if (!eye.ride) row.append(j);
-  card.replaceChildren(el('h2', pick.name), ...(pick.t ? [el('p', pick.t)] : []), row);
-  const over = sy(pick.z) + 40 - (cv.clientHeight - card.offsetHeight - 14); // 札の下に隠れる時は、上へずらす
+  const x = el('button', '×', 'x');
+  x.setAttribute('aria-label', '札を閉じる');
+  x.onclick = () => ((pick = null), show(), draw());
+  card.replaceChildren(x, el('h2', pick.name), ...(pick.t ? [el('p', pick.t)] : []), row);
+  room();
+  const over = sy(pick.z) + 30 - cv.clientHeight; // 地図の下の端に隠れる時は、上へずらす
   if (over > 0) V.z += over / V.s;
+}
+// 札が出ている間は、地図を札の上までに縮める。札の下になって押せない所を作らない（井内さん 2026-12-28）
+function room() {
+  const all = V.s <= fit() * 1.02,
+    was = cv.clientHeight,
+    want = card.hidden ? '' : `${box.clientHeight - card.offsetHeight - 24}px`;
+  if (cv.style.height === want) return;
+  cv.style.height = want;
+  if (all) V.s = fit(); // 全体を見ていた時は、縮めた中に全体を収める
+  else V.z += (cv.clientHeight - was) / 2 / V.s; // 寄っている時は、見えている所を動かさない
+  bound();
+}
+// 行き先を渡す。歩いていない眺めからは、先に地上へ降りる
+async function set(from, p, gear, o) {
+  if (!eye.walk) {
+    bus.emit('utsuru', p);
+    controls.go('大路');
+    Object.assign(eye, { x: from[0], z: from[1], yaw: Math.atan2(from[0] - p.x, from[1] - p.z), pitch: -0.03 });
+    last = null;
+  }
+  for (let i = 0; i < 40; i++) {
+    yubi.to(p, gear, o);
+    if (yubi.going() || omakase.on()) return;
+    await wait(150);
+  }
 }
 // ── すぐ移る ── 幕の間に場所を替え、町ができてから開ける
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -410,6 +443,7 @@ const save = () => localStorage.setItem(KEY, JSON.stringify({ on: S.on, cells: [
 export function tick(now, e) {
   eye = e;
   if (!e.walk || e.ride || e.room) return (last = null);
+  foot = [e.x, e.z];
   if (last) {
     const d = hypot(e.x - last[0], e.z - last[1]);
     if (d < 0.5) return;

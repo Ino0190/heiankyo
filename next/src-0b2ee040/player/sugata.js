@@ -290,7 +290,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   const z = B.scale * q;
   const [fat, tall] = mari() ? spring(dt) : [1, 1];
   m.scale.set(z * (1 + br) * fat, z * (1 - br * 0.6) * tall, z * (1 + br) * fat);
-  if (kumo()) lean(m, eye, dt, nobori);
+  if (kumo()) lean(m, eye, dt, nobori), dou.plant(B, nobori.foot?.() || null, dt);
   else if (want?.lean != null) m.rotation.x = tp = tp + (want.lean - tp) * min(1, dt * 7); // 梯子の傾きに合わせる
   else if (mari()) upright(m, clip === 'fly', dt, pose, eye);
   else stand(m, eye.hover && !air ? { p: 0, r: 0 } : tilt(eye, yaw), dt); // 浮いている間は、地面の傾きを追わない
