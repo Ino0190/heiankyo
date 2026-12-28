@@ -112,16 +112,47 @@ addEventListener('keydown', (e) => {
 // ── うしろの目 ── いつも同じ距離から見る（main.js が、目を置いたあとに呼ぶ）
 const F = new THREE.Vector3(),
   P = new THREE.Vector3();
-let lag = null;
+let lag = null,
+  indoor = false;
 // 土蜘蛛のお尻の突起の場所（糸を出す所。noboru.js）
 export function tail(out) {
   if (!B?.silk) return null;
   B.mesh.updateMatrixWorld(); // 傾けたあとの場所で測る
   return dou.point(B, B.silk.at, ...B.silk.p, out);
 }
+// 部屋の中：外と同じに、うしろから体を見る（今の版と同じ）。壁より外へは出ない。壁を背にして近すぎる時だけ、自分の目になる
+let house = () => null; // いまの部屋 { scene, box: [x0, x1, z0, z1, 天井] }（main.js が宿とお堂をつなぐ）
+export const indoors = (f) => (house = f);
+let back = 0;
+function inside(cam, r, dt) {
+  const q = house();
+  k = 0;
+  if (!q || !S.back || !B || talk.isOpen() || carry.holding()) return;
+  cam.rotation.x -= 0.13;
+  cam.updateMatrixWorld();
+  F.set(0, 0, -1).applyQuaternion(cam.quaternion);
+  const [x0, x1, z0, z1, top] = q.box,
+    y = r.y + (kumo() ? 1.6 : HEAD),
+    out = (d) => {
+      P.set(r.x - F.x * d, y - F.y * d + 0.25, r.z - F.z * d);
+      return P.x < x0 + 0.35 || P.x > x1 - 0.35 || P.z < z0 + 0.35 || P.z > z1 - 0.35 || P.y > top - 0.3;
+    };
+  let d = 0.3;
+  while (d < 4.8 && !out(d + 0.1)) d += 0.1;
+  back = d < back ? d : back + (d - back) * min(1, dt * 4);
+  dist = back;
+  if (back < 1.7) return void (cam.rotation.x += 0.13);
+  k = 1;
+  out(back);
+  P.y = max(P.y, r.y + 0.4);
+  cam.position.copy(P);
+  return true;
+}
 export function camera(cam, eye, feet, dt, zoom) {
+  if (eye.room) return (U.uSee.value.w = 0), inside(cam, eye.room, dt);
   const show = S.back && !!B && !!eye.walk && !eye.room && !eye.ride && !eye.tour && !talk.isOpen() && !carry.holding() && !document.body.classList.contains('playing');
-  if (!eye.walk || eye.room) k = 0; // 部屋の中では、すぐに自分の目で見る（体の場所は都の側に残っているので、混ぜると目が部屋の外へ飛ぶ）
+  if (!eye.walk) k = 0;
+  if (indoor) (indoor = false), (k = show ? 1 : 0), (lag = null); // 部屋から出た時は、すぐに外の目へ
   k += ((show ? 1 : 0) - k) * min(1, dt * 7);
   if (k < 0.004) k = 0;
   if (show && k > 0.996) k = 1;
@@ -147,8 +178,20 @@ export function camera(cam, eye, feet, dt, zoom) {
   return true;
 }
 // 体を置く（毎フレーム。しぐさ・飛ぶ所のあと）
+const FLAT = { p: 0, r: 0 },
+  ONFOOT = { state: () => null, tilt: () => ({ ...FLAT }) };
 export function tick(dt, eye, feet, air, nobori, tilt) {
   dt = min(dt, 0.1);
+  const r = eye.room;
+  if (r) {
+    // 部屋の中：場所は部屋の座標で、床の上に立つ
+    eye.pose = null;
+    eye = { ...eye, x: r.x, z: r.z, y: r.y, hover: false, pop: 0 };
+    [feet, air, nobori, tilt] = [r.y, null, ONFOOT, () => ({ ...FLAT })];
+  }
+  indoor = !!r;
+  const stage = (r && house()?.scene) || scene;
+  if (B && B.mesh.parent !== stage) stage.add(B.mesh);
   time += dt;
   const now = [eye.x, eye.z],
     dx = last ? now[0] - last[0] : 0,
@@ -205,6 +248,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   brake(m, dt);
   m.updateMatrixWorld();
   jets(clip === 'fly' ? thrust() : 0, dt);
+  if (r) return (want = null), tomoshi.off(), kirari.off(), void (disc && (disc.visible = false)); // 明かりの輪や砂埃は、外の物
   pool(eye, feet);
   const aloft = !!air || !!(kumo() && /air|drop|reel/.test(nobori?.state()?.m)); // 降り立った時の砂埃
   if (flown && !aloft && time - flown > 0.35) suna.land(eye.x, feet, eye.z, kumo() ? 1 : mari() ? 0.2 : 0.6);

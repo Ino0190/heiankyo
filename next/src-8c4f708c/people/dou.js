@@ -195,7 +195,7 @@ ${METER(GAUGE[kind] || GAUGE.mari)}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.
     return best && { at: best[3], p: best.slice(0, 3).map((v) => (v / 32767) * H.unit) };
   };
   steady(kind, H, fr, mid, ix);
-  if (kind !== 'kumo') fr = ladder(H, fr, mid);
+  if (kind !== 'kumo' && !H.clips.climb) fr = ladder(H, fr, mid); // 鉄の童は、今の版の「よじ登る」を書き出した物を使う
   if (kind === 'tin') brace(H, fr, mid);
   mesh.add(outline(kind, H, g, uni, { pos, nor, idx, part }));
   return {
@@ -291,7 +291,7 @@ function brace(H, fr, mid) {
   const up = new THREE.Matrix4().makeTranslation(0, 30 - BRACE.down, 13 - BRACE.back).multiply(W2.makeRotationX(BRACE.lean)).multiply(W3.makeTranslation(0, -30, -13));
   for (let j = 0; j < H.slots; j++) if (!legs.has(j) && (fr[f + j * 12] || fr[f + j * 12 + 1] || fr[f + j * 12 + 2])) put(fr, f + j * 12, get(fr, f + j * 12, M).premultiply(up));
 }
-// 梯子を上る動き：手と足を、左右かわるがわる一段ずつ掛け替える。体の前 DZ の所に、桟が STEP ごとに並んでいるとして作る（1周で一段上がる。player/rou.js）
+// 鞠の童が梯子を上る動き（今の版の「よじ登る」と同じ順）：両手をいっしょに高く伸ばして桟をつかみ、体を引き上げながら、足を右・左と掛ける。体の前 DZ の所に、桟が STEP ごとに並んでいるとして作る（1周で一段上がる。player/rou.js）
 function ladder(H, fr, mid) {
   const N = 16,
     STEP = 25,
@@ -309,7 +309,8 @@ function ladder(H, fr, mid) {
     const f = (at + n) * S;
     out.copyWithin(f, H.clips.idle.at * S, (H.clips.idle.at + 1) * S);
     for (const s of [1, -1]) {
-      const u = (n / N + (s > 0 ? 0 : 0.5)) % 1,
+      const u = (n / N + 0.62) % 1, // 初めに、両手を上へ伸ばす
+        w = (n / N + (s > 0 ? 0.3 : 0.1)) % 1,
         limb = (balls, tip, K, E, rot) => {
           const A = mid[balls[0]],
             e = mid[balls.at(-1)];
@@ -325,7 +326,7 @@ function ladder(H, fr, mid) {
         leg = of(/^脚玉/, s).sort((a, b) => mid[b][1] - mid[a][1]),
         foot = of(/^(足|つま先)/, s),
         hy = 84 + STEP * grip(u),
-        fy = 6 + STEP * grip((u + 0.5) % 1); // 足は、反対の手といっしょに動く
+        fy = 6 + STEP * grip(w);
       arm.sort(far(sh));
       limb(arm, hand, [s * 46, hy - 24, 10], [s * 22, hy - 9, DZ - 8], -2.5);
       limb(leg, foot, [s * 27, fy + 20, 20], [s * 17, fy + 9, DZ - 16], -0.12);

@@ -48,7 +48,7 @@ eye.wheel = (f, s, stick) => {
   if (kumo() && fast && !noboru.state() && abs(f) > 0.5 && abs(f) >= abs(s)) return stop(), soju.ride(), true;
   return fast || aloft();
 };
-const busy = () => !(eye.walk || eye.room) || eye.ride || eye.tour || eye.fly || eye.dizzy || rou.on() || view.zoom > 0.1 || talk.isOpen() || document.body.matches('.playing,.riding,.hajimari,.meguri');
+const busy = () => !(eye.walk || eye.room) || eye.ride || eye.tour || eye.fly || eye.dizzy || (rou.on() && !eye.room && !rou.deck()) || view.zoom > 0.1 || talk.isOpen() || document.body.matches('.playing,.riding,.hajimari,.meguri');
 const aloft = () => (kumo() ? /air|drop|reel/.test(noboru.state()?.m || '') : !!tobu.air());
 const feet = () => (eye.room ? 0 : kumo() ? noboru.footY(eye) : (tobu.footY() ?? Y(eye.x, eye.z) + floorAt(eye.x, eye.z)));
 const ground = (x, z) => Y(x, z) + floorAt(x, z);
@@ -60,6 +60,14 @@ function pick(px, py) {
   if (eye.room) {
     const t = (o.y - eye.room.y) / -D.y;
     return D.y < -0.02 && t < 60 ? { x: o.x + D.x * t, z: o.z + D.z * t } : null;
+  }
+  const R = rou.deck();
+  if (R) {
+    // 門の楼の縁：床の高さで受ける。縁の外を指した時は、下の地面を見る
+    const t = (o.y - R.top) / -D.y,
+      x = o.x + D.x * t,
+      z = o.z + D.z * t;
+    if (D.y < -0.01 && x > R.out[0] && x < R.out[1] && z > R.out[2] && z < R.out[3]) return { x, z, y: R.top, roof: true, deck: true };
   }
   yane.warm(o.x, o.z);
   const skip = sugata.out() ? hypot(o.x - eye.x, o.z - eye.z) * 0.9 : 0; // うしろの目と体の間にある物は、透けているので指せない
@@ -140,6 +148,7 @@ function beyond() {
 // o.sky＝鞠の童が、屋根より高く飛んで行く。o.bound＝土蜘蛛が、塀と家をまとめて跳び越えて行く。o.road＝道を通って行く（値は行き先の名前）
 export function to(p, fast = 0, o = {}) {
   if (busy()) return;
+  if (rou.deck() && !p.deck) return rou.leaveFor(() => to(p, fast, o));
   const gear = min(3, typeof fast === 'number' ? fast : fast ? 1 : 0),
     v = G || soju.driving() ? soju.speed() : 0;
   if (v < 0.5) soju.start(sugata.heading() ?? eye.yaw + Math.PI);
@@ -150,6 +159,7 @@ export function to(p, fast = 0, o = {}) {
   if (!eye.room) shine(p), yane.warm(p.x, p.z, 1);
   if (!eye.room && aloft() && !kumo()) legs().loosen(); // 弧の途中でも、押した向きへ替える
   G = { cling: p.cling, eave: p.eave, road: o.road, sky: !!o.sky, bound: !!o.bound, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z), roof: !!p.roof, gear, v, px: null, yaw: eye.yaw, free: !!eye.room, near: p.near || 0.35, best: 1e9, still: 0 };
+  if (p.deck) G.deck = rou.way(rou.deck(), eye, p);
 }
 const shine = (p) => hashira.show(p.x, p.roof ? p.y + 0.06 : (p.cling?.y ?? p.eave ?? ground(p.x, p.z)), p.z);
 {
@@ -326,6 +336,7 @@ export function tick(dt) {
   if (busy()) return stop();
   dt = min(dt, 0.1);
   if (eye.room) return inRoom(dt);
+  if (rou.deck()) return onDeck(dt);
   if (G.at && hypot(eye.x - G.at[0], eye.z - G.at[1]) > 6) return stop(); // 場所のボタンなどで、よそへ移った
   G.at = [eye.x, eye.z];
   const up = aloft(),
@@ -367,9 +378,10 @@ export function tick(dt) {
     return look(T, dt, 1.8);
   }
   // 土蜘蛛：同じ面の屋根は歩き、別の屋根へは、縁まで歩いて一度に跳ぶ（tobiishi.js）
-  if (K === 'kumo' && T.roof && !up && G.noway !== onTop && !/wall|eave/.test(noboru.state()?.m || '') && (G.way || (d < tobiishi.SPAN && yane.ready(T.x, T.z)))) {
-    G.way ||= tobiishi.plan(eye, y, T);
+  if (K === 'kumo' && T.roof && !up && (G.noway !== onTop || hypot(eye.x - G.noAt[0], eye.z - G.noAt[1]) > 10) && !/wall|eave/.test(noboru.state()?.m || '') && (G.way || onTop || (d < tobiishi.SPAN && yane.ready(T.x, T.z)))) {
+    G.way ||= course(y, T);
     if (G.way) return follow(dt, y);
+    G.noAt = [eye.x, eye.z]; // 10m 動いたら、また考える
     G.noway = onTop; // 跳んで行ける足場が無い。壁か糸で上がり、屋根に乗ったら、もう一度考える
   }
   if (G.cling || G.eave != null) {
@@ -400,6 +412,16 @@ export function tick(dt) {
     return omakase.to(eye, { name: G.road, spawn: [G.x, G.z] }, G.gear);
   }
   const grab = /wall|eave/.test(noboru.state()?.m || '');
+  // 壁に取りついては落ちるのを繰り返している時：そこからは登れないので、大きな弧で跳び上がる。届かなければ、やめる
+  if (grab && !G.held) (G.grabs = d < (G.held0 ?? 1e9) - 1.5 ? 1 : (G.grabs || 0) + 1), (G.held0 = d);
+  G.held = grab;
+  if (K === 'kumo' && !grab && (G.grabs || 0) > 3) {
+    G.grabs = 0;
+    const L = !G.leapt && T.roof && d < 36 && T.y - y < 16 && tobiishi.arc(eye, y, T, 0, true);
+    G.leapt = true;
+    if (L && noboru.jumpTo(eye, T, L)) return;
+    return stop();
+  }
   eye.rushTo = G.gear > 1 && !grab;
   const go = soju.drive(dt, Math.atan2(aim[0], aim[1]), d, { gear: grab ? 1 : G.gear, end: true, slope: soju.slope(dt, eye, aim[0], aim[1], G.gear > 1), clear: (h, L) => first(sin(h), cos(h), L) == null }),
     { ux, uz } = go;
@@ -458,15 +480,20 @@ export function tick(dt) {
   G.pz = eye.z;
   G.was = aloft();
 }
-// 飛び石の道 G.way をたどる：歩く所は屋根に沿って走り、jump の付いた所へは、重い弧で跳ぶ
+function course(y, T) {
+  const q = tobiishi.course(eye, y, T);
+  G.part = !!q?.part;
+  return q?.way?.length ? q.way : null;
+}
+// 飛び石の道 G.way をたどる：歩く所は屋根に沿って走り、jump の付いた所へは、重い弧で跳ぶ。踏み切る所でも、降りた所でも、止まらない
 function follow(dt, y) {
   const W = G.way;
-  while (W.length && !W[0].jump && hypot(W[0].x - eye.x, W[0].z - eye.z) < (W[1] && !W[1].jump ? 0.7 : 0.25)) W.shift();
+  while (W.length && !W[0].jump && hypot(W[0].x - eye.x, W[0].z - eye.z) < (W[1] ? 0.8 : 0.25)) W.shift();
   const p = W[0];
-  if (!p) return stop();
+  if (!p) return G.part && (G.legs = (G.legs || 0) + 1) < 12 ? void (G.way = null) : stop();
   look(p.jump ? p : G, dt, 1.8);
   if (p.jump) {
-    const L = tobiishi.arc(eye, y, p);
+    const L = tobiishi.arc(eye, y, p, G.v);
     if (L && noboru.jumpTo(eye, p, L)) {
       G.still = 0;
       return void W.shift();
@@ -474,15 +501,19 @@ function follow(dt, y) {
     return replan();
   }
   let left = hypot(p.x - eye.x, p.z - eye.z);
-  for (let i = 1; i < W.length && !W[i].jump; i++) left += hypot(W[i].x - W[i - 1].x, W[i].z - W[i - 1].z);
+  for (let i = 1; i < W.length; i++) left += hypot(W[i].x - W[i - 1].x, W[i].z - W[i - 1].z);
+  const gap = W.findIndex((w) => w.jump),
+    need = gap < 1 ? 0 : ((q) => (q > 15 ? 3 : q > 7 ? 2 : 1))(hypot(W[gap].x - W[gap - 1].x, W[gap].z - W[gap - 1].z)); // 広い隙間の前では、助走を速くする（今の版の heianSpiderRunJumpStage）
   const q = dirTo(p),
-    go = soju.drive(dt, Math.atan2(q[0], q[1]), min(left, hypot(p.x - eye.x, p.z - eye.z) < 1.5 ? 2.4 : left), { gear: G.gear, end: true, clear: () => false }),
+    go = soju.drive(dt, Math.atan2(q[0], q[1]), left, { gear: max(G.gear, need), end: true, clear: () => false }),
     v = min(hypot(p.x - eye.x, p.z - eye.z), min(go.v, 3.2 + left * 1.6) * dt),
     [x, z] = [eye.x, eye.z];
   G.v = go.v;
   eye.rushTo = G.gear > 1;
   // 屋根の上は狭いので、曲がり角ではその場で向きを替え、道からそれない
+  eye.keep = true;
   eye.step(eye, q[0] * v, q[1] * v);
+  eye.keep = false;
   G.still = hypot(eye.x - x, eye.z - z) < v * 0.3 ? G.still + dt : 0;
   if (G.still > 0.5) return replan();
   G.px = eye.x;
@@ -493,7 +524,7 @@ function follow(dt, y) {
 function replan() {
   G.way = null;
   G.still = 0;
-  if ((G.redo = (G.redo || 0) + 1) > 2) G.noway = feet() - ground(eye.x, eye.z) > 1.2;
+  if ((G.redo = (G.redo || 0) + 1) > 2) (G.noway = feet() - ground(eye.x, eye.z) > 1.2), (G.noAt = [eye.x, eye.z]), (G.redo = 0);
 }
 // 土蜘蛛の手動運転（soju.js の car）。壁に取りついた時と、止まってしばらくした時に終わる
 function drive(dt) {
@@ -525,19 +556,80 @@ function look(p, dt, k) {
   }
   G.yaw = eye.yaw;
 }
-// 部屋の中では、まっすぐ歩くだけ
-function inRoom(dt) {
-  const p = eye.room,
-    dx = G.x - p.x,
-    dz = G.z - p.z,
-    d = hypot(dx, dz);
-  if ((G.px != null && hypot(p.x - G.px, p.z - G.pz) > 0.03) || d < G.near) return stop();
-  look(G, dt, 1.8);
-  const v = min(d, (G.gear ? 5.6 : 2.9) * dt),
-    [x, z] = [p.x, p.z];
-  p.move((dx / d) * v, (dz / d) * v);
-  G.still = hypot(p.x - x, p.z - z) < v * 0.25 ? G.still + dt : 0;
+// 門の楼の縁：部屋のまわりを、角を曲がって歩く
+function onDeck(dt) {
+  if (!G.deck || (G.px != null && hypot(eye.x - G.px, eye.z - G.pz) > 0.03)) return stop();
+  while (G.deck.length && hypot(G.deck[0].x - eye.x, G.deck[0].z - eye.z) < 0.3) G.deck.shift();
+  const p = G.deck[0];
+  if (!p) return stop();
+  look(p, dt, 1.8);
+  const [ux, uz] = dirTo(p),
+    v = min(hypot(p.x - eye.x, p.z - eye.z), (G.gear ? 5.6 : 2.9) * dt),
+    [x, z] = [eye.x, eye.z];
+  eye.step(eye, ux * v, uz * v);
+  G.still = hypot(eye.x - x, eye.z - z) < v * 0.25 ? G.still + dt : 0;
   if (G.still > 0.4) return stop();
-  G.px = p.x;
-  G.pz = p.z;
+  G.px = eye.x;
+  G.pz = eye.z;
+}
+// 部屋の中：柱や道具をよけて歩く（今の版の heianInteriorRoute）。0.4mのますで、行ける所をさがす
+const CELL = 0.4;
+function indoorWay(r, T) {
+  const clear = (x, z, a, b) => {
+      const n = Math.ceil(hypot(a - x, b - z) / 0.15) || 1;
+      for (let i = 1; i <= n; i++) if (r.hit(x + ((a - x) * i) / n, z + ((b - z) * i) / n)) return false;
+      return true;
+    },
+    [x0, x1, z0, z1] = r.box,
+    w = Math.ceil((x1 - x0) / CELL),
+    h = Math.ceil((z1 - z0) / CELL);
+  if (clear(r.x, r.z, T.x, T.z)) return [T];
+  const X = (k) => x0 + ((k % w) + 0.5) * CELL,
+    Z = (k) => z0 + (Math.floor(k / w) + 0.5) * CELL,
+    from = [];
+  for (let k = 0; k < w * h; k++) if (hypot(X(k) - r.x, Z(k) - r.z) < CELL * 1.6 && !r.hit(X(k), Z(k)) && clear(r.x, r.z, X(k), Z(k))) from.push(k);
+  const back = new Map(from.map((k) => [k, -1])),
+    Q = [...from];
+  let end = null; // 指した所に、いちばん近づける所
+  for (let i = 0; i < Q.length; i++) {
+    const k = Q[i];
+    if (end == null || hypot(X(k) - T.x, Z(k) - T.z) < hypot(X(end) - T.x, Z(end) - T.z)) end = k;
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const c = (k % w) + a,
+        q = k + a + b * w;
+      if (c < 0 || c >= w || q < 0 || q >= w * h || back.has(q) || r.hit(X(q), Z(q))) continue;
+      back.set(q, k);
+      Q.push(q);
+    }
+  }
+  if (end == null) return [];
+  const L = [];
+  for (let k = end; k !== -1; k = back.get(k)) L.unshift({ x: X(k), z: Z(k) });
+  if (hypot(L.at(-1).x - T.x, L.at(-1).z - T.z) < 1 && clear(L.at(-1).x, L.at(-1).z, T.x, T.z)) L.push(T);
+  const out = [];
+  let p = r;
+  for (let i = 0; i < L.length; ) {
+    let j = L.length - 1;
+    while (j > i && !clear(p.x, p.z, L[j].x, L[j].z)) j--;
+    out.push((p = L[j]));
+    i = j + 1;
+  }
+  return out;
+}
+function inRoom(dt) {
+  const r = eye.room;
+  if (G.px != null && hypot(r.x - G.px, r.z - G.pz) > 0.03) return stop();
+  G.path ||= indoorWay(r, { x: G.x, z: G.z });
+  while (G.path.length && hypot(G.path[0].x - r.x, G.path[0].z - r.z) < (G.path[1] ? 0.12 : 0.2)) G.path.shift();
+  const p = G.path[0];
+  if (!p) return stop();
+  look(p, dt, 1.8);
+  const d = hypot(p.x - r.x, p.z - r.z),
+    v = min(d, (G.gear ? 5.6 : 2.9) * dt),
+    [x, z] = [r.x, r.z];
+  r.move(((p.x - x) / d) * v, ((p.z - z) / d) * v);
+  G.still = hypot(r.x - x, r.z - z) < v * 0.25 ? G.still + dt : 0;
+  if (G.still > 0.4) return stop();
+  G.px = r.x;
+  G.pz = r.z;
 }

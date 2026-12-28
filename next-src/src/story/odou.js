@@ -346,6 +346,7 @@ function move(dx, dz) {
 
 // ── 出入り ──
 export const scene = () => (I ? I.s : null);
+export const box = () => I && [...I.M.bounds, I.P.ground + (I.P.h || 6)];
 export async function enter(id) {
   if (I || busy || !D?.[id]) return;
   if (PLACES[id].ok && !PLACES[id].ok()) return bus.emit('notice', { t: `家司「${NO[Math.floor(Math.random() * 2)]}」` });
@@ -361,7 +362,7 @@ export async function enter(id) {
   I.back = [eye.yaw, eye.pitch];
   const [x, z] = I.M.spawn,
     y = floorOf(I, x, z);
-  eye.room = { x, z, y, to: y, floor: id === 'chunagon' || id === 'daigokuden' ? 'sand' : 'wood', move };
+  eye.room = { x, z, y, to: y, floor: id === 'chunagon' || id === 'daigokuden' ? 'sand' : 'wood', move, hit, box: box() };
   eye.yaw = Math.atan2(-(I.M.look[0] - x), -(I.M.look[1] - z));
   eye.pitch = 0.06;
   document.body.classList.add('indoors');

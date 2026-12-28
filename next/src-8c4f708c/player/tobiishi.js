@@ -7,17 +7,71 @@ import * as leap from './leap.js';
      1. 屋根を「面」に分ける。段の無い所は、棟をまたいでも同じ面。上の階と下の階は別の面
      2. 同じ面なら、歩くだけ
      3. 別の面へは、縁まで歩いて、放物線で一度に跳ぶ。一度で届かない時は、近くの屋根や庇を足場にして、少ない回数で跳び継ぐ
-   どこからも跳べない屋根は null を返す（壁を登るか、糸で上がる。yubi.js の scale） */
+   どこからも跳べない屋根は null を返す（壁を登るか、糸で上がる。yubi.js の scale）
+   まず line() で、行き先へまっすぐ走って、縁で踏み切る道をためす（今の版の「走って跳ぶ」。隙間は30mまで）。それで行けない時だけ、足場をさがす */
 const C = 0.5, // ます目(m)
   RIDGE = 2.2, // これより低い段は、棟や谷とみて、同じ面のまま越える
-  LONG = 26, // 一跳びで届く長さ
+  LONG = 30, // 一跳びで届く長さ（今の版の heianSpiderRunJumpStage と同じ）
   HIGH = 12, // 一跳びで上がれる高さ
   DEEP = 17, // 跳び降りられる深さ
-  BULGE = 9.5, // 弧のふくらみの上限
+  BULGE = 12, // 弧のふくらみの上限
   AROUND = 20; // 道のりの外がわ、ここまでの屋根を足場に使う
 export const SPAN = 74, // ここより遠い屋根は、近づいてから考える
   STEP = RIDGE;
-export function plan(eye, y, T) {
+// 行き先までの道。{ way: [{ x, z, y, jump }], part: 途中までか } か null
+export function course(eye, y, T) {
+  const way = [];
+  let at = { x: eye.x, z: eye.z, y };
+  for (let i = 0; i < 9; i++) {
+    const q = line(at, T);
+    if (!q) {
+      const g = plan(at, at.y, T);
+      return g ? { way: way.concat(g.way), part: g.part } : way.length ? { way, part: true } : null;
+    }
+    way.push(...q.way);
+    if (q.done) return { way };
+    at = q.way.at(-1);
+  }
+  return { way, part: true };
+}
+// まっすぐの道：屋根の続く所は走り、切れ目では縁から向こうの縁へ跳ぶ
+function line(a, T) {
+  const d = hypot(T.x - a.x, T.z - a.z),
+    ux = (T.x - a.x) / (d || 1),
+    uz = (T.z - a.z) / (d || 1),
+    at = (r) => ({ x: a.x + ux * r, z: a.z + uz * r }),
+    H = (r) => yane.top(a.x + ux * r, a.z + uz * r),
+    end = { x: T.x, z: T.z, y: T.y };
+  let h = a.y,
+    r = 0;
+  if (H(0) == null || abs(H(0) - a.y) > 1.6) return null; // 屋根の上にいる時だけ
+  for (; r < d; r += 0.4) {
+    const t = H(r);
+    if (t == null || abs(t - h) > RIDGE) break;
+    h = t;
+  }
+  if (r >= d) return abs(h - T.y) < RIDGE ? { way: [end], done: true } : null;
+  // 踏み切る所：縁の少し手前
+  const e = max(0, r - 0.7),
+    E = { ...at(e), y: H(e) ?? h };
+  // 向こうの縁
+  let l = null;
+  for (let q = r; q < min(d, e + LONG) && l == null; q += 0.4) {
+    const [m, n, o] = [H(q), H(q + 0.6), H(q + 1.2)];
+    if (m != null && n != null && o != null && abs(n - m) < 0.9 && abs(o - n) < 0.9 && abs(m - T.y) < 7) l = q + 0.9;
+  }
+  const gap = (l ?? d) - e,
+    fly = (p) => hypot(p.x - E.x, p.z - E.z) <= LONG && p.y - E.y <= HIGH && E.y - p.y <= DEEP && arc(E, E.y, p),
+    run = e > 0.5 ? [E] : [];
+  if (d - e <= max(8, gap * 1.6) && fly(end)) return { way: [...run, { ...end, jump: true, roof: true }], done: true };
+  if (l == null) return null;
+  const L = { ...at(l), y: H(l), jump: true, roof: true };
+  return fly(L) ? { way: [...run, L] } : null;
+}
+export function plan(eye, y, goalT) {
+  const far = hypot(goalT.x - eye.x, goalT.z - eye.z),
+    cut = far > SPAN ? (SPAN - 14) / far : 1, // 遠い屋根へは、見える範囲で、いちばん近づける所まで
+    T = cut < 1 ? { x: eye.x + (goalT.x - eye.x) * cut, z: eye.z + (goalT.z - eye.z) * cut, y: goalT.y } : goalT;
   const x0 = floor((min(eye.x, T.x) - AROUND) / C) * C,
     z0 = floor((min(eye.z, T.z) - AROUND) / C) * C,
     w = floor((max(eye.x, T.x) + AROUND - x0) / C) + 1,
@@ -60,9 +114,10 @@ export function plan(eye, y, T) {
     faces.push({ id, list, pads, roof: !!roof[s] });
   }
   const from = near(cell(eye.x, eye.z), y),
-    to = near(cell(T.x, T.z), T.y);
-  if (from == null || to == null) return null;
-  const goal = F[to];
+    hit = cut < 1 ? null : near(cell(T.x, T.z), T.y),
+    to = hit ?? cell(T.x, T.z);
+  if (from == null) return null;
+  const goal = hit == null ? -1 : F[to];
   // いちばん近くて、高さの合う面のます
   function near(k0, y) {
     let best = null;
@@ -111,14 +166,16 @@ export function plan(eye, y, T) {
   // ── 面から面へ、跳ぶ回数の少ない道 ──
   const open = [{ k: from, cost: 0, prev: null }],
     done = new Set();
-  let tries = 0;
+  let tries = 0,
+    best = null;
   while (open.length && tries++ < 24) {
     open.sort((a, b) => a.cost - b.cost);
     const s = open.shift(),
       f = faces[F[s.k]];
     if (done.has(f.id)) continue;
     done.add(f.id);
-    if (f.id === goal) return steps(s);
+    if (f.id === goal) return { way: steps(s, to) };
+    if (f.roof && s.prev && dist(s.k, to) < dist(from, to) - 6 && (!best || dist(s.k, to) < dist(best.k, to))) best = s;
     const starts = [s.k, ...f.pads.filter((k) => dist(k, s.k) < (f.roof ? 60 : 34)).sort((a, b) => dist(a, s.k) * 0.4 + dist(a, to) - dist(b, s.k) * 0.4 - dist(b, to))].slice(0, 70);
     for (const g of faces) {
       if (!g || done.has(g.id) || (!g.roof && f.roof && g.id !== goal) || (g.id !== goal && g.pads.length < 2)) continue;
@@ -134,8 +191,8 @@ export function plan(eye, y, T) {
       }
     }
   }
-  return null;
-  function steps(s) {
+  return best && roof[from] ? { way: steps(best, best.k), part: true } : null;
+  function steps(s, to) {
     const hops = [];
     for (let q = s; q.prev; q = q.prev) hops.unshift(q);
     const out = [],
@@ -147,19 +204,21 @@ export function plan(eye, y, T) {
       k = q.k;
     }
     go(k, to);
+    if (to !== hit) return out;
     if (out.length && !out.at(-1).jump) Object.assign(out.at(-1), { x: T.x, z: T.z, y: T.y });
     else if (!out.length || dist(k, to) < 0.1) out.push({ x: T.x, z: T.z, y: T.y });
     return out;
   }
 }
 // 屋根をかすめずに p まで届く、重い弧。無理なら null
-export function arc(eye, y, p) {
+// v＝走っている速さ。速いほど低く遠くへ、止まらずに踏み切る
+export function arc(eye, y, p, v = 0, high = false) {
   const d = hypot(p.x - eye.x, p.z - eye.z),
     tops = [];
   for (let r = 0.5; r < d - 0.4; r += 0.5) {
     const t = yane.top(eye.x + ((p.x - eye.x) * r) / d, eye.z + ((p.z - eye.z) * r) / d);
     if (t != null) tops.push([r / d, t + 0.6 * min(1, r / 2.5, (d - r) / 2.5)]);
   }
-  const L = leap.arc(eye, y, p, tops, leap.HEAVY);
-  return L.h <= BULGE + max(0, p.y - y) * 0.62 ? L : null;
+  const L = leap.arc(eye, y, p, tops, { ...leap.HEAVY, fast: max(15, min(27, v), d * 0.85), wait: v > 4 ? 0 : leap.HEAVY.wait });
+  return high || L.h <= BULGE + max(0, p.y - y) * 0.62 ? L : null;
 }

@@ -259,7 +259,9 @@ export function step(eye, dx, dz) {
       },
       ok = (x, z) => stuck || ridge(x, z) != null || clear(x, z, C.y);
     for (let i = 0; i < n; i++) {
-      const x = eye.x + (dx * k) / n,
+      const px = eye.x,
+        pz = eye.z,
+        x = eye.x + (dx * k) / n,
         z = eye.z + (dz * k) / n;
       if (ok(x, z)) (eye.x = x), (eye.z = z);
       else if (ok(x, eye.z)) eye.x = x;
@@ -267,6 +269,11 @@ export function step(eye, dx, dz) {
       else break;
       if (C.m === 'roof') {
         const g = ridge(eye.x, eye.z) ?? footing(eye.x, eye.z, C.y)[0];
+        if (eye.keep && g < C.y - STEP && ridge(eye.x, eye.z) == null) {
+          // 屋根づたいの道をたどっている間は、縁から降りない。跳ぶのは yubi.js が決める
+          (eye.x = px), (eye.z = pz);
+          break;
+        }
         if (g < C.y - STEP && ridge(eye.x, eye.z) == null) {
           if (C.y - g < ROPE && want) {
             // 浅い所へは、跳び降りる
@@ -289,7 +296,7 @@ export function step(eye, dx, dz) {
   }
   // 進めずに押し続けたら、壁に取りつく
   const got = hypot(eye.x - x0, eye.z - z0);
-  if (want > 0.001 && got < want * 0.45 && C?.m !== 'drop' && yane.ready(eye.x, eye.z)) {
+  if (want > 0.001 && got < want * 0.45 && !eye.keep && C?.m !== 'drop' && yane.ready(eye.x, eye.z)) {
     const y = C ? C.y : Y(eye.x, eye.z) + floorAt(eye.x, eye.z),
       d = wallDir(eye.x, eye.z, dx, dz, y);
     const o = !d && !C && over(eye, dx, dz);

@@ -404,6 +404,7 @@ function chest() {
 
 // ── 出入り ──
 export const scene = () => (I ? I.s : null);
+export const box = () => I && [-I.M.size[0] / 2, I.M.size[0] / 2, -I.M.size[1] / 2, I.M.size[1] / 2, I.M.size[2]]; // 部屋の中の広さ（うしろの目が、壁の外へ出ないように）
 export const has = (id) => !!S.at[id];
 // from＝楼の縁から入る時の { x, z（部屋の真ん中）, y, at（部屋の中の、立つ所） }
 export async function enter(id, from = null) {
@@ -431,7 +432,7 @@ export async function enter(id, from = null) {
       m.material.needsUpdate = true;
     }
   const [x, z] = from?.at || I.M.spawn;
-  eye.room = { x, z, y: 0, floor: homeOf(id).floor, move };
+  eye.room = { x, z, y: 0, floor: homeOf(id).floor, move, hit, box: box() };
   eye.yaw = from?.yaw ?? 0;
   eye.pitch = -0.08;
   document.body.classList.add('indoors');
