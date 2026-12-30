@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
@@ -88,8 +89,8 @@ function next() {
 function finish() {
   const n = H.score,
     day = clock.now().day;
-  if (n >= 3 && +localStorage.getItem(KEY) !== day) {
-    localStorage.setItem(KEY, day);
+  if (n >= 3 && +saves.getItem(KEY) !== day) {
+    saves.setItem(KEY, day);
     quest.give('菓子');
     H.gift = true;
   }

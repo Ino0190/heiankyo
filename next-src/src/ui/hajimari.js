@@ -1,3 +1,4 @@
+import { imported, canInherit, switchSlot, saves } from '../core/save.js';
 import { min, lerp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -14,8 +15,11 @@ const TEXT = [
   ['なぜ、そうなったのか。', '翌年正月二十五日までの都を歩き、人に聞いて確かめよ。', '何があったのか、できるだけ多くの情報を集めよ。'],
 ];
 const FLY = { sec: 5.6, up: 260, back: 320, ahead: 180, line: 6.5 };
-const played = Object.keys(localStorage).some((k) => /^(heian2-(quest|notes|jisseki|yado|bag)|heian-(quest|notes|najimi))$/.test(k) && localStorage.getItem(k) !== '{}');
-let first = !TEST && (FORCE || (!localStorage.getItem(KEY) && !played)),
+const played = ['quest', 'notes', 'jisseki', 'yado', 'bag'].some(k => {
+  const v = saves.getItem('heian2-' + k);
+  return v && v !== '{}' && v !== '[]';
+});
+let first = !TEST && (FORCE || (!saves.getItem(KEY) && !played)),
   F = null, // 降りている間 { t, k }
   done = TEST,
   walked = false,
@@ -46,7 +50,7 @@ export function start(go) {
   const box = el('section'),
     inner = el('div'),
     end = () => {
-      localStorage.setItem(KEY, '1');
+      saves.setItem(KEY, '1');
       clearTimeout(timer);
       removeEventListener('keydown', key, true);
       box.style.opacity = 0;
@@ -85,6 +89,11 @@ export function start(go) {
     b.focus({ preventScroll: true });
   };
   inner.append(...parts, next);
+  if (!imported && canInherit()) {
+    const inherit = el('button', '旧版の続きで遊ぶ');
+    inherit.onclick = switchSlot;
+    inner.append(inherit);
+  }
   box.append(inner, skip);
   document.body.append(box);
   document.body.classList.add('hajimari');

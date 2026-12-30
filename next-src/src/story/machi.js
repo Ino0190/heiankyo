@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { floor, hypot } from '../core/core.js';
 import { kind } from '../core/yobina.js';
 import * as eigo from '../core/eigo.js';
@@ -13,8 +14,8 @@ import * as shiki from './shiki.js';
    文と決め方は、今の版の heianProfile・heianHouseBuild・heianTalkMore… と L.mibun・L.shopLife・L.talkMore のまま
    保存は heian2-machi { day, react, ask, tell }（一日に一度ずつ） */
 const KEY = 'heian2-machi',
-  S = { day: 0, react: {}, ask: {}, tell: {}, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
-  save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  S = { day: 0, react: {}, ask: {}, tell: {}, ...JSON.parse(saves.getItem(KEY) || '{}') },
+  save = () => saves.setItem(KEY, JSON.stringify(S));
 let L = null,
   places = {};
 const rnd = (a) => a[floor(Math.random() * a.length)];

@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot } from '../core/core.js';
 import { U } from '../environment/air.js';
 import * as bus from '../core/bus.js';
@@ -20,8 +21,8 @@ const DAY = [6, 18], // 帳面に書くのは、明るい間に見た時だけ
   AGAIN = [40, 30]; // 立ち話の間（秒）
 let list = [], // { d 話, s 場所, k いまの場面, g 置き物, talk 次に話してよい時 }
   L = null,
-  save = JSON.parse(localStorage.getItem('heian2-hibi') || '{}');
-const keep = () => localStorage.setItem('heian2-hibi', JSON.stringify(save));
+  save = JSON.parse(saves.getItem('heian2-hibi') || '{}');
+const keep = () => saves.setItem('heian2-hibi', JSON.stringify(save));
 // いまの場面。まだ見つけていない話は、はじめの場面で待っている
 function stage(d) {
   const r = save[d.id];

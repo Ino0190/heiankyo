@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import * as clock from '../environment/clock.js';
 import * as bus from '../core/bus.js';
 import * as quest from './quest.js';
@@ -25,7 +26,7 @@ const SAY = {
   zeni: ['寛平の銭か。市でもめったに見ん', '銭か。米のほうが使い道はあるが、ありがたく'],
 };
 const KEY = 'heian2-gift';
-let S = { day: 0, who: [], ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+let S = { day: 0, who: [], ...JSON.parse(saves.getItem(KEY) || '{}') };
 const has = (n, k = 1) => (quest.items()[n] || 0) >= k,
   cnt = (n, k) => n + (k > 1 ? k : '');
 function deals(w) {
@@ -68,7 +69,7 @@ function gift(p) {
 function handOver(p, n) {
   quest.give(n, -1, true);
   S.who.push(p.id);
-  localStorage.setItem(KEY, JSON.stringify(S));
+  saves.setItem(KEY, JSON.stringify(S));
   const f = /女|母|姫|尼|刀自/.test((p.who || '') + p.name),
     kid = /童|丸/.test((p.who || '') + p.name),
     t = n === '蛤の貝' ? (f ? SAY.hamaguriF : SAY.hamaguri) : n === '桜貝' ? (kid ? SAY.sakuraKid : SAY.sakura) : n === '子安貝' ? SAY.koyasu : n === '銭' ? SAY.zeni : kid ? SAY.kid : FOOD.has(n) ? SAY.food : CLOTH.has(n) ? SAY.cloth : SAY.other;
@@ -97,7 +98,7 @@ function errand(p) {
           quest.give(w, -1, true);
           for (let i = 0; i < n; i++) quest.give('米', 1, true);
           today().who.push('客' + p.key);
-          localStorage.setItem(KEY, JSON.stringify(S));
+          saves.setItem(KEY, JSON.stringify(S));
           bus.emit('sfx', { k: 'mise' });
           bus.emit('notice', { t: `米を${n}つもらった` });
           bus.emit('note', { who: '客', t: `${t}。${th}` });

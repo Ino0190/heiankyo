@@ -25,7 +25,7 @@ ui.innerHTML = `<style>
 #qBox ul{padding:0}#qBox li.ky{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:16px;line-height:1.5}#qBox li.ky button{flex:none;background:var(--red)}#qBox li.off{opacity:.6}#qBox small{display:block;font-size:14px;opacity:.85}
 #qToast{position:fixed;top:calc(74px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:grid;gap:6px;justify-items:center;pointer-events:none;z-index:7;width:max-content;max-width:calc(100% - 28px)}
 #qToast div{background:rgba(250,244,232,.96);color:#2a1a12;border-radius:8px;padding:8px 16px;font-size:16px}
-</style><button id="qBtn" hidden aria-expanded="false">頼みごと</button><section id="qBox" hidden aria-label="頼みごと"></section><div id="qToast" role="status"></div>`;
+</style><button id="qBtn" hidden aria-expanded="false" aria-controls="qBox">調査帳</button><section id="qBox" hidden aria-label="調査帳"></section><div id="qToast" role="status"></div>`;
 document.body.append(ui);
 const btn = $('qBtn'),
   box = $('qBox');
@@ -51,7 +51,27 @@ function toast(t) {
   $('qToast').append(el);
   setTimeout(() => el.remove(), 4200);
 }
-let side = 'quest';
+let side = 'note';
+addEventListener('keydown', e => {
+  if (e.code === 'Escape' && !box.hidden) {
+    box.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.focus({preventScroll: true});
+    return;
+  }
+  if (e.code !== 'KeyN' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || btn.hidden ||
+      /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.body.matches('.hajimari,.playing,.meguri') ||
+      document.querySelector('#chizu:not([hidden]),#talkBox:not([hidden])')) return;
+  e.preventDefault();
+  if (!box.hidden && side !== 'note') { side = 'note'; draw(); }
+  else { side = 'note'; btn.click(); }
+});
+bus.on('note.person', ({ id }) => {
+  const s = whereIs(id);
+  if (s?.x == null) return toast(s?.away || '今は居場所がわからない');
+  bus.emit('chizu', { ...s, key: 'person', open: true });
+});
+bus.on('map.open', () => { box.hidden = true; btn.setAttribute('aria-expanded', 'false'); });
 const again = () => box.hidden || side === 'note' || side === 'nen' || draw();
 kikigaki.onChange(() => box.hidden || side !== 'note' || box.querySelector('input:focus') || draw());
 bus.on('notice', ({ t }) => toast(t));
@@ -182,4 +202,4 @@ function draw() {
   box.append(el('h2', `済ませた頼みごと ${done.length}`));
   if (done.length) box.append(el('p', done.map(quest.nameOf).join('、')));
 }
-setInterval(() => box.hidden || side === 'nen' || draw(), 3000); // 年表は、開いた説明が閉じないように描き直さない
+setInterval(again, 3000); // 年表は、開いた説明が閉じないように描き直さない

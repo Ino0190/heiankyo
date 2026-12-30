@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { $ } from '../core/core.js';
 import { VIEWS, GATE_S } from '../core/ledger.js';
@@ -8,8 +9,8 @@ import * as bus from '../core/bus.js';
 /* 見る場所・歩く・見回す・眺める */
 export const eye = { x: 0, z: 0, yaw: 0, pitch: 0 },
   view = { name: '', zoom: 0, zoomTo: 0 };
-export const LOOK = { inv: localStorage.getItem('heian2-look') === '1' };
-export const setLook = (v) => ((LOOK.inv = v), localStorage.setItem('heian2-look', v ? '1' : '0'));
+export const LOOK = { inv: saves.getItem('heian2-look') === '1' };
+export const setLook = (v) => ((LOOK.inv = v), saves.setItem('heian2-look', v ? '1' : '0'));
 const keys = {},
   stick = { x: 0, y: 0 };
 export function go(name) {

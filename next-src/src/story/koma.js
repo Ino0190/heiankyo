@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, PI, clamp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -24,7 +25,7 @@ const SAY = {
 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)],
   KEY = 'heian2-koma';
-let S = { best: 0, win: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
+let S = { best: 0, win: 0, ...JSON.parse(saves.getItem(KEY) || '{}') },
   site = null,
   kids = null,
   mine = null,
@@ -278,7 +279,7 @@ export function tick(dt, eye) {
       bus.emit('note', { t: `童と独楽の${G.mode === 'battle' ? 'ぶつけ合い' : '長回し'}をして、${G.win ? '勝った' : '負けた'}。` });
       talk.bubble(G.k.p, pick(G.me.out || G.op.out ? SAY.out : G.win ? SAY.win : SAY.lose));
       if (G.win && !S.win++) quest.give('栗', 2); // 初めて勝った礼（今の版と同じ）
-      localStorage.setItem(KEY, JSON.stringify(S));
+      saves.setItem(KEY, JSON.stringify(S));
       if (G.win) bus.emit('sfx', { k: 'oh', v: 0.7 });
     }
   }

@@ -1,10 +1,11 @@
+import { saves } from '../core/save.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import * as quest from './quest.js';
 /* 実績：都でしたことの積み重ね。名前と条件は今の版の HEIAN_ACH のまま。新しい土台でまだできないこと（童の鞠など）は、ここに並べない
    数は、知らせ deed { k, v } で増える。v があれば、違う種類の数を数える。保存は heian2-jisseki { c:{数}, s:{種類}, got:{id:日} } */
 const KEY = 'heian2-jisseki',
-  S = { c: {}, s: {}, got: {}, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  S = { c: {}, s: {}, got: {}, ...JSON.parse(saves.getItem(KEY) || '{}') };
 let L = null,
   places = () => ({ found: new Set(), all: 1 }),
   dirty = false;
@@ -12,8 +13,9 @@ const C = (k) => S.c[k] || 0,
   K = (k) => (S.s[k] || []).length,
   at = (id) => places().found.has(id),
   found = (n) => places().found.size >= n,
-  yado = () => JSON.parse(localStorage.getItem('heian2-yado') || '{}'),
+  yado = () => JSON.parse(saves.getItem('heian2-yado') || '{}'),
   quests = () => Object.keys(L.quests).filter((k) => !k.includes(':') && quest.done(k)).length;
+let achievements = [];
 const LIST = [
   ['rajomon', '都の表玄関', '羅城門を見つけた', () => at('rajomon')],
   ['tour', '天翔ける童', '空の旅を終わりまで見た', () => C('tour') >= 1],
@@ -76,6 +78,12 @@ bus.on('deed', ({ k, v, n = 1, top }) => {
 export function load(lines, f) {
   L = lines;
   places = f;
+  achievements = [...LIST];
+  for (const a of lines.ach || []) {
+    const conditions = [].concat(a.any ?? a.if ?? []).filter(Boolean);
+    if (!a.id || !a.ja || !conditions.length || achievements.some(row => row[0] === a.id)) continue;
+    achievements.push([a.id, a.ja, a.cj, () => conditions.some(c => quest.cond(c, {}) === true), a.hidden]);
+  }
 }
 const CORNER = [[-2224, -715], [2224, -715], [-2224, 4525], [2224, 4525]];
 let last = null;
@@ -92,13 +100,13 @@ export function tick(eye) {
   } else last = null;
   const s = clock.now().season;
   if (s && !S.s.season?.includes(s)) bus.emit('deed', { k: 'season', v: s });
-  const fresh = LIST.filter((a) => !S.got[a[0]] && a[3]());
+  const fresh = achievements.filter((a) => !S.got[a[0]] && a[3]());
   for (const a of fresh) S.got[a[0]] = clock.now().day;
   if (fresh.length) {
     bus.emit('notice', { t: `実績　${fresh[0][1]}${fresh.length > 1 ? `（ほか${fresh.length - 1}件）` : ''}` });
     for (const a of fresh) bus.emit('note', { t: `実績「${a[1]}」。${a[2]}。` });
   }
-  if (dirty || fresh.length) (dirty = false), localStorage.setItem(KEY, JSON.stringify(S));
+  if (dirty || fresh.length) (dirty = false), saves.setItem(KEY, JSON.stringify(S));
 }
-export const list = () => LIST.map(([id, name, how, , hide]) => ({ id, name: hide && !S.got[id] ? '？' : name, how: hide && !S.got[id] ? '' : how, day: S.got[id] || 0 }));
+export const list = () => achievements.map(([id, name, how, , hide]) => ({ id, name: hide && !S.got[id] ? '？' : name, how: hide && !S.got[id] ? '' : how, day: S.got[id] || 0 }));
 export const info = () => S;

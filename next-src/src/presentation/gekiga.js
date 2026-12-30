@@ -1,8 +1,9 @@
+import { saves } from '../core/save.js';
 import { THREE, max } from '../core/core.js';
 /* 劇画の見た目：都を、墨の線と網点だけの白黒の絵にする（今の版の heianGekiga。線の拾い方・濃さ・網点の式と値はそのまま）
    いったん別の絵（色と奥行き）に描いてから、奥行きの段差と明るさの差を線に、暗さを網点に置き換える。遠くの長さだけ、今の版の10分の1（m）に直してある */
 const KEY = 'heian2-gekiga';
-export const OPT = { on: false, line: 1, tone: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+export const OPT = { on: false, line: 1, tone: 0, ...JSON.parse(saves.getItem(KEY) || '{}') };
 const LINES = [
     ['細い', 1, 0.75],
     ['ふつう', 0, 0.75],
@@ -13,7 +14,7 @@ export { LINES, TONES };
 export const on = () => OPT.on;
 export function set(o) {
   Object.assign(OPT, o);
-  localStorage.setItem(KEY, JSON.stringify(OPT));
+  saves.setItem(KEY, JSON.stringify(OPT));
   mark();
 }
 // 白地に、題字が埋もれないように

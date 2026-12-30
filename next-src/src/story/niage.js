@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, PI, abs, max, min, hypot, hash, col } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -22,7 +23,7 @@ const K = { z: 3299.4, at: [-69.4, -34.7, 0, 34.6, 68.6], kinds: ['fish', 'veg',
   C = { pave: 0x9c988b, stone: 0x8d8d88, wood: 0x8a6e45, basket: 0x8a7a42, fish: 0xb9c4c8, veg: 0x5f8a46, veg2: 0xa8652a, cloth: [0x42567a, 0x96493f, 0xd6caae, 0xb0934f, 0x67765a], dark: 0x3a3229, tub: 0xa5834e },
   SITES = [{ s: 1, word: 'east', name: '東市' }, { s: -1, word: 'west', name: '西市' }],
   KEY = 'heian2-niage';
-let S = { day: 0, n: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
+let S = { day: 0, n: 0, ...JSON.parse(saves.getItem(KEY) || '{}') },
   G = null, // いま開いている河岸 { site, group, list:[人足], blocks, stations }
   job = null, // 運んでいる俵 { o, x, z, mark }
   stack = [], // 荷置き場に積んだ俵
@@ -208,6 +209,8 @@ function work(dt) {
     let yaw = q.yaw + (back ? PI : 0);
     if (mine) (yaw = Math.atan2(eyeNow.x - q.x, eyeNow.z - q.z)), (walk = false);
     o.yaw += Math.atan2(sin(yaw - o.yaw), cos(yaw - o.yaw)) * min(1, dt * 9);
+    if (u >= 0.55 && o.phase < 0.55 && o.kind === 'rice') bus.emit('sfx', { k: 'niage', x: q.x, z: q.z, v: 0.55 });
+    o.phase = u;
     o.v.set(q.x, q.y, q.z);
     men.setMatrixAt(i, M.compose(P.set(q.x, q.y - bend * 0.12, q.z), Q.setFromAxisAngle(UP, o.yaw), ONE));
     const c = col(ROBE[i]);
@@ -279,7 +282,7 @@ function done() {
   pile(x, z);
   const s = today();
   s.n++;
-  localStorage.setItem(KEY, JSON.stringify(s));
+  saves.setItem(KEY, JSON.stringify(s));
   bus.emit('sfx', { k: 'niage', x, z });
   bus.emit('deed', { k: 'niage' });
   if (s.n < N.n) return bus.emit('notice', { t: `${s.n}俵目を積んだ` });
@@ -297,6 +300,8 @@ function pile(x, z) {
   scene.add(m);
   stack.push({ x, z, m });
 }
+let destination = null;
+bus.on('wharf.flight', p => { destination = { ...p, day: clock.now().day }; });
 export function load() {
   talk.source(() => (G && men?.visible ? G.list.map((o) => o.p) : []));
   talk.offer((p) => (!p.id && !p.setpiece && p.who !== '童' && p.who !== '船頭' && canHelp() ? { label: `荷揚げを手伝う（今日 ${today().n}／${N.n} 俵）`, node: start } : null));
@@ -305,7 +310,7 @@ export function tick(dt, eye) {
   eyeNow = eye;
   const h = clock.now().hour,
     site = SITES.find((q) => clock.on(q.word) === true && abs(eye.x - q.s * 860.5) < K.near && abs(eye.z - K.z) < K.near + 80),
-    open = site && h > 6.4 && h < 19 && !eye.fly && !eye.room ? site : null;
+    open = site && h >= N.hours[0] && h < 19 && !eye.fly && !eye.room ? site : null;
   if (job && (job.day !== clock.now().day || !open)) carry.drop(job.o), end(); // 日が変わった・遠くへ離れた
   if (stack.length && today().n === 0) for (const b of stack.splice(0)) b.m.removeFromParent();
   if (G && G.site !== open) {
@@ -317,6 +322,13 @@ export function tick(dt, eye) {
   }
   if (open && !G) (G = build(open)), show(true);
   if (!G) return;
+  if (destination) {
+    if (clock.now().day !== destination.day) destination = null;
+    else if (eye.walk && eye.y == null && hypot(eye.x - destination.x, eye.z - destination.z) < N.near) {
+      bus.emit('notice', {t: '河岸に着いた。近くの人に話しかけよう。'});
+      destination = null;
+    }
+  }
   work(min(dt, 0.1));
   if (job) job.mark.children[1].material.opacity = 0.13 + 0.06 * sin(U.uT.value * 3);
 }

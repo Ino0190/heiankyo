@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, floor, round, clamp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -34,7 +35,7 @@ let next = 12,
   seen = [],
   days = null;
 try {
-  seen = JSON.parse(localStorage.getItem(KEY) || '[]');
+  seen = JSON.parse(saves.getItem(KEY) || '[]');
 } catch (e) {
   console.error('節目の記録が読めません', e);
 }
@@ -104,7 +105,7 @@ bus.on('hour', ({ day }) => {
       m = days[i];
     if (d < m || seen.includes(k)) continue;
     seen.push(k);
-    localStorage.setItem(KEY, JSON.stringify(seen));
+    saves.setItem(KEY, JSON.stringify(seen));
     if (d - m <= 30) bus.emit('notice', { t: en ? `${t[2]}: ${t[3]}` : `${t[0]}　${t[1]}` });
   }
 });

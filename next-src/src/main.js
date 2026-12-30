@@ -540,7 +540,7 @@ if (new URLSearchParams(location.search).get('story') !== '0')
       sugata.flame(() => max(tobu.thrust(), uku.level() * 0.75));
       sugata.load();
       omakase.load(places, shigusa.act);
-      await chizu.load(places);
+      await chizu.load(places, eye);
       meguri.load(() => tiles.busy());
       settei.ready();
       story = true;

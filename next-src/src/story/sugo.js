@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, PI } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -264,7 +265,7 @@ function move(m) {
     P.phase = 'over';
     talk.bubble(P.b.folk[1].p, 'もう一番じゃ');
     bus.emit('sfx', { k: 'oh', v: 1 });
-    if (!localStorage.getItem('heian2-sugo')) localStorage.setItem('heian2-sugo', '1'), quest.give('米', 2);
+    if (!saves.getItem('heian2-sugo')) saves.setItem('heian2-sugo', '1'), quest.give('米', 2);
   } else if (!P.left.length || !options().size) rest();
 }
 rollBtn.onclick = roll;

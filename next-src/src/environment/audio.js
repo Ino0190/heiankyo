@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 /* 音の出口：AudioContext 1つと、音・曲の入り切りのボタン。sound.js（音）と music.js（曲）が使う
    鳴り始めるのは、画面に初めて触れてから（ブラウザの決まり）。両方切った時と、画面が隠れた時は止める */
 export let ctx = null,
@@ -21,7 +22,7 @@ function wake() {
 }
 // 右上の入り切りのボタン。right＝右端からの遠さ(px)。戻り値の on が、いま鳴らすかどうか
 export function button({ id, label, key, right, icon }) {
-  const s = { on: localStorage.getItem(key) !== '0' },
+  const s = { on: saves.getItem(key) !== '0' },
     b = document.createElement('button');
   all.push(s);
   b.id = id;
@@ -33,7 +34,7 @@ export function button({ id, label, key, right, icon }) {
   show();
   b.onclick = () => {
     s.on = !s.on;
-    localStorage.setItem(key, s.on ? '1' : '0');
+    saves.setItem(key, s.on ? '1' : '0');
     show();
     wake();
   };

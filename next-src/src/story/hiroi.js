@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, PI, floor, hypot, max } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -26,11 +27,11 @@ const CELL = 90,
     ['敷石', -3, 210, '大極殿の前庭、敷石のひとつがくぼんで雨水をためている。'],
     ['独楽', 2.8, 1800, '地面に残る、独楽を回したあとの丸い跡。童の遊び場らしい。'],
   ];
-let S = { day: 0, got: [], seen: [], ...JSON.parse(localStorage.getItem(KEY) || '{}') },
+let S = { day: 0, got: [], seen: [], ...JSON.parse(saves.getItem(KEY) || '{}') },
   spots = new Map(),
   at = 0,
   kit = null;
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const save = () => saves.setItem(KEY, JSON.stringify(S));
 const MARKET = [[710, 3320], [-710, 3320]],
   LAND = (x, z) => Math.abs(x) < 563 && Math.abs(z) < 690; // 大内裏の中
 function kindAt(x, z, r) {

@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, min, max, abs, floor, hypot, PI } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as yobina from '../core/yobina.js';
@@ -20,9 +21,9 @@ import { wallAt, floorAt } from '../world/solid.js';
 const KEY = 'heian2-sugata',
   DIST = 6.4, // うしろの目までの距離(m)
   HEAD = 1.95;
-const S = Object.assign({ kind: 'tin', back: true }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const S = Object.assign({ kind: 'tin', back: true }, JSON.parse(saves.getItem(KEY) || '{}'));
 if (!S.v) (S.v = 2), (S.back = true); // はじめは、うしろから見て体が見える（井内さん 2026-12-27）。前に覚えた「自分の目」は一度だけ戻す
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const save = () => saves.setItem(KEY, JSON.stringify(S));
 let B = null, // いま描いている体
   want = null, // しぐさの動き { clip, t, face }
   k = 0, // 0＝自分の目 1＝うしろ
