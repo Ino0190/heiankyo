@@ -149,6 +149,16 @@ table.uitab.uitab-cards td:nth-of-type(2)::before{content:"スマホ　";color:#
 @media(max-width:680px){.hero .in,main{width:calc(100% - 28px)}.robots{gap:16px}.robots .rb{grid-template-columns:1fr;grid-template-rows:190px auto auto 1fr auto;padding:15px}.robots .robot-visual{grid-column:1;grid-row:auto}.robots .rb>.robot-name,.robots .rb>.robot-tags,.robots .rb>.robot-copy,.robots .rb>.enter{grid-column:1}.robots .rb:hover{transform:none}}
 @media(prefers-reduced-motion:reduce){.robots .rb{transition:none}}
 
+.versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:640px;margin:18px 0 24px}
+.versions a{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 14px;padding:14px 18px;background:#f5eee0;color:#221e18;border:1px solid #e9dbc0;border-radius:4px;text-decoration:none}
+.versions a:last-child{background:#233944;color:#fbf5e9;border-color:#92a6a9}
+.versions a:hover{box-shadow:inset 0 0 0 2px #c89a50}
+.versions a:focus-visible{outline:3px solid #f8c464;outline-offset:3px}
+.versions strong{font-size:19px;line-height:1.3}.versions small{grid-column:1;font-size:13px;line-height:1.45}
+.versions .arrow{grid-area:1/2/3/3;font-size:21px}
+.again .versions{margin-bottom:0}
+@media(max-width:540px){.versions{grid-template-columns:1fr;gap:7px;margin:14px 0 18px}.versions a{padding:10px 14px}.versions strong{font-size:17px}}
+
 .vh{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 </style>
 <script type="application/ld+json">
@@ -172,12 +182,16 @@ table.uitab.uitab-cards td:nth-of-type(2)::before{content:"スマホ　";color:#
 <p class="series"><svg viewBox="414 291 285 285" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M557.82 294.27C633.96 294.27 695.68 355.99 695.68 432.13C695.68 508.27 633.96 569.99 557.82 569.99C481.68 569.99 419.96 508.27 419.96 432.13C419.96 355.99 481.68 294.27 557.82 294.27ZM447.11 432.13C447.11 493.27 496.68 542.84 557.82 542.84C618.96 542.84 668.52 493.27 668.52 432.13C668.52 370.99 618.96 321.43 557.82 321.43C496.68 321.43 447.11 370.99 447.11 432.13Z"/><path fill="currentColor" d="M586.49 351.44h29.07v224.03h-29.07ZM497.43 291.45h29.07v224.03h-29.07ZM414.48 489.87V460.8h224.03v29.07ZM474.47 403.46V374.4h224.04v29.06Z"/></svg>HakoniwaKit</p>
 <h1>平安京 <span lang="en" style="font-size:.5em;letter-spacing:.02em">Heian-kyo</span></h1>
 <p class="tag">Walk the capital of the year 900 in your browser</p>
+<nav class="versions" aria-label="Choose a version">
+<a href="../heiankyo/?lang=en&amp;go=1"><strong>Classic version</strong><small>Walk the capital and meet its people</small><span class="arrow" aria-hidden="true">→</span></a>
+<a href="../next/?lang=en"><strong>Next version</strong><small>Explore the palace and its residences</small><span class="arrow" aria-hidden="true">→</span></a>
+</nav>
 <p>Tenjin — the god students pray to before exams. That god was once a man: by learning alone, he rose to minister. And soon, he will lose everything. You are a small robot sent from the 21st century to Heian-kyo in the year 900. Walk the city and ask its people, surveying its buildings and daily life, and find out what happened to the Minister of the Right, Sugawara no Michizane, who will be driven from the capital within a year. Why did it happen? Find out — and if it can be stopped, stop it. What you see and hear is kept in your Notebook; there is no winning or losing.</p>
 <p style="margin-top:14px">At that time the Fujiwara, who had made their daughters empresses for generations, stood at the centre of government. The former sovereign, Retired Emperor Uda, raised Sugawara no Michizane, a man of a scholars' house, to minister. The present emperor is only sixteen, and government is entrusted to two men: Fujiwara no Tokihira, Minister of the Left, and Michizane, Minister of the Right.</p>
 <p>Heian-kyo is the city that became today's Kyoto.</p>
-<div class="cta"><a class="btn" href="../heiankyo/?lang=en&amp;go=1" target="_blank" rel="noopener">Go to Heian-kyo (with sound)<span class="vh"> (opens in a new tab)</span></a><a class="sub" href="../" hreflang="ja" lang="ja">日本語</a><a class="sub" href="../research/" hreflang="ja" target="_blank" rel="noopener">Research notes (Japanese)<span class="vh"> (opens in a new tab)</span></a><a class="sub" href="../wiki/" hreflang="ja" target="_blank" rel="noopener">Heian-kyo wiki (Japanese)<span class="vh"> (opens in a new tab)</span></a></div>
+<div class="cta"><a class="sub" href="../" hreflang="ja" lang="ja">日本語</a><a class="sub" href="../research/" hreflang="ja" target="_blank" rel="noopener">Research notes (Japanese)<span class="vh"> (opens in a new tab)</span></a><a class="sub" href="../wiki/" hreflang="ja" target="_blank" rel="noopener">Heian-kyo wiki (Japanese)<span class="vh"> (opens in a new tab)</span></a></div>
 <p class="topskip"><a href="#robots">Choose a robot and enter ↓</a></p>
-<p class="note">Press it and the city starts loading in a new tab. When it is ready, you appear in the sky above the capital (with music; turn it off with “Music” inside). The first visit downloads about 32 MB and takes one to three minutes. Runs in desktop and mobile browsers.</p>
+<p class="note">The classic version starts with music. Its first visit downloads about 32 MB and can take one to three minutes.</p>
 </div>
 </header>
 <main>
@@ -409,7 +423,10 @@ table.uitab.uitab-cards td:nth-of-type(2)::before{content:"スマホ　";color:#
 <section class="again">
 <h2 style="color:#f4f1e9;border-color:#c9973b">To the capital of a thousand years ago</h2>
 <p>Start in front of Rajomon Gate and walk north along Suzaku Avenue.</p>
-<a class="btn" href="../heiankyo/?lang=en&amp;go=1" target="_blank" rel="noopener">Go to Heian-kyo (with sound)<span class="vh"> (opens in a new tab)</span></a>
+<nav class="versions" aria-label="Choose a version">
+<a href="../heiankyo/?lang=en&amp;go=1"><strong>Classic version</strong><small>Walk the capital and meet its people</small><span class="arrow" aria-hidden="true">→</span></a>
+<a href="../next/?lang=en"><strong>Next version</strong><small>Explore the palace and its residences</small><span class="arrow" aria-hidden="true">→</span></a>
+</nav>
 </section>
 </main>
 <footer><div class="in"><dl>
