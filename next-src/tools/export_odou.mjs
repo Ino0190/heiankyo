@@ -100,6 +100,19 @@ const ROOM = `  {
       parts = new Map(),
       maps = [],
       seen = new Map();
+    // 街の殿舎に移せる調度と人物。庭や柱は街にあるので、頂点を二重に書き出さない。
+    const fittings = new Map();
+    if (D.furniture) for (const group of b.group.children) {
+      if (!group.isGroup) continue;
+      const person = group.name.startsWith('屋内の人・') ? group.name.slice(5) : null;
+      const kind = person ? '人' : group.name.replace(/^屋内・/, '');
+      if (!person && !D.furniture.some(([type]) => type === kind)) continue;
+      const { x, z } = group.position;
+      const hall = b.floors.findIndex(f => x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ);
+      if (hall < 0) throw new Error('調度の床がありません ' + group.name);
+      const block = b.blocks.findIndex(v => v.name === kind && Math.abs((v.minX + v.maxX) / 2 - x) < 0.1 && Math.abs((v.minZ + v.maxZ) / 2 - z) < 0.1);
+      fittings.set(group, { hall, x: m(x), z: m(z), person, block, ranges: [] });
+    }
     b.group.position.set(0, 0, 0);
     b.group.updateMatrixWorld(true);
     b.group.traverse((o) => {
@@ -117,7 +130,14 @@ const ROOM = `  {
       const k = JSON.stringify({ map: mi, tr: !!mt.transparent, cut: mt.alphaTest || 0, o: mt.transparent ? r3(mt.opacity) : 1, e, two: mt.side === T.DoubleSide });
       if (!parts.has(k)) parts.set(k, Object.assign([], { uv: [] }));
       const a = parts.get(k);
+      const first = a.length / 9;
       spill(o, o.matrixWorld, a, t ? a.uv : null);
+      const item = fittings.get(o.parent);
+      if (item) {
+        const part = Array.from(parts.keys()).indexOf(k), last = item.ranges.at(-1);
+        if (last && last[0] === part && last[1] + last[2] === first) last[2] += a.length / 9 - first;
+        else item.ranges.push([part, first, a.length / 9 - first]);
+      }
     });
     const data = [],
       list = [];
@@ -133,7 +153,7 @@ const ROOM = `  {
     const box = (q) => [m(q.minX), m(q.maxX), m(q.minZ), m(q.maxZ)],
       loc = X('HEIAN_GAME_LOCATIONS').find((l) => l.id === D.estate);
     out.rooms[id] = {
-      data, maps, parts: list,
+      data, maps, parts: list, ...(fittings.size ? { fittings: [...fittings.values()] } : {}),
       floors: b.floors.map((q) => [...box(q), m(q.top)]),
       blocks: b.blocks.map(box),
       stairs: (b.stairs || []).map((q) => ({ ...q })),
@@ -249,7 +269,8 @@ const zlib = await import('node:zlib'),
 fs.mkdirSync(dir, { recursive: true });
 const meta = {};
 for (const id in r.rooms) {
-  const { data, maps, ...q } = r.rooms[id];
+  const { data, maps, fittings, ...q } = r.rooms[id];
+  if (fittings) fs.writeFileSync(path.join(dir, id + '-fittings.json'), JSON.stringify(fittings));
   fs.writeFileSync(path.join(dir, id + '.bin.gz'), pack(data));
   q.maps = maps.map((t, i) => {
     const f = `${id}_${i}.webp`;
