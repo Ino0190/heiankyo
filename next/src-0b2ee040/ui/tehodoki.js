@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, hypot, clamp, min, max, abs } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import { scene } from '../presentation/scatter.js';
@@ -89,7 +90,7 @@ function show(i) {
   sub.textContent = s.ch ? '練習・' + s.ch : s.end ? '' : '練習';
   text.textContent = s.t;
   quit.textContent = s.end ? '× 閉じる' : '× やめる';
-  if (s.end) localStorage.setItem(KEY, 'done');
+  if (s.end) saves.setItem(KEY, 'done');
   s.show?.(L);
 }
 export const on = () => !!L;
@@ -99,13 +100,13 @@ export function start() {
   bus.emit('utsuru', {}); // 空から降りる場面を出さない
   controls.go('大路');
   Object.assign(eye, { x: 0, z: 4663, yaw: 0, pitch: 0 });
-  localStorage.setItem(KEY, 'run');
+  saves.setItem(KEY, 'run');
   box.hidden = false;
   show(0);
 }
 export function stop() {
   if (!L) return;
-  if (localStorage.getItem(KEY) !== 'done') localStorage.setItem(KEY, 'skip');
+  if (saves.getItem(KEY) !== 'done') saves.setItem(KEY, 'skip');
   L = null;
   mark = null;
   box.hidden = pin.hidden = true;
@@ -159,11 +160,11 @@ function label(m, cam) {
   if (pin.textContent !== t) pin.textContent = t;
   pin.style.transform = `translate(${Math.round(clamp(x, half, max(half, w - half)))}px,${Math.round(clamp(y, 210, h - 210))}px) translate(-50%,-50%)`;
 }
-let hint = localStorage.getItem(KEY) ? -1 : 14;
+let hint = saves.getItem(KEY) ? -1 : 14;
 export function tick(dt, _, cam) {
   if (!L) {
     if (hint > 0 && eye.walk && !eye.room && (hint -= dt) <= 0) {
-      localStorage.setItem(KEY, 'hint');
+      saves.setItem(KEY, 'hint');
       bus.emit('notice', { t: '練習は ☰ からいつでもできます' });
     }
     return;

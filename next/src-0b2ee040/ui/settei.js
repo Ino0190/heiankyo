@@ -1,3 +1,4 @@
+import { imported, hasSnapshot, canInherit, switchSlot, saves } from '../core/save.js';
 import { en, choose } from '../core/eigo.js';
 import * as gekiga from '../presentation/gekiga.js';
 import * as tehodoki from './tehodoki.js';
@@ -14,13 +15,13 @@ export const QUALITY = {
   mid: { ja: '標準', max: matchMedia('(pointer:coarse)').matches ? 1.6 : 2, min: 0.8, map: matchMedia('(pointer:coarse)').matches ? 1536 : 2048 },
   high: { ja: '高画質', max: 3, min: 1, map: 2048 },
 };
-let q = QUALITY[localStorage.getItem(KEY)] ? localStorage.getItem(KEY) : 'mid',
+let q = QUALITY[saves.getItem(KEY)] ? saves.getItem(KEY) : 'mid',
   apply = () => {};
 export const quality = () => QUALITY[q];
 export const onQuality = (f) => (apply = f);
 export function setQuality(k) {
   q = k;
-  localStorage.setItem(KEY, k);
+  saves.setItem(KEY, k);
   apply(QUALITY[k]);
   draw();
 }
@@ -54,6 +55,11 @@ function draw() {
   const G = gekiga.OPT,
     set = (o) => () => (gekiga.set(o), draw());
   box.replaceChildren(
+    ...(imported || canInherit() ? [
+      el('h3', imported ? 'プレイ記録（旧版から引き継ぎ）' : 'プレイ記録'),
+      ...(!imported && !hasSnapshot() ? [el('p', '初回に旧版の記録をコピーします。以後は別々に保存します。')] : []),
+      row([[imported ? 'いつものNext版へ' : hasSnapshot() ? '引き継いだ記録を開く' : '旧版の続きで遊ぶ', null, switchSlot]]),
+    ] : []),
     el('h3', '画質'),
     row(Object.entries(QUALITY).map(([k, v]) => [v.ja, k === q, () => setQuality(k)])),
     el('h3', '見た目'),
@@ -83,10 +89,10 @@ export const ready = () => (btn.hidden = false);
 // 重い時に一度だけ聞く（今の版の heianQualityTip）
 let bad = 0;
 export function watch(fps, dt) {
-  if (q !== 'mid' || localStorage.getItem(KEY) || localStorage.getItem(KEY + '-tip')) return;
+  if (q !== 'mid' || saves.getItem(KEY) || saves.getItem(KEY + '-tip')) return;
   bad = fps < 20 ? bad + dt : Math.max(0, bad - dt);
   if (bad < 12 || document.body.matches('.playing,.riding,.hajimari,.meguri') || tehodoki.on()) return;
-  localStorage.setItem(KEY + '-tip', '1');
+  saves.setItem(KEY + '-tip', '1');
   const d = el('div', '動きが重いようです。画質を「軽量」にすると軽くなります（☰ の「画質」でいつでも戻せます）');
   d.id = 'omoi';
   d.setAttribute('role', 'status');
