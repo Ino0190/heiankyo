@@ -71,8 +71,9 @@ export function scatter(list, levels, mat, { cell = 260, shadow = true, reach = 
       if (ic) m.instanceColor = ic;
       m.instanceMatrix = mx;
       m.castShadow = shadow;
-      if (w && lm.userData.shadow) m.customDepthMaterial = lm.userData.shadow;
-      if (lm.userData.depth) m.customDepthMaterial = lm.userData.depth; // 影も素材と同じ形（葉の切り抜き・近くで消す）
+      const surface = Array.isArray(lm) ? lm[0] : lm;
+      if (w && surface.userData.shadow) m.customDepthMaterial = surface.userData.shadow;
+      if (surface.userData.depth) m.customDepthMaterial = surface.userData.depth; // 影も素材と同じ形（葉の切り抜き・近くで消す）
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
       m.visible = false;

@@ -4,6 +4,7 @@ import * as bus from '../core/bus.js';
 import * as yobina from '../core/yobina.js';
 import { U } from '../environment/air.js';
 import { scene } from '../presentation/scatter.js';
+import { bodyScale, shelter } from '../world/shinden.js';
 import { Y } from '../world/terrain.js';
 import * as dou from '../people/dou.js';
 import { rest } from '../people/ogi.js';
@@ -180,7 +181,7 @@ function inside(cam, r, dt) {
   cam.updateMatrixWorld();
   F.set(0, 0, -1).applyQuaternion(cam.quaternion);
   const [x0, x1, z0, z1, top] = q.box,
-    y = r.y + (kumo() ? 1.6 : HEAD),
+    y = r.y + (kumo() ? 1.6 : HEAD) * bodyScale(1),
     out = (d) => {
       P.set(r.x - F.x * d, y - F.y * d + 0.25, r.z - F.z * d);
       return P.x < x0 + 0.35 || P.x > x1 - 0.35 || P.z < z0 + 0.35 || P.z > z1 - 0.35 || P.y > top - 0.3;
@@ -197,6 +198,8 @@ function inside(cam, r, dt) {
   return true;
 }
 export function camera(cam, eye, feet, dt, zoom) {
+  const cover = shelter(eye), size = bodyScale(cover);
+  if (cover) cam.position.y -= (eye.room ? 1.6 : eye.up) * (1 - size);
   if (eye.room) return (U.uSee.value.w = 0), inside(cam, eye.room, dt);
   const show = S.back && !!B && !!eye.walk && !eye.room && !eye.ride && !eye.tour && !talk.isOpen() && !carry.holding() && !document.body.classList.contains('playing');
   if (!eye.walk) k = 0;
@@ -213,7 +216,7 @@ export function camera(cam, eye, feet, dt, zoom) {
   // 飛ぶ・跳ぶ間は、目の高さが少し遅れて付いていく（今の版の camLag）。体が先に上がり、降りるのも先に見える
   const rate = eye.y == null ? 9 : kumo() ? 4 : feet > lag ? 1.7 : 2.6;
   lag = lag == null || abs(feet - lag) > 6 || k < 0.99 ? feet : max(feet - 3.2, min(feet + 3.2, lag + (feet - lag) * (1 - Math.exp(-dt * rate))));
-  const y = lag + (kumo() ? 1.6 : HEAD),
+  const y = lag + (kumo() ? 1.6 : HEAD) * size,
     far = (kumo() ? 8.2 : DIST) * (cam.aspect < 1 ? 1.12 : 1);
   // 門をくぐる時も、壁を背にした時も、目までの距離は変えない。間にある建物は、描く側で透かす（environment/air.js の seeThrough。井内さん 2026-12-26）
   dist = far;
@@ -231,7 +234,7 @@ const FLAT = { p: 0, r: 0 },
   ONFOOT = { state: () => null, tilt: () => ({ ...FLAT }) };
 export function tick(dt, eye, feet, air, nobori, tilt) {
   dt = min(dt, 0.1);
-  const r = eye.room;
+  const r = eye.room, size = bodyScale(shelter(eye));
   if (r) {
     // 部屋の中：場所は部屋の座標で、床の上に立つ
     eye.pose = null;
@@ -288,7 +291,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   const rise = kumo() && !nobori.state() && (off.to || off.x || off.z) ? stray(eye, dt) : (off.to = null, off.x = off.z = 0);
   m.position.set(eye.x + off.x, feet + up + rise + (eye.pop || 0), eye.z + off.z);
   m.rotation.set(0, yaw, 0, 'YXZ');
-  const z = B.scale * q;
+  const z = B.scale * q * size;
   const [fat, tall] = mari() ? spring(dt) : [1, 1];
   m.scale.set(z * (1 + br) * fat, z * (1 - br * 0.6) * tall, z * (1 + br) * fat);
   if (kumo()) lean(m, eye, dt, nobori), dou.plant(B, nobori.foot?.() || null, dt);

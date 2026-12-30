@@ -2,6 +2,7 @@ import { saves } from '../core/save.js';
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { $ } from '../core/core.js';
 import { VIEWS, GATE_S } from '../core/ledger.js';
+import { bodyScale, shelter } from '../world/shinden.js';
 import { move } from '../world/solid.js';
 import { kind } from '../core/yobina.js';
 import { pace } from './soju.js';
@@ -103,7 +104,7 @@ export function tick(dt) {
   else if (eye.step) eye.step(eye, dx, dz); // 飛んでいる間・屋根の上（tobu.js）
   else {
     const [x, z] = [eye.x, eye.z];
-    move(eye, dx, dz);
+    move(eye, dx, dz, 0.3 * bodyScale(shelter(eye)));
     // 走っていて、正面から当たった（斜めに当たった時は、壁に沿ってすべる）
     const fast = eye.hover;
     if (fast && ran > 0.5 && hypot(eye.x - x, eye.z - z) < hypot(dx, dz) * 0.3) (ran = 0), bus.emit('butsukaru', { x, z, go: go_ }), (go_ = null);

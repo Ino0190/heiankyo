@@ -1,5 +1,5 @@
-import { THREE } from '../core/core.js';
-import { gunzip } from '../core/core.js';
+import { THREE, gunzip } from '../core/core.js';
+import { withVeil } from '../people/tareginu.js';
 /* 今の版から書き出した形（tools/export_models.mjs → data/models/）。近くで見る形だけここから使い、遠くは people.js の簡単な形のまま。
    1頂点 12 個: 位置3・法線3・色3・uv2・素材番号1（22 車輪・23/24 牛の脚・32 網代） */
 export const M = {};
@@ -35,7 +35,9 @@ export async function load() {
     g.computeBoundingSphere();
   }
   // 描く回数を増やさないよう、官人は袍の1つ、庶民は無地の1つ、女は1つにする（横縞・文様の袍は数が少なく、分けると描く回数が増えて上限を超えた）
-  // 女も今の版の群衆の女（person1・笠または被衣）。新しい土台の市女笠の垂衣は、透けた膜が筒のように見えて変だった（井内さん 2026-12-23）
+  // 元の笠の下面（足裏を0とした高さと半径）。帽子を外す室内用に元の裸形も残す。
+  const hat = M.person1;
+  M.市女笠 = withVeil(hat, { x: .401, y: 1.469, z: .427 });
   const USE = ['person0', 'person3', 'person1'];
-  for (const p of list) if (USE.includes(p.file)) PEOPLE[KIND(p.kind)].push(M[p.file]);
+  for (const p of list) if (USE.includes(p.file)) PEOPLE[KIND(p.kind)].push(p.file === 'person1' ? M.市女笠 : M[p.file]);
 }

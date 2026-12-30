@@ -6,7 +6,8 @@ import { Y } from '../world/terrain.js';
 import { floorAt } from '../world/solid.js';
 import { person, personNear, personKinds } from './people.js';
 import { MAT } from '../presentation/materials.js';
-import { PEOPLE } from '../presentation/models.js';
+import { M, PEOPLE } from '../presentation/models.js';
+import { withVeil } from './tareginu.js';
 import { scene } from '../presentation/scatter.js';
 import { walkAt } from './day.js';
 /* 人の体：どの人も、ここで決めた同じやり方で描く。
@@ -28,11 +29,15 @@ export const standY = (x, z) => Y(x, z) + floorAt(x, z);
 // 種類ごとの、近くで見る姿の数（今の版の群衆の姿。variant はこの数で割った余り）
 export const variants = personKinds;
 // 距離ごとの形。近く（PERSON.near）は今の版の姿、その先は新しい土台の簡単な形
-export const levels = (type, variant = 0) => [
-  [rainwear(type, personNear(type, variant)), PERSON.near],
-  [rainwear(type, person(type), true), PERSON.mid],
-  [person(type, true), PERSON.far],
-];
+const personMats = (g) => g.userData?.tareginu ? MAT.市女笠 : MAT.人;
+let middleVeil;
+export function levels(type, variant = 0) {
+  const near = rainwear(type, personNear(type, variant));
+  const mid = type === '女'
+    ? (middleVeil ??= withVeil(person(type).geo(), { x: .52, y: 1.50, z: .52 }, true))
+    : rainwear(type, person(type), true);
+  return [[near, PERSON.near, personMats(near)], [mid, PERSON.mid, personMats(mid)], [person(type, true), PERSON.far]];
+}
 export const nearShape = (type, variant = 0) => {
   if (type === '僧') return monkShape();
   const s = personNear(type, variant);
@@ -171,7 +176,7 @@ function rainwear(type, src, rough) {
   return g;
 }
 // 後宮の女官の形：外を歩く時の笠を外し、重ねた衣と裳を着せる
-export const courtShape = (mid, light) => remake(nearShape('女', 0), (o) => !(o.r > 0.34 && o.y0 > 1.3), kasane(mid, light));
+export const courtShape = (mid, light) => remake(M.person1 || person('女').geo(), (o) => !(o.r > 0.34 && o.y0 > 1.3), kasane(mid, light));
 // 僧の形：烏帽子と髪を外して頭を剃り、左の肩から右の脇へ袈裟を掛ける
 function monkShape() {
   const kesa = new THREE.PlaneGeometry(1, 1, 40, 4),
@@ -196,7 +201,7 @@ export function bodies(geo, n) {
     ['iW2', 1],
   ])
     geo.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(n * size), size));
-  const m = new THREE.InstancedMesh(geo, MAT.人, n);
+  const m = new THREE.InstancedMesh(geo, personMats(geo), n);
   m.customDepthMaterial = MAT.人.userData.shadow;
   m.castShadow = m.receiveShadow = true;
   m.matrixAutoUpdate = false;
