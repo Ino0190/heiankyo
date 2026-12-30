@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, floor, PI, clamp, lerp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -38,8 +39,8 @@ const CHEER = [
 const GOAL = 62, // 家司が出てくる高さ
   LINE = 130; // 糸はここまで
 const KEY = 'heian2-tako',
-  S = { best: 0, paid: 0, ask: [0, []], ...JSON.parse(localStorage.getItem(KEY) || '{}') },
-  save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  S = { best: 0, paid: 0, ask: [0, []], ...JSON.parse(saves.getItem(KEY) || '{}') },
+  save = () => saves.setItem(KEY, JSON.stringify(S));
 const pick = (a) => a[floor(Math.random() * a.length)];
 let K = [], // 凧 { gate, waka, see, ph, m（形）, l（糸）, p（若君）, len, elev, on }
   F = null; // 糸を持っている間 { k, on, len, elev, h, top, t, tip, said }

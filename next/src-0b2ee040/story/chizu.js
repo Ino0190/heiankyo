@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { VIEWS } from '../core/ledger.js';
 import { min, max, abs, hypot, floor, round, clamp } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -11,6 +12,7 @@ import * as talk from './talk.js';
 import * as kikigaki from './kikigaki.js';
 import * as questlist from './questlist.js';
 import { en, tr } from '../core/eigo.js';
+import * as sugata from '../player/sugata.js';
 import { kind } from '../core/yobina.js';
 import * as kyou from './kyou.js';
 /* 都の地図：下絵（data/chizu.webp。tools/bake_chizu.py）の上に、歩いた道・通りの名前・名所・今日の催し・頼みごとの相手・いまの場所を描く。キーは M
@@ -21,7 +23,8 @@ const KEY = 'heian2-ato',
   CELL = 6,
   MAX = 40000,
   FOG = 94; // 歩いた所のまわり、明るくなる広さ
-const S = { on: 1, cells: [], ...JSON.parse(localStorage.getItem(KEY) || '{}') },
+const START = ['rajomon', 'suzaku', 'suzakuRoad', 'suzakuGateApron', 'eastMarket', 'westMarket'];
+const S = { research: false, on: 1, cells: [], ...JSON.parse(saves.getItem(KEY) || '{}') },
   cells = new Set(S.cells);
 let M = null, // 下絵の置き場所
   img = null,
@@ -60,7 +63,7 @@ const ui = document.createElement('div');
 ui.innerHTML = `<style>
 #mapBtn{position:fixed;top:calc(14px + env(safe-area-inset-top));right:calc(234px + env(safe-area-inset-right));background:var(--pane);padding:0 14px}
 #chizu{position:fixed;inset:0;z-index:8;background:#cbbc94;touch-action:none;user-select:none;-webkit-user-select:none}
-#chizu canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+#chizu nav{max-width:calc(100% - 20px);display:flex;flex-wrap:wrap;justify-content:flex-end}#chizu canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
 #chizu nav{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));background:rgba(30,18,14,.88)}
 #chizuCard{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 20px));max-height:44vh;overflow:auto;padding:14px 16px;background:rgba(30,18,14,.94);border-radius:10px}
 #chizuCard h2{font-size:18px;color:#f0c49c;padding-right:44px}#chizuCard .x{position:absolute;top:6px;right:6px;width:40px;height:40px;padding:0;background:none;font-size:20px}#chizuCard p{font-size:15px;line-height:1.6;margin-top:4px}
@@ -68,7 +71,7 @@ ui.innerHTML = `<style>
 #maku{position:fixed;inset:0;background:#0d0906;opacity:0;transition:opacity .45s;z-index:9}
 #chizu[hidden],#maku[hidden],#chizuCard[hidden]{display:none}
 @media (max-width:520px){#mapBtn{top:calc(70px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right))}#chizu nav button{padding:0 11px}}
-</style><button id="mapBtn" hidden>地図</button><section id="chizu" hidden role="dialog" aria-label="平安京の地図"><canvas></canvas><nav><button data-a="ato">歩いた道</button><button data-a="out" aria-label="縮小">－</button><button data-a="in" aria-label="拡大">＋</button><button data-a="all">全体</button><button data-a="close">閉じる</button></nav><div id="chizuCard" hidden></div></section><div id="maku" hidden></div>`;
+</style><button id="mapBtn" hidden>地図</button><section id="chizu" hidden role="dialog" aria-label="平安京の地図"><canvas></canvas><nav><button data-a="mode" aria-label="地図の見方">都を眺める</button><button data-a="ato">歩いた道</button><button data-a="out" aria-label="縮小">－</button><button data-a="in" aria-label="拡大">＋</button><button data-a="all">全体</button><button data-a="close">閉じる</button></nav><div id="chizuCard" hidden></div></section><div id="maku" hidden></div>`;
 document.body.append(ui);
 const $ = (q) => ui.querySelector(q),
   box = $('#chizu'),
@@ -86,8 +89,9 @@ function bound() {
   V.z = clamp(V.z, -2100, 7500);
 }
 export function open(o) {
-  if (!M || !box.hidden || !eye || document.body.matches('.playing') || eye.room || talk.isOpen()) return;
+  if (!M || !box.hidden || !eye || document.body.matches('.playing') || talk.isOpen()) return;
   box.hidden = false;
+  bus.emit('map.open');
   today = kyou.list(eye).filter((q) => q.open);
   pick = null;
   V = { x: 0, z: 1950, s: fit() };
@@ -111,21 +115,33 @@ bus.on('iku', (to) => jump(to)); // すぐ移る（monban.js）
 function gather() {
   const seen = kikigaki.seen();
   marks = [];
-  for (const o of today) marks.push({ ...o, kind: 'kyou' });
+  for (const o of today) {
+    if (!S.research || o.key === pick?.key) marks.push({ ...o, kind: 'kyou' });
+  }
   for (const q of questlist.lists().going) if (q.s?.x != null) marks.push({ kind: 'quest', name: q.s.name, x: q.s.x, z: q.s.z, t: `頼みごと「${questlist.title(q.id)}」`, look: [q.s.x, q.s.z] });
-  for (const [id, p] of Object.entries(places)) if (!/^(watch|fixed|overview)/.test(id)) marks.push({ kind: seen.has(id) ? 'got' : 'yet', id, name: p.name, x: p.x, z: p.z, t: seen.has(id) ? p.about : '', at: p.spawn, look: p.look });
+  const heard = kikigaki.hearsay();
+  for (const [id, p] of Object.entries(places)) {
+    if (/^(watch|fixed|overview)/.test(id)) continue;
+    const kind = seen.has(id) ? 'got' : heard.has(id) ? 'heard' : 'yet';
+    if (S.research && kind === 'yet' && !START.includes(id)) continue;
+    marks.push({ kind, id, name: p.name, x: p.x, z: p.z, t: kind === 'got' ? p.about : kind === 'heard' ? '人から聞いた場所' : '', at: p.spawn, look: p.look });
+  }
 }
 function show() {
   card.hidden = !pick;
   if (!pick) room();
   $('[data-a=ato]').setAttribute('aria-pressed', String(!!S.on));
+  const mode = $('[data-a=mode]');
+  mode.textContent = S.research ? '聞いた場所をたどる' : '都を眺める';
+  mode.setAttribute('aria-pressed', String(S.research));
+  mode.setAttribute('aria-label', S.research ? '都を眺める地図に切り替える' : '聞いた場所をたどる地図に切り替える');
   if (!pick) return;
   const el = (t, x, c) => Object.assign(document.createElement(t), { textContent: x, className: c || '' }),
     row = document.createElement('div'),
     from = eye.walk ? [eye.x, eye.z] : foot || [VIEWS.大路.x, VIEWS.大路.z], // 空や楼上から見ている時は、さっきまで歩いていた所から
     d = hypot(pick.x - from[0], pick.z - from[1]),
     to = { name: pick.name, spawn: pick.at || [pick.x, pick.z], look: pick.look || [pick.x, pick.z] };
-  if (!eye.ride) {
+  if (!eye.ride && !eye.room) {
     // 行き方は三つ：歩いて行く・急いで行く・すぐ移る。急ぐ時は、鞠の童は飛んで、鉄の童は浮いて走って、土蜘蛛は塀も家も跳び越えて行く（井内さん 2026-12-28）
     const who = kind(),
       P = omakase.paces(),
@@ -140,11 +156,17 @@ function show() {
       };
     row.className = 'ways';
     add('歩いて行く', time(far / P[0][1]), go(0, { road: to.name }), 'main');
+    if (pick.key === 'niage' && pick.open) add('鞠の童で河岸へ飛ぶ', '着いたら河岸の人に話す', async () => {
+      if (!sugata.mari()) await sugata.choose('mari');
+      if (!sugata.mari()) return bus.emit('notice', { t: '鞠の童の準備ができたら、もう一度押してください。' });
+      bus.emit('wharf.flight', { x: to.spawn[0], z: to.spawn[1] });
+      go(3, { sky: true })();
+    });
     add('急いで行く', time(who === 'mari' ? d / 22 + 4 : who === 'kumo' ? d / 24 + 3 : far / P[3][1]), go(3, who === 'mari' ? { sky: true } : who === 'kumo' ? { bound: true } : { road: to.name }));
   }
   const j = el('button', 'すぐ移る');
   j.onclick = () => jump(to);
-  if (!eye.ride) row.append(j);
+  if (!eye.ride && !eye.room) row.append(j);
   const x = el('button', '×', 'x');
   x.setAttribute('aria-label', '札を閉じる');
   x.onclick = () => ((pick = null), show(), draw());
@@ -235,7 +257,7 @@ function mist() {
   c.fill();
   stale = false;
 }
-const COLOR = { kyou: '#d8891c', quest: '#2f6a8f', got: '#a83e1e', yet: '#7a6a52' };
+const COLOR = { kyou: '#d8891c', quest: '#2f6a8f', got: '#a83e1e', heard: '#58744a', yet: '#7a6a52' };
 function text(t, x, y, size, color, bold, halo = 'rgba(250,244,228,.92)') {
   t = tr(t);
   g.font = `${bold ? 700 : 500} ${size}px "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif`;
@@ -423,6 +445,12 @@ ui.querySelectorAll('[data-a]').forEach((b) => {
   b.onclick = () => {
     const a = b.dataset.a;
     if (a === 'close') return close();
+    if (a === 'mode') {
+      S.research = !S.research;
+      pick = null;
+      save(); gather(); show(); draw();
+      return;
+    }
     if (a === 'ato') (S.on = S.on ? 0 : 1), save(), show();
     if (a === 'all') (V = { x: 0, z: 1950, s: fit() }), bound();
     if (a === 'in' && V.s < fit() * 1.05 && eye.walk) (V.x = eye.x), (V.z = eye.z); // 全体から寄る時は、いまの場所へ
@@ -439,7 +467,7 @@ addEventListener('keydown', (e) => {
 });
 
 // ── 歩いた道 ──
-const save = () => localStorage.setItem(KEY, JSON.stringify({ on: S.on, cells: [...cells] }));
+const save = () => saves.setItem(KEY, JSON.stringify({ research: S.research, on: S.on, cells: [...cells] }));
 export function tick(now, e) {
   eye = e;
   if (!e.walk || e.ride || e.room) return (last = null);
@@ -456,7 +484,8 @@ export function tick(now, e) {
   last = [e.x, e.z];
   if (saveAt && now > saveAt) (saveAt = 0), save();
 }
-export async function load(p) {
+export async function load(p, player) {
+  eye = player;
   places = p;
   const [m, i] = await Promise.all([
     fetch('data/chizu.json').then((r) => r.json()),

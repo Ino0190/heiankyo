@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, clamp, lerp, min, max, PI, gunzip } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -9,7 +10,7 @@ import { worship } from './shigusa.js';
    形・置き場所・当たり・仏ごとの文は、今の版の「屋内」のまま（data/odou は tools/export_odou.mjs が書き出す）。仏像の並びは、今の版の注のとおり、後の世の安置に倣った推定。
    今の版は上から見下ろすので、天井も屋根も無い。目の高さで歩くので、天井・屋根・庭の向こうの塀と山をここで足した。入口と、入れる条件（中納言家は、家司に長屋を借りた人だけ）も今の版のまま */
 const KEY = 'heian2-odou',
-  seen = JSON.parse(localStorage.getItem(KEY) || '{}');
+  seen = JSON.parse(saves.getItem(KEY) || '{}');
 const PLACES = {
   kondo: { ground: 0, step: 0.5, roof: 'ita', view: 46 },
   goju: { ground: 0, step: 0.5, roof: 'ita', view: 40 },
@@ -372,7 +373,7 @@ export async function enter(id) {
   bus.emit('deed', { k: 'odou', v: id });
   if (!seen[id]) {
     seen[id] = 1;
-    localStorage.setItem(KEY, JSON.stringify(seen));
+    saves.setItem(KEY, JSON.stringify(seen));
     if (I.M.note) bus.emit('notice', { t: I.M.note });
   }
 }

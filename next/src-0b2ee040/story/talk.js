@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, hypot, round } from '../core/core.js';
 import { $ } from '../core/core.js';
 import { TALK } from '../core/ledger.js';
@@ -114,7 +115,25 @@ function show(id) {
   box.querySelector('p').textContent = call(r.t ?? r);
   box.querySelector('.fig').replaceChildren(...(r.fig ? [r.fig] : []));
   box.querySelector('small').textContent = n.sub ? call(n.sub) : '';
-  if (!d.only && !n.quiet && !p.setpiece?.mute) bus.emit('note', { who: p.called || d.title || p.name, id: p.id, t: callJa(r.t ?? r) + (r.note || '') });
+  let pin = box.querySelector('.notePin');
+  if (!pin) {
+    pin = document.createElement('button');
+    pin.className = 'notePin';
+    box.querySelector('.cs').before(pin);
+  }
+  pin.hidden = true;
+  if (!d.only && !n.quiet && !n.nolog && !p.setpiece?.mute) bus.emit('note', {
+    who: p.called || d.title || p.name, id: p.id, refer: n.refer, t: n.note || callJa(r.t ?? r) + (r.note || ''),
+    recorded(entry) {
+      pin.hidden = false;
+      const sync = () => {
+        pin.textContent = entry.pin ? '留めを外す' : '証言を留める';
+        pin.setAttribute('aria-pressed', String(!!entry.pin));
+      };
+      sync();
+      pin.onclick = () => { bus.emit('pin-note', { entry }); sync(); };
+    },
+  });
   if (n.set) quest.set(n.set);
   quest.gate(n.gate);
   quest.give(n.give);
@@ -173,9 +192,9 @@ const live = [],
   KOE = 'heian2-koe';
 // 町の声の出し方。max＝同時に出る数、gap＝次の声までの間の倍率（井内さん 2026-12-27「吹き出しがすごく邪魔」）。頼みごとや遊びの言葉は、いつも出す
 export const VOICES = { none: { ja: '出さない', max: 0, gap: 1 }, few: { ja: '控えめ', max: 1, gap: 6 }, mid: { ja: 'ふつう', max: 5, gap: 0.3 }, many: { ja: 'にぎやか', max: 7, gap: 0.15 } };
-let koe = VOICES[localStorage.getItem(KOE)] ? localStorage.getItem(KOE) : 'mid'; // 1つだけでは町がさびしいので、はじめは「ふつう」（井内さん 2026-12-28）
+let koe = VOICES[saves.getItem(KOE)] ? saves.getItem(KOE) : 'mid'; // 1つだけでは町がさびしいので、はじめは「ふつう」（井内さん 2026-12-28）
 export const voice = () => ({ k: koe, ...VOICES[koe], max: VOICES[koe].max - (innerWidth < 600 && VOICES[koe].max > 1 ? 2 : 0) }); // 幅の狭い画面では、2つ少なく
-export const setVoice = (k) => ((koe = k), localStorage.setItem(KOE, k), k === 'many' || live.splice(0).forEach((b) => b.el.remove()));
+export const setVoice = (k) => ((koe = k), saves.setItem(KOE, k), k === 'many' || live.splice(0).forEach((b) => b.el.remove()));
 // ロボットの体の、画面の中の四角 [左, 右, 上, 下]。体が見えていない時は null
 const H = new THREE.Vector3();
 export function bodyBox(eye, cam) {

@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, abs, PI, clamp, lerp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -20,8 +21,8 @@ const LANE = 2.4438,
   DRAW = 170,
   ARROWS = 40;
 const KEY = 'heian2-yumi';
-let S = { centers: 0, best: 0, bestFar: 0, day: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
-const save = () => localStorage.setItem(KEY, JSON.stringify(S)),
+let S = { centers: 0, best: 0, bestFar: 0, day: 0, ...JSON.parse(saves.getItem(KEY) || '{}') };
+const save = () => saves.setItem(KEY, JSON.stringify(S)),
   rnd = Math.random,
   pick = (a) => a[Math.floor(rnd() * a.length)],
   within = () => HOURS_.some(([a, b]) => clock.now().hour >= a && clock.now().hour < b),

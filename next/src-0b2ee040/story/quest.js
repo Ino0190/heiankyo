@@ -1,19 +1,12 @@
+import { saves } from '../core/save.js';
 /* 頼みごとの進み具合（{ 名前: 数 }）と、台詞の条件 if・set。保存先は heian2-quest。
-   初回だけ、今の版の heian-quest があれば写す（今の版の保存には書き込まない）。
    知らない条件・書き方は、その会話・選択肢を出さずに unknown に名前を記録する（報告用。window.heian.unknown） */
 import * as yobina from '../core/yobina.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 const KEY = 'heian2-quest';
-function first() {
-  const mine = localStorage.getItem(KEY);
-  if (mine != null) return JSON.parse(mine);
-  const old = localStorage.getItem('heian-quest');
-  localStorage.setItem(KEY, old || '{}');
-  return JSON.parse(old || '{}');
-}
-export const Q = first();
-const save = () => localStorage.setItem(KEY, JSON.stringify(Q));
+export const Q = JSON.parse(saves.getItem(KEY) || '{}');
+const save = () => saves.setItem(KEY, JSON.stringify(Q));
 export const get = (n) => Q[n] || 0;
 
 // 報告用：知らない物の一覧（名前 → 回数）
@@ -61,7 +54,7 @@ export function gate(ids) {
 }
 // 持ち物 { 品の名: 数 }。保存先は heian2-bag
 const BAG = 'heian2-bag',
-  bag = JSON.parse(localStorage.getItem(BAG) || '{}');
+  bag = JSON.parse(saves.getItem(BAG) || '{}');
 export const items = () => ({ ...bag });
 // quiet＝「もらった・渡した」の知らせを出さない
 export function give(list, k = 1, quiet = false) {
@@ -69,7 +62,7 @@ export function give(list, k = 1, quiet = false) {
     if (k < 0 && !bag[n]) continue;
     bag[n] = (bag[n] || 0) + k;
     if (bag[n] <= 0) delete bag[n];
-    localStorage.setItem(BAG, JSON.stringify(bag));
+    saves.setItem(BAG, JSON.stringify(bag));
     bus.emit('quest.item', { name: n, n: k, quiet });
   }
 }

@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, min, hypot } from '../core/core.js';
 import { oxcart } from '../people/people.js';
 import { scene } from '../presentation/scatter.js';
@@ -17,7 +18,7 @@ const live = []; // 組み上がった場面
 let L = null,
   pending = [];
 const cueKey = 'heian2-cues',
-  cueSaved = JSON.parse(localStorage.getItem(cueKey) || '{}');
+  cueSaved = JSON.parse(saves.getItem(cueKey) || '{}');
 const act = document.createElement('button');
 act.id = 'actBtn';
 act.hidden = true;
@@ -95,7 +96,7 @@ function apply(s, k) {
     const it = s.sp.items?.[st.give],
       k = 'heian2-got-' + st.give;
     if (!it) quest.note('まだ扱わない', 'give ' + st.give);
-    else if (!localStorage.getItem(k)) localStorage.setItem(k, '1'), quest.give(it.name); // 場面を済ませた礼（犬丸の竹笛など）。1度だけ
+    else if (!saves.getItem(k)) saves.setItem(k, '1'), quest.give(it.name); // 場面を済ませた礼（犬丸の竹笛など）。1度だけ
     s.gaveNoted = true;
   }
   for (const [id, o] of Object.entries(s.P)) {
@@ -196,7 +197,7 @@ export function tick(now, dt, eye) {
       const key = s.sp.q + '#' + ci;
       if (c.once === 'save' ? cueSaved[key] : c.once ? s.cueAt[ci] : now < (s.cueAt[ci] || 0)) return;
       s.cueAt[ci] = c.once ? 1 : now + (c.every || 60) * 1000;
-      if (c.once === 'save') localStorage.setItem(cueKey, JSON.stringify(Object.assign(cueSaved, { [key]: 1 })));
+      if (c.once === 'save') saves.setItem(cueKey, JSON.stringify(Object.assign(cueSaved, { [key]: 1 })));
       for (const f of [].concat(c.sfx || [])) bus.emit('sfx', { k: f, x: s.ox, z: s.oz });
       if (c.say) speak(s, c.say);
     });

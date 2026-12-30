@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, floor, PI, hash } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -16,7 +17,7 @@ const VIS = {
 const MATES = { rajo: [['旅人', 11.2, -2]], ichi: [['人夫', 5.5, -4], ['人夫', 6, 2.5]] };
 const LOOK = { N: '朱雀大路が、都の奥へまっすぐ延びている。', S: '門の向こうには、京の外の道が続いている。' };
 const KEY = 'heian2-rojo',
-  met = JSON.parse(localStorage.getItem(KEY) || '{}');
+  met = JSON.parse(saves.getItem(KEY) || '{}');
 const lam = (c) => new THREE.MeshLambertMaterial({ color: c, transparent: true, opacity: 0 });
 
 // ── 姿 ──（単位 0.1m。最後に 0.1 倍する）
@@ -134,7 +135,7 @@ function come(k, v, day, r) {
   v.p = body({ key: 'rojo_' + k, who: C.who, name: C.name, dialog: C.dialog, tags: new Set(['interior_yado_rajo']) }, s[0], 0, s[1]);
   if (k === 'baba') bus.emit('sfx', { k: 'kinu' });
   met[k] = (met[k] || 0) + 1;
-  localStorage.setItem(KEY, JSON.stringify(met));
+  saves.setItem(KEY, JSON.stringify(met));
 }
 function gone(v) {
   v.on = false;

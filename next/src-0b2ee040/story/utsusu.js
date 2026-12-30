@@ -1,15 +1,18 @@
+import { saves } from '../core/save.js';
 import { hypot, abs, sin, cos } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 /* 写す：いま見えている都を1枚の絵にする。小さい絵は12枚まで残し、聞き書き帳の日録に貼る。大きい絵は「保存」で端末に残せる */
 const KEY = 'heian2-utsusu',
   MAX = 12;
-let L = JSON.parse(localStorage.getItem(KEY) || '[]'), // { d 日, t 何を写したか, u 小さい絵 }
+let L = JSON.parse(saves.getItem(KEY) || '[]'), // { d 日, t 何を写したか, u 小さい絵 }
   places = {},
   want = false,
   big = null;
 export const load = (p) => (places = p);
-export const of = (d) => L.filter((q) => q.d === d);
+const archive = JSON.parse(saves.getItem('heian2-old-pictures') || '[]');
+export const days = () => [...L, ...archive].map(q => q.d);
+export const of = d => [...L, ...archive].filter(q => q.d === d);
 export const shoot = () => (want = true);
 const ui = document.createElement('div');
 ui.innerHTML = `<style>
@@ -77,7 +80,7 @@ export function after(canvas, eye) {
   L = L.slice(0, MAX);
   for (;;)
     try {
-      localStorage.setItem(KEY, JSON.stringify(L));
+      saves.setItem(KEY, JSON.stringify(L));
       break;
     } catch {
       if (!L.length) break;

@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, abs, PI } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -225,10 +226,10 @@ let bless = 0,
   gone = 0;
 export function worship(w) {
   const K = 'heian2-worship',
-    c = JSON.parse(localStorage.getItem(K) || '{}'),
+    c = JSON.parse(saves.getItem(K) || '{}'),
     el = (t, x) => Object.assign(document.createElement(t), { textContent: x });
   c[w.key] = (c[w.key] || 0) + 1;
-  localStorage.setItem(K, JSON.stringify(c));
+  saves.setItem(K, JSON.stringify(c));
   card.replaceChildren(el('b', (w.tera ? '合掌　' : '拝礼　') + w.label), el('p', w.t), el('small', c[w.key] > 1 ? `ここに参るのは ${c[w.key]} 度目` : 'はじめての参拝'));
   card.style.opacity = 1;
   bless = 4.6;

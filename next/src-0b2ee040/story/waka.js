@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, PI, clamp } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -17,8 +18,8 @@ import * as fune from './fune.js';
    今の版と違う所：門の前から歩き始める。市が開く前に着いたら、開くまで待つ。舟は fune.js */
 const KEY = 'heian2-waka',
   NEW = { ph: 'idle', k: -1, s: 0, ride: false, walk: false, day: 0, seen: {} },
-  S = { ...NEW, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
-  save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  S = { ...NEW, ...JSON.parse(saves.getItem(KEY) || '{}') },
+  save = () => saves.setItem(KEY, JSON.stringify(S));
 const SPEED = 3.1, // 若君の歩み(m/秒)。今の版は1.5だが、こちらの足（4.2）が待ちどおしくないようにした
   SLOW = 1.6, // 足が痛んだあと
   WAIT = 24, // これより離れると、立ち止まって待つ

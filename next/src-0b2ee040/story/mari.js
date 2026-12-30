@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, min, max, abs, hypot, PI, floor, col } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import { scene } from '../presentation/scatter.js';
@@ -21,7 +22,7 @@ let M = null,
   v = new THREE.Vector3(),
   n = 0, // 落とさずに続いた数
   kicked = 9,
-  best = +(localStorage.getItem(KEY) || 0),
+  best = +(saves.getItem(KEY) || 0),
   spin = new THREE.Vector3(),
   eyeNow = null,
   feet = 0;
@@ -91,7 +92,7 @@ export function kick() {
   spin.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize().multiplyScalar(5);
   kicked = 0;
   n++;
-  if (n > best) (best = n), localStorage.setItem(KEY, String(best));
+  if (n > best) (best = n), saves.setItem(KEY, String(best));
   bus.emit('sfx', { k: 'mari.keru' });
   bus.emit('deed', { k: 'mari', top: n });
   if (CHEER[n]) {

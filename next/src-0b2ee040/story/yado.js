@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, clamp, lerp, max, min, PI, gunzip } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -13,8 +14,8 @@ import * as tsukai from './tsukai.js';
    部屋は都とは別の場面（room）に組み、入っている間は main.js がそちらを描く。eye は入った所に残し、部屋の中の位置は eye.room が持つ。
    今の版の部屋は外から見下ろす作りで、手前の壁と天井が無い。目の高さで中に立つので、手前の壁・戸口・天井はここで足した（部屋の寸法・色はそのまま） */
 const KEY = 'heian2-yado',
-  S = { at: {}, deco: {}, box: {}, slept: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
-  save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  S = { at: {}, deco: {}, box: {}, slept: 0, ...JSON.parse(saves.getItem(KEY) || '{}') },
+  save = () => saves.setItem(KEY, JSON.stringify(S));
 const EN = 0.4, // 壁から離れる長さ
   NIGHT = [18, 5],
   WAKE = 6,

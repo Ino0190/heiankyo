@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { hypot } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -9,8 +10,8 @@ import * as yado from './yado.js';
    場面・台詞・出る日の決まりは、今の版の quests/serial-hirotari.js（window.HEIAN_HIROTARI_STORY の SCENES・RUMORS と talk・tick）のまま。進み具合は heian2-hama に別に持つ
    西市へ来てもらった時（nm_hama=2）は去らない。南へ行かせた時（3）は、目を離したすきに去る */
 const KEY = 'heian2-hama',
-  S = { start: null, night1: null, nights: 0, days: [], read: [], rumors: [], last: null, seen: null, back: false, rain: false, later: null, named: false, gone: null, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
-  save = () => localStorage.setItem(KEY, JSON.stringify(S)),
+  S = { start: null, night1: null, nights: 0, days: [], read: [], rumors: [], last: null, seen: null, back: false, rain: false, later: null, named: false, gone: null, ...JSON.parse(saves.getItem(KEY) || '{}') },
+  save = () => saves.setItem(KEY, JSON.stringify(S)),
   today = () => clock.now().day,
   story = () => window.HEIAN_HIROTARI_STORY;
 const HID = 'rajo_hirotari',

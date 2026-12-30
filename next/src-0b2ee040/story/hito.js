@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import * as sora from '../environment/hoshi.js';
 import * as eigo from '../core/eigo.js';
 import { sin, cos, PI, hypot, floor } from '../core/core.js';
@@ -14,8 +15,8 @@ import * as questlist from './questlist.js';
    会話の形・言い回し・数は、今の版の heianCharDialog・heianDialogFn・heianKb…・heian-director.js のまま。話の中身は今の版の台詞の一覧（L.people）から取る
    保存は heian2-hito { intro:{名乗りをどこまで聞いたか}, kb:{話題:深さ}, naji:{なじみ}, day, used:{今日聞いた数} } */
 const KEY = 'heian2-hito',
-  S = { intro: {}, kb: {}, naji: {}, day: 0, used: {}, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
-  save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  S = { intro: {}, kb: {}, naji: {}, day: 0, used: {}, ...JSON.parse(saves.getItem(KEY) || '{}') },
+  save = () => saves.setItem(KEY, JSON.stringify(S));
 let L = null,
   places = {},
   eye = null;
@@ -257,7 +258,7 @@ function ask(p, t) {
   if (a.depth > was) (S.kb[t] = a.depth), save();
   const s = ref && questlist.whereIs(a.refer);
   return {
-    t: a.text,
+    t: a.text, refer: a.refer,
     sub: `聞き書き帳：${o.label} ${dots(Math.max(was, a.depth))}${a.tachiba ? `　${a.tachiba}の言い分` : ''}${a.guarded ? '　主家への義理で口が堅い' : ''}${a.depth && a.n ? `\n（${a.n}）` : ''}`,
     c: [...(s?.x != null ? [[`${ref.name}のいる所を見る`, () => bus.emit('chizu', { key: 'hito', open: true, name: ref.name, t: `${o.label}のことを知っていそうな人`, x: s.x, z: s.z, look: [s.x, s.z] })]] : []), ...topics(p, ref ? 1 : 2), BACK, ['ではまた', '$end']],
   };

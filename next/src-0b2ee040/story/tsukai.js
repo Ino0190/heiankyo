@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
 import { $ } from '../core/core.js';
@@ -14,11 +15,11 @@ export const YADO = {
   ichi: { from: 'yado:ichi', who: '人夫', to: 'ichitsukasa', item: '荷の数の書付', ask: '市司さまに、今朝揚げた荷の数の書付を届けてくれ。われらは字が書けんが、数は確かだ', thanks: '人夫小屋からか。……ふむ、俵の数は合うておる。ご苦労' },
   tei: { from: 'yado:tei', who: '家司', to: 'kamiya', item: '家司の文', ask: '紙屋院の紙麻呂どのに、この文を届けてくだされ。若君の凧の紙のことでな', thanks: '家司どのからか。凧の紙だな。よし、薄くて丈夫なのを取っておこう' },
 };
-let S = { day: null, picked: [], prev: [], carry: null, done: [], yado: {}, n: 0, ...JSON.parse(localStorage.getItem(KEY) || '{}') },
+let S = { day: null, picked: [], prev: [], carry: null, done: [], yado: {}, n: 0, ...JSON.parse(saves.getItem(KEY) || '{}') },
   L = null,
   people = new Map(), // id → 今の版の人のデータ
   here = new Set(); // 新しい土台にもいる人
-const save = () => localStorage.setItem(KEY, JSON.stringify(S)),
+const save = () => saves.setItem(KEY, JSON.stringify(S)),
   key = (c) => c.from + '>' + c.to + '|' + c.item,
   all = () => [...L.chores, ...Object.values(YADO)],
   find = (k) => all().find((c) => key(c) === k) || null,

@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import * as clock from '../environment/clock.js';
 /* 気質と、町でよく会う人。
    気質：町の人は、噂好き・働き者・慎重・皮肉屋・信心・遊び好き のどれか。気質で、選ぶ話の種類（KISHITSU_TOPIC）と、その気質だけの台詞が変わる
@@ -7,7 +8,7 @@ const KEY = 'heian2-faces';
 let L = null,
   place = '',
   of = new Map(); // 人の key → 顔のある人
-const seen = JSON.parse(localStorage.getItem(KEY) || '{}');
+const seen = JSON.parse(saves.getItem(KEY) || '{}');
 const hash = (s) => {
   let h = 2166136261;
   for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
@@ -63,7 +64,7 @@ export function line(p, recent, cond, whenOK) {
     if (!whenOK(o) || (o.if && !cond(o.if, at)) || recent.includes(o.t)) continue;
     seen[f.id] = k + 1;
     seen[f.id + '#n'] = (seen[f.id + '#n'] || 0) + 1;
-    localStorage.setItem(KEY, JSON.stringify(seen));
+    saves.setItem(KEY, JSON.stringify(seen));
     return o.t;
   }
   return null;
