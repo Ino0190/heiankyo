@@ -1,3 +1,4 @@
+import { furnish } from './shitsurai.js';
 import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, clamp, lerp, min, max, PI, gunzip } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -15,7 +16,7 @@ const PLACES = {
   kondo: { ground: 0, step: 0.5, roof: 'ita', view: 46 },
   goju: { ground: 0, step: 0.5, roof: 'ita', view: 40 },
   daigokuden: { ground: 0.9, step: 0.5, at: [0.7, 160, 13], roof: null, view: 70 },
-  chunagon: { ground: 0, step: 1, at: [1605.9, 944, 12], roof: 'hiwada', view: 0, ok: () => yado.has('tei') },
+  chunagon: { shared: true, ok: () => yado.has('tei') },
 };
 const NO = ['主のお許しのない方を、邸の内へお入れするわけにはまいりませぬ', 'どちらさまのご紹介で？ お名のない方は、ここまでに'];
 let D = null,
@@ -25,6 +26,7 @@ let D = null,
   busy = false,
   holy = null;
 const built = {};
+let estateHall = null, inEstate = false;
 document.head.insertAdjacentHTML(
   'beforeend',
   `<style>#odouDoor{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(248px + env(safe-area-inset-bottom));min-height:48px;padding:0 22px;background:#5b4a7a;border-radius:24px;font-size:18px;white-space:nowrap;box-shadow:0 2px 12px rgba(0,0,0,.35)}
@@ -56,6 +58,11 @@ addEventListener('keydown', (e) => {
 export async function load(L) {
   D = await (await fetch('data/odou/odou.json')).json();
   names = Object.fromEntries(L.people.map((p) => [p.id, p]));
+  const M = D.chunagon;
+  estateHall = furnish(M, names, PLACES.chunagon.ok, (id, put) => {
+    const i = M.people.findIndex(p => p.id === id);
+    if (FACES.chunagon[i]) face(put, ...FACES.chunagon[i]);
+  });
 }
 
 // ── 組む ──
@@ -351,6 +358,7 @@ export const box = () => I && [...I.M.bounds, I.P.ground + (I.P.h || 6)];
 export async function enter(id) {
   if (I || busy || !D?.[id]) return;
   if (PLACES[id].ok && !PLACES[id].ok()) return bus.emit('notice', { t: `家司「${NO[Math.floor(Math.random() * 2)]}」` });
+  if (PLACES[id].shared) return; // 庭からそのまま歩く
   busy = doorBtn.disabled = true;
   try {
     I = built[id] ||= await build(id);
@@ -370,11 +378,14 @@ export async function enter(id) {
   keys.hidden = false;
   talk.hush();
   lamp(true);
+  recordVisit(id);
+}
+function recordVisit(id) {
   bus.emit('deed', { k: 'odou', v: id });
   if (!seen[id]) {
     seen[id] = 1;
     saves.setItem(KEY, JSON.stringify(seen));
-    if (I.M.note) bus.emit('notice', { t: I.M.note });
+    if (D[id].note) bus.emit('notice', { t: D[id].note });
   }
 }
 export function leave() {
@@ -413,6 +424,9 @@ function lamp(now) {
 }
 const reach = (w, r) => hypot(w.x - r.x, w.z - r.z) - w.r;
 export function tick(now, dt) {
+  const entered = !!estateHall?.tick(now, eye);
+  if (entered && !inEstate) recordVisit('chunagon');
+  inEstate = entered;
   if (I) {
     const r = eye.room;
     if (!r) return;
@@ -433,6 +447,10 @@ export function tick(now, dt) {
   near = null;
   if (D && eye.walk && !eye.room && eye.y == null)
     for (const id in D) {
+      if (PLACES[id].shared) {
+        if (!PLACES[id].ok() && estateHall?.atDoor(eye)) near = id;
+        continue;
+      }
       const [x, z, r] = D[id].door || PLACES[id].at;
       if (hypot(x - eye.x, z - eye.z) < r) near = id;
     }
@@ -440,4 +458,4 @@ export function tick(now, dt) {
   if (near && doorBtn.dataset.id !== near) doorBtn.textContent = D[(doorBtn.dataset.id = near)].name + 'へ入る';
 }
 talk.indoor(() => (I ? I.folk : []));
-export const info = () => ({ in: I?.id || null, near, room: eye.room && { x: eye.room.x, z: eye.room.z, y: eye.room.y }, holy: holy?.label, folk: I?.folk.map((p) => [p.name, p.id]) });
+export const info = () => ({ in: I?.id || (inEstate ? 'chunagon' : null), near, room: eye.room && { x: eye.room.x, z: eye.room.z, y: eye.room.y }, holy: holy?.label, folk: I?.folk.map((p) => [p.name, p.id]) });
