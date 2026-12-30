@@ -1,3 +1,4 @@
+import { saves } from '../core/save.js';
 import { floor, clamp } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -38,7 +39,7 @@ export async function load() {
   const q = new URLSearchParams(location.search);
   if (!test)
     try {
-      const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      const s = JSON.parse(saves.getItem(KEY) || 'null');
       if (s && Number.isFinite(s.day) && Number.isFinite(s.hour)) (day = s.day), (hour = s.hour);
     } catch (e) {
       console.error('保存した日付が読めません', e);
@@ -55,7 +56,7 @@ function changed(force) {
   if (force || Math.abs(hour - sentHour) >= 1 / 60) (sentHour = hour), bus.emit('hour', { h: hour, day });
   if (!test && performance.now() - savedAt > 5000) {
     savedAt = performance.now();
-    localStorage.setItem(KEY, JSON.stringify({ day, hour: Math.round(hour * 100) / 100 }));
+    saves.setItem(KEY, JSON.stringify({ day, hour: Math.round(hour * 100) / 100 }));
   }
 }
 // 毎フレーム（main.js の tick.every）。dt＝実時間の秒

@@ -1,6 +1,31 @@
 /* 英語の表。1行に「日本語⇥英語」。{} は入れかわる所（英語の側は順に入る。順が違う時は {2} のように書く）。引き方は core/eigo.js
    ここに書くのは、今の版の英訳（heian-lines-en.js と data/eigo.json）に無い言葉だけ。前半が画面の言葉、後半が町の人の台詞・名・礼の品 */
 export default String.raw`
+鞠の童の準備ができたら、もう一度押してください。	Try again when Balloon Girl is ready.
+河岸に着いた。近くの人に話しかけよう。	You reached the wharf. Talk to someone nearby.
+夜の都を歩いた	Walked the capital at night
+調査帳	Investigation journal
+証言を留める	Pin testimony
+留めを外す	Unpin
+留めた証言	Pinned testimony
+会話や聞き書きで「証言を留める」を押すと、ここに並びます。	Pin testimony in a conversation or in your notes to see it here.
+聞いた場所	Where you heard this
+話した人	Speaker
+紹介された人	Person mentioned
+人から聞いた場所	Heard about
+今は居場所がわからない	Their whereabouts are unknown.
+プレイ記録（旧版から引き継ぎ）	Saved game (imported)
+初回に旧版の記録をコピーします。以後は別々に保存します。	Your original game is copied once. Each game then saves separately.
+引き継いだ記録を開く	Open imported game
+プレイ記録	Saved game
+旧版の続きで遊ぶ	Continue from the original edition
+いつものNext版へ	Return to your regular Next game
+都を眺める	Explore the capital
+聞いた場所をたどる	Follow your discoveries
+都を眺める地図に切り替える	Show all places
+聞いた場所をたどる地図に切り替える	Show discovered places
+鞠の童で河岸へ飛ぶ	Fly to the wharf as Balloon Girl
+着いたら河岸の人に話す	Talk to someone at the wharf when you land
 ほう、{place}か。よい所だ	Oh, {place}? A fine place
 ほう、{who}がそのような話を	Oh, {who} told you that?
 子	child

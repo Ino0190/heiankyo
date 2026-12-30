@@ -2,11 +2,11 @@
    表は4つ：この版だけの言葉（eigo_hyou.js・eigo_aisatsu.js）→ 今の版の画面の英訳（data/eigo.json。tools/export_eigo.mjs が書き出す）→ 台詞の英訳（今の版の heian-lines-en.js）→ 台詞のデータの en。
    画面の文字は MutationObserver で拾う。絵に描く字（地図・高札）と吹き出しは、描く側が tr() を呼ぶ。日本語の時は何もしない */
 const q = new URLSearchParams(location.search).get('lang');
-export const lang = q === 'en' || q === 'ja' ? q : localStorage.getItem('heian-lang') === 'en' ? 'en' : 'ja'; // 保存先は今の版と同じ
+export const lang = q === 'en' || q === 'ja' ? q : (localStorage.getItem('heian2-lang') || localStorage.getItem('heian-lang')) === 'en' ? 'en' : 'ja'; // 旧版の言語を初期値にする
 export const en = lang === 'en';
-if (q === 'en' || q === 'ja') localStorage.setItem('heian-lang', q);
+if (q === 'en' || q === 'ja') localStorage.setItem('heian2-lang', q);
 export function choose(l) {
-  localStorage.setItem('heian-lang', l);
+  localStorage.setItem('heian2-lang', l);
   const u = new URL(location.href);
   u.searchParams.delete('lang');
   location.replace(u); // 読み直す。いた所へは「続きから」で戻れる
