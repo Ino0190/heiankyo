@@ -21,7 +21,8 @@ const at = (x, z) => {
   return m ? m[floor((z - b * 240) * 2) * 480 + floor((x - a * 240) * 2)] : 0;
 };
 // あとから足した床と壁（タイルに入っていない物。鳥羽津 story/tsu.js）。y＝床の高さ、null は通れない所。先に足したほうが勝つ
-const patches = [];
+const patches = [], obstacles = [];
+export const blockWhen = (test) => obstacles.push(test);
 let south = 1e9; // 足した物の、いちばん北（それより北では探さない）
 export const patch = (x0, z0, x1, z1, y) => {
   const p = [x0, z0, x1, z1, y];
@@ -50,6 +51,7 @@ export const floorAt = (x, z) => {
 };
 // 人を立たせる所の確かめ用（cast.js・setpiece.js）。ready＝そのマスの表が届いている（タイルが無い所も届いた扱い）
 const wall = (x, z) => {
+  if (obstacles.some(test => test(x,z))) return true;
   const p = patched(x, z);
   if (p) return p[4] === null;
   const v = at(x, z);
