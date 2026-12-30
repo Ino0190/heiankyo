@@ -1,4 +1,6 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col, bytes } from '../core/core.js';
+import { screens } from './misu.js';
+import { openFronts } from './shinden.js';
 import { LOD } from '../core/ledger.js';
 import { MAT } from '../presentation/materials.js';
 import { scene } from '../presentation/scatter.js';
@@ -8,7 +10,7 @@ import { set as kage } from '../environment/kage.js';
    中 1_a_b ／ 近 0_a_b … 240m四方。近づいたら読み、離れたら捨てる */
 const SIZE = 240,
   N = 4,
-  workers = [0, 1].map(() => new Worker(new URL('./worker.js', import.meta.url))),
+  workers = [0, 1].map(() => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })),
   waiting = new Map();
 let info,
   turn = 0;
@@ -24,13 +26,14 @@ const read = (name) =>
     const id = turn++; // 読んでいる途中の区画を、離れてまた近づいて読み直すことがあるので、名前ではなく番号で受け取る
     waiting.set(id, ok);
     const buf = await bytes(`${name}.bin.gz`);
-    workers[id % workers.length].postMessage({ id, name, buf }, [buf]);
+    workers[id % workers.length].postMessage({ id, name, buf, origin: info[name] }, [buf]);
   });
 async function mesh(name) {
   const d = await read(name),
     g = new THREE.BufferGeometry(),
     [x, y, z, unit, lo, hi] = info[name],
     half = (name[0] === '2' ? SIZE * N : SIZE) * 0.72;
+  openFronts(info[name], d, name[0] === '2' ? SIZE * N / 2 : SIZE / 2);
   const p = new THREE.InterleavedBuffer(d.pos, 4),
     n = new THREE.InterleavedBuffer(d.nor, 4),
     c = new THREE.InterleavedBuffer(d.color, 4),
@@ -87,6 +90,7 @@ function trim(m, unit) {
 }
 export async function load(progress) {
   info = await (await fetch('data/tiles.json')).json();
+  scene.add(screens());
   const names = Object.keys(info).filter((n) => n[0] === '2');
   let done = 0;
   await Promise.all(

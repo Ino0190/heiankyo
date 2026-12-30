@@ -54,7 +54,7 @@ export function person(type, far) {
       0,
       s,
     );
-    // 市女笠の垂衣は付けない。網の目で透かした膜が、筒のように見えて変だった（井内さん 2026-12-27）
+    // 中景用の笠には body.levels で垂衣を掛ける。
     if (!far) g.box(0, 0.5, -0.16, 0.16, 0.95, 0.08, dark);
   } else {
     const o = type === '官';

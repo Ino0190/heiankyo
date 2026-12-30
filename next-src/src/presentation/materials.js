@@ -24,6 +24,13 @@ else if(M<5.5&&M>4.5){C*=.80+.36*fbm(vW.xz*.6+vW.y*vec2(1.7,.9));C*=mix(.62,1.,s
 else if(M<6.5&&M>5.5){float u=Q.x/.26,k=1.-smoothstep(.3,1.,px/.26);C*=mix(.85,.62+.5*h21(vec2(floor(u),floor(vW.y))),k);}
 else if(M<7.5&&M>6.5){vec2 q=Q/vec2(1.1,.5);q.x+=.5*mod(floor(q.y),2.);float k=1.-smoothstep(.2,.7,px);vec2 e=fract(q);C*=mix(.9,(.74+.4*h21(floor(q)))*smoothstep(0.,.06,e.x)*smoothstep(0.,.1,e.y)*.9+.1,k)*(.8+.4*g1);}
 else if(M>7.5&&M<8.5){float n=vn(vW.xz*1.7+uT*.3)+vn(vW.xz*3.1-uT*.4);vec3 v=normalize(cameraPosition-vW);wn=normalize(vec3((n-1.)*.10,1.,(vn(vW.zx*2.3+uT*.35)-.5)*.14));C=vec3(.018,.04,.038);glow=mix(uZen,uHaze,.55)*mix(.10,.62,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,wn),uSun),0.),90.)*.8;}
+else if(M>16.5){ // 柱間の竹簾。近くではひごの隙間から奥が見え、遠くでは竹の色にまとまる。
+ float u=abs(wn.x)>.5?vW.z:vW.x, t=vW.y*74., bundle=vW.y*18.;
+ float fine=1.-smoothstep(.16,.64,fwidth(t)), thread=u*8.;
+ if(fine>.6 && fract(t)<.16*fine)discard;
+ float band=(.62*cos(6.28318*bundle)+.38*cos(2.9531*bundle+1.45))*(1.-smoothstep(.32,.85,fwidth(bundle)));
+ float yarn=(1.-smoothstep(.035,.075,abs(fract(thread+.5)-.5)))*(1.-smoothstep(.18,.55,fwidth(thread)));
+ C*=(1.+.18*band+.11*fine*cos(6.28318*t))*(1.-.16*yarn);}
 else if(M>15.5){ // 不ぞろいな石積み（今の版の heianStoneRubbleTextureCanvas と同じ並べ方：約50cmの升に1つずつ、位置・大きさ・縦横の比をずらした石を置き、境を目地にする）
  vec2 q=Q/vec2(.48,.533),c=floor(q),near=vec2(0.),at=vec2(0.);float a=9.,b=9.,k=1.-smoothstep(.12,.45,max(px,py)/.5);
  if(k>.01)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=c+vec2(float(i),float(j)),o=g+.15+.7*vec2(h21(g),h21(g+31.7)),r=q-o;float w=h21(g+57.3),d=length(r*vec2(.75+.5*h21(g+83.1),1.))-w*w*.3;if(d<a){b=a;a=d;near=g;at=r;}else b=min(b,d);}
@@ -108,6 +115,14 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     bool own=iC.a>2.5;if(own){c=vec2(0.);hd=0.;} // iC.a：1=人 2=牛車 3=置いた場所のまま、足だけ動く人（名前のある人用。位置と向きは行列で決める）
     float dh=fract(iW.z*7.13),dk=!held&&!(still&&iW2.x>7.5)?nk*smoothstep(0.,.8,uT-uDance.z-dh*14.)*(1.-smoothstep(0.,.8,uT-uDance.w))*step(dh,uDanceP):0.; /* つられて踊る（body.js の dancing() と同じ式） */
     float sw=sin(s*(iC.a>1.5&&!own?2.2:4.4))*step(.01,iW.x)*pc;int id=int(aM+.5);if((id==35||id==36)&&(uRain<.15||iC.a>1.1||iW.x<.01||fract(iW.z*13.7)>.7||(id==36&&fract(iW.z*29.3)>.5)))P=vec3(0.); /* 笠と蓑は、雨の日に道を行く人だけ（body.js の rainwear） */
+    // 薄絹は笠と一緒に動き、歩くと自由な裾だけが少し遅れる。影の地図に不透明な膜を描かない。
+    if(id==31){
+      #ifdef DEPTH_PACKING
+        P=vec3(0.);
+      #else
+        float hem=1.-uv.y; P.z+=.022*sw*hem*hem; P.x+=.012*sin(uT*1.8+iW.z*30.)*hem*hem;
+      #endif
+    }
     if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
     if(iC.a>3.5&&(id==20||id==23)){float h=id==20?.8:.9,y=min(P.y-h,0.),z=P.z,a=iW.w;P.z=z*cos(a)-y*sin(a);P.y=h+(P.y-h-y)+y*cos(a)+z*sin(a);} // 4＝置いた場所で、片足を前へ振り上げる人（蹴鞠）。iW.w＝角度
@@ -146,7 +161,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     if(iC.a<1.5&&uYako.w>.5&&distance((instanceMatrix*vec4(c.x,0.,c.y,1.)).xz,uYako.xy)<uYako.z)P=vec3(0.); // 百鬼夜行の間は、家に隠れる
     if(iC.a<1.1&&iW.x>.01){vec2 o=(instanceMatrix*vec4(c.x,0.,c.y,1.)).xz;      vec2 h=(instanceMatrix*vec4(sin(hd),0.,cos(hd),0.)).xz;h/=length(h);for(int i=0;i<4;i++){vec4 q=uCar[i];vec2 e=o-q.xy;if(dot(e,e)>200.)continue;vec2 n=vec2(q.w,-q.z);float al=dot(e,q.zw),la=dot(e,n),w=(1.-smoothstep(6.,11.,al))*smoothstep(-8.,-4.,al)*smoothstep(.7,.92,abs(dot(h,q.zw)));
         vec2 mv=n*(la<0.?-1.:1.)*max(0.,2.7-abs(la))*w;vec3 a0=instanceMatrix[0].xyz,a2=instanceMatrix[2].xyz;P.xz+=vec2(dot(mv,a0.xz),dot(mv,a2.xz))/dot(a0,a0);}} // 同じ道を行く牛車には、道の脇へ寄って譲る（body.js の yieldTo() と同じ式）`,
-    paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>30.5&&vM<31.5){if(h21(floor(gl_FragCoord.xy))>.38)discard;}if(vM>31.5&&vM<32.5){${AJIRO}} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
+    paint: `if((vM>29.5&&vM<30.5)||(vM>39.&&vM<41.5))C*=vR;if(vM>31.5&&vM<32.5){${AJIRO}} /* 網代（今の版の heianCartTexture と同じ2本飛びの綾） */
     C*=.8+.3*smoothstep(0.,1.4,vL.y);${HI}`,
     fhead: HI_HEAD,
   }),
@@ -158,4 +173,20 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     s.fragmentShader = s.fragmentShader.replace('varying vec3 vW,vL;', 'varying vec3 vR;varying vec3 vW,vL;');
   };
 }
+// 人体を先に描き、垂衣だけを通常のアルファ合成で重ねる。裏側からも衣が透ける。
+const silk = base({ side: THREE.DoubleSide, transparent: true, opacity: .49, depthWrite: false, color: 0xfffcf3 });
+silk.forceSinglePass = true;
+silk.onBeforeCompile = (shader) => {
+  MAT.人.onBeforeCompile(shader);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+    float hem = 1. - smoothstep(.01, .027, vQ.y);
+    float selvedge = 1. - smoothstep(.003, .009, min(vQ.x,1.-vQ.x));
+    float grazing = 1. - abs(dot(normalize(cameraPosition-vW), wn));
+    diffuseColor.a += .14 * max(hem, selvedge) + .15 * grazing * grazing;
+    // ひだには空の光も回り込む。裾の縫い代は二重の白にする。
+    outgoingLight += vec3(.048,.046,.043) * (.65 + .35*grazing);
+    #include <opaque_fragment>`);
+};
+silk.customProgramCacheKey = () => MAT.人.customProgramCacheKey() + '-silk';
+MAT.市女笠 = [MAT.人, silk];
 MAT.柳.userData.depth = MAT.柳.userData.shadow;
