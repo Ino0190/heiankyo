@@ -139,7 +139,7 @@ def palaces(groups):
     sites = (legacy/'heian-sites.js').read_text()
     zone = json.loads(re.search(r'"suzakuin":(\{[^}]+\})',sites)[1])
     entries = [
-        ('daidairi',0,0,[('紫宸殿','south'),('清涼殿','east')]),
+        ('daidairi',0,0,[('紫宸殿','south'),('清涼殿','east'),('仁寿殿','south'),('承香殿','south'),('常寧殿','south'),('弘徽殿','east')]),
         ('suzakuin',zone['x']/10,zone['z']/10,[('朱雀院正殿（','south'),('朱雀院仁寿殿（','south'),('朱雀院清涼殿風西殿（','east'),('皇太夫人温子御所正殿（','south')])]
     result = []
     for site, ox, oz, halls in entries:
