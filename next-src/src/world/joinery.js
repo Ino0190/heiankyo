@@ -1,5 +1,5 @@
 import { postRadius } from './shinden-bays.js';
-export const colors = { wood: 0x856146, lattice: 0x50392b, bamboo: 0xd4af71, binding: 0x476961, cord: 0x934e3c };
+export const colors = { wood: 0x856146, postCap: 0x936d4e, plate: 0x674a36, lattice: 0x50392b, bamboo: 0xd4af71, binding: 0x476961, cord: 0x934e3c };
 export function addBay(b, y, fixed, reeds, distant, palette) {
   const outward = b.side === 'west' || b.side === 'north' ? -1 : 1;
   const { wood, lattice, bamboo, binding, cord } = palette;
@@ -10,6 +10,30 @@ export function addBay(b, y, fixed, reeds, distant, palette) {
   };
   const half = b.span / 2 - postRadius - 0.035;
   rail(0, -0.12, 0, b.span - 0.18, 0.15, 0.16, wood);
+  if (!distant) {
+    // 柱頭から桁へ荷を渡す舟形の受け。隣の間と柱芯で突き合わせる。
+    rail(0, -.08, .16, b.span, .21, .29, palette.plate);
+    // 蔀の上から外桁まで渡す化粧垂木。室内からは下面と木口が見える。
+    const count = Math.max(2,Math.round(b.span/.40));
+    for (let i=0;i<count;i++) {
+      const u=((i+.5)/count-.5)*b.span;
+      const at=(edge,out,up)=>point(u+edge,-.045-out*.035+up,out);
+      const left=-.052, right=.052, root=.18, tip=1.83, h=.115;
+      fixed.quad(at(left,root,0),at(right,root,0),at(right,tip,0),at(left,tip,0),wood);
+      for (const edge of [left,right])
+        fixed.quad(at(edge,root,0),at(edge,tip,0),at(edge,tip,h),at(edge,root,h),palette.plate);
+      fixed.quad(at(left,tip,0),at(right,tip,0),at(right,tip,h),at(left,tip,h),palette.postCap);
+    }
+    for (const side of [-1,1]) {
+      const end = side*b.span/2;
+      const profile = [[0,-.37],[.19,-.37],[.34,-.29],[.48,-.16],[.48,-.08],[0,-.08]];
+      const at = (i,out) => point(end-side*profile[i][0],profile[i][1],out);
+      // 正面と背面は凸多角形。下面の折れを見せ、上面は桁の下に納める。
+      for (const out of [-.10,.31]) for (let i=1;i<profile.length-1;i++)
+        fixed.tri(at(0,out),at(i,out),at(i+1,out),palette.postCap,0);
+      for (let i=0;i<4;i++) fixed.quad(at(i,-.10),at(i,.31),at(i+1,.31),at(i+1,-.10),palette.postCap);
+    }
+  }
   // 外に跳ね上げた上半分の蔀。下面の格子は殿内から見上げても見える。
   const lid = (a, c, near, far, lift, color) => {
     const at = (u, v) => point(u, -0.09 - v * 0.19 + lift, v);

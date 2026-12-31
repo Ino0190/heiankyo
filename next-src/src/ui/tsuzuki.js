@@ -24,6 +24,9 @@ export function start() {
     if (!s || ![s.x, s.z, s.yaw].every(Number.isFinite)) return false;
     controls.go('大路');
     Object.assign(eye, { x: s.x, z: s.z, yaw: s.yaw });
+    // 見学地点のリンクには見上げ・見下ろしの角度と画角も入る。
+    if (Number.isFinite(s.pitch)) eye.pitch = Math.max(-1.2, Math.min(1.1, s.pitch));
+    if (Number.isFinite(s.fov)) eye.fov = Math.max(25, Math.min(90, s.fov));
     return true;
   } catch {
     return false;

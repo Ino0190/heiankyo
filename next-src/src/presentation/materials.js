@@ -1,6 +1,7 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { PLANT } from '../environment/season.js';
 import { dress } from '../environment/air.js';
+import { finish } from '../world/architectural-finishes.js';
 import { EAVES } from '../core/ledger.js';
 
 /* 素材：物の種類ごとに1つ。光・霞・かがり火は dress() が全部に同じように着せる */
@@ -17,6 +18,8 @@ float lean=mix((abs(a)-.5)*-2.2*sign(a)*-1.,q*1.25,up),foot=mix(.42+.45*smoothst
 float ky=1.-smoothstep(.06,.22,py/.36),jr=fract(Q.y/.36),jf=fract(Q.y/.18);float row=mix(.72+.28*smoothstep(0.,.35,jf),.78+.22*smoothstep(0.,.05,min(jr,1.-jr)),up);
 C*=mix(.74,foot,k)*mix(.95,row,k*ky);C*=.91+.18*mix(.5,h21(vec2(floor(u),floor(Q.y/.36))),k*ky);C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);
 wn=normalize(wn+ax*lean*k);}}
+else if(M<2.5&&M>1.5&&wn.y<-.30){ // 檜皮の裏の野地板。柱から張り出す垂木は joinery.js の立体。
+ C=vec3(.163,.092,.055)*(.88+.21*vn(vW.xz*2.6)); }
 else if(M<2.5&&M>1.5){float k=1.-smoothstep(.3,1.,py/.12);C*=.72+.55*g1;C*=mix(1.,.82+.3*fract(Q.y/.12),k);}
 else if(M<3.5&&M>2.5){float u=Q.x/.42,k=1.-smoothstep(.3,1.,px/.42);float id=h21(vec2(floor(u),floor(Q.y/1.8)+floor(vW.x/9.)*7.));C*=mix(.95,.68+.55*id,k)*(.80+.30*h21(floor(vW.xz/9.)))*(.8+.4*g1);C*=mix(1.,smoothstep(0.,.07,fract(u))*.5+.5,k);}
 else if(M<4.5&&M>3.5){float u=Q.x/.42,k=1.-smoothstep(.25,.8,px/.42);C*=mix(.55,step(.45,fract(u))*.75+.22,k);}
@@ -24,6 +27,33 @@ else if(M<5.5&&M>4.5){C*=.80+.36*fbm(vW.xz*.6+vW.y*vec2(1.7,.9));C*=mix(.62,1.,s
 else if(M<6.5&&M>5.5){float u=Q.x/.26,k=1.-smoothstep(.3,1.,px/.26);C*=mix(.85,.62+.5*h21(vec2(floor(u),floor(vW.y))),k);}
 else if(M<7.5&&M>6.5){vec2 q=Q/vec2(1.1,.5);q.x+=.5*mod(floor(q.y),2.);float k=1.-smoothstep(.2,.7,px);vec2 e=fract(q);C*=mix(.9,(.74+.4*h21(floor(q)))*smoothstep(0.,.06,e.x)*smoothstep(0.,.1,e.y)*.9+.1,k)*(.8+.4*g1);}
 else if(M>7.5&&M<8.5){float n=vn(vW.xz*1.7+uT*.3)+vn(vW.xz*3.1-uT*.4);vec3 v=normalize(cameraPosition-vW);wn=normalize(vec3((n-1.)*.10,1.,(vn(vW.zx*2.3+uT*.35)-.5)*.14));C=vec3(.018,.04,.038);glow=mix(uZen,uHaze,.55)*mix(.10,.62,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,wn),uSun),0.),90.)*.8;}
+else if(abs(M-${finish.boardsX}.)<.5 || abs(M-${finish.boardsZ}.)<.5 || abs(M-${finish.edge}.)<.5){ // 使い込んだ床板。q.x が繊維方向、q.y が板幅。
+ vec2 q=abs(M-${finish.edge}.)<.5 ? Q : (abs(M-${finish.boardsX}.)<.5 ? vW.xz : vW.zx);
+ float row=floor(q.y/.265), along=q.x+2.7*h21(vec2(row,3.)), board=floor(along/4.65);
+ vec2 period=vec2(4.65,.265), joint=(.5-abs(fract(vec2(along,q.y)/period)-.5))*period;
+ vec2 blur=clamp(fwidth(q)*.60,vec2(.001),vec2(.24,.09));
+ vec2 seam=1.-smoothstep(vec2(.005)-blur,vec2(.005)+blur,joint);
+ seam*=1.-smoothstep(vec2(.10,.045),vec2(.35,.15),fwidth(q));
+ float pick=h21(vec2(board,row)), grain=vn(vec2(q.x*.85,q.y*39.+2.4*vn(q*vec2(.55,3.))));
+ float detail=1.-smoothstep(.012,.065,fwidth(q.y));
+ C=vec3(.155,.081,.048)*(.84+.29*pick+.11*detail*(2.*grain-1.))*(1.-.38*max(seam.x,seam.y));
+}
+else if(abs(M-${finish.paving}.)<.5){ // 官衙の石敷き。薄い目地と、石ごとのごく小さな色差。
+ vec2 size=vec2(.89,.56); float course=floor(vW.z/size.y);
+ vec2 q=vW.xz/size+vec2(mod(course,2.)*.5,0.);
+ vec2 e=(.5-abs(fract(q)-.5))*size, aa=clamp(fwidth(vW.xz)*.55,.001,.12);
+ vec2 joint=(1.-smoothstep(vec2(.009)-aa,vec2(.009)+aa,e))*(1.-smoothstep(.08,.27,fwidth(vW.xz)));
+ float slab=h21(floor(q)), grit=vn(vW.xz*16.)-.5;
+ C*=vec3(.96,.99,1.035)*(.86+.18*slab+.15*grit*(1.-smoothstep(.018,.10,max(px,py))))*(1.-.39*max(joint.x,joint.y));
+}
+else if(abs(M-${finish.plaster}.)<.5){ // 朱の組物の奥へ引いた、温かい白の壁。
+ C=vec3(.84,.785,.676)*(.94+.11*vn(Q*1.3));
+}
+else if(abs(M-${finish.grille}.)<.5){ // 連子の奥の横桟。縦桟は焼成済みの立体にある。
+ float course=vW.y/.30, d=abs(fract(course+.5)-.5)*.30, aa=clamp(fwidth(vW.y)*.55,.001,.06);
+ float bar=(1.-smoothstep(.020-aa,.020+aa,d))*(1.-smoothstep(.08,.22,fwidth(vW.y)));
+ C=mix(vec3(.19,.153,.113),vec3(.54,.255,.129),bar)*(.94+.12*vn(Q*3.));
+}
 else if(M>16.5){ // 柱間の竹簾。近くではひごの隙間から奥が見え、遠くでは竹の色にまとまる。
  float u=abs(wn.x)>.5?vW.z:vW.x, t=vW.y*74., bundle=vW.y*18.;
  float fine=1.-smoothstep(.16,.64,fwidth(t)), thread=u*8.;

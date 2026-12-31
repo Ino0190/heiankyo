@@ -11,6 +11,7 @@ import * as music from './environment/music.js';
 import * as water from './world/water.js';
 import * as land from './world/land.js';
 import * as tiles from './world/tiles.js';
+import * as facades from './world/facades.js';
 import * as eaves from './world/eaves.js';
 import * as rows from './world/rows.js';
 import * as oni from './world/oni.js';
@@ -235,6 +236,7 @@ tick.every('雨', 250, () => rain.tick());
 hoshi.behind(yane.solid); // 建物のうしろの星の名は出さない
 tick.every('星', 0, (f) => hoshi.tick(f.dt, f.cam));
 tick.every('建物の出し入れ', 200, (f) => tiles.tick(f.now, f.eye, f.far ? f.eye.up : 0, f.zoom, f.half));
+tick.every('町と官衙の建具', 150, (f) => facades.tick(f.cam.position));
 tick.every('軒先の瓦', 0, (f) => eaves.tick(f.cam.position)); // 目が4m動いたときだけ詰め直す（eaves.js）
 tick.every('暮らしの小物', 250, (f) => props.tick(f.cam.position));
 tick.every('丸瓦の列', 0, (f) => rows.tick(f.cam.position));
@@ -340,6 +342,7 @@ await Promise.all([
   treeshapes.load(),
   land.load(),
   green.load(),
+  facades.load(),
   eaves.load(),
   rows.load(),
   oni.load(),
