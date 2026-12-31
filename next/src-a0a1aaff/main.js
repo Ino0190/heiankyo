@@ -27,6 +27,7 @@ import * as season from './environment/season.js';
 import * as rain from './environment/rain.js';
 import * as hoshi from './environment/hoshi.js';
 import * as controls from './player/controls.js';
+import { steadyHeight } from './player/steady-drive.js';
 import { floorAt, move } from './world/solid.js';
 import './environment/sky.js';
 import * as models from './presentation/models.js';
@@ -183,16 +184,20 @@ export function frame(now, still) {
   // 浮いて走る間・六輪で走る間は、地面の細かな起伏と段を、そのまま体に伝えない（井内さん 2026-12-27「ホバー中ガタガタ揺らさないで」）
   const flat = ground + deck,
     play = sugata.kumo() ? 0.14 : 0.32; // 本当の高さから、これより離れない
-  if (eye.hover && eye.walk && eye.y == null && abs(flat - glide) < 1.5) glide = max(flat - play, min(flat + play, glide + (flat - glide) * min(1, dt * 4)));
+  const onRoof = noboru.state()?.m === 'roof' || tobu.onRoof();
+  const driving = sugata.steady(eye,onRoof);
+  if(driving) glide=steadyHeight(glide,eye.y ?? flat,dt);
+  else if (eye.hover && eye.walk && eye.y == null && abs(flat - glide) < 1.5) glide = max(flat - play, min(flat + play, glide + (flat - glide) * min(1, dt * 4)));
   else glide = eye.y == null && abs(flat - glide) < 0.4 ? glide + (flat - glide) * min(1, dt * 12) : flat;
-  cam.position.set(eye.x, (eye.y ?? glide) + eye.up - (eye.dip || 0) + (eye.lift || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
+  const surface = driving ? glide : (eye.y ?? glide);
+  cam.position.set(eye.x, surface + eye.up - (eye.dip || 0) + (eye.lift || 0), eye.z); // dip・nod＝しぐさ（shigusa.js）で沈む・うつむく分
   cam.rotation.set(eye.pitch + (eye.nod || 0), eye.yaw, 0, 'YXZ');
   cam.fov = lerp(eye.fov * (cam.aspect < 1 && !eye.tour ? 1.12 : 1), far ? 16 : 11, z * z * (3 - 2 * z));
   cam.near = far ? max(0.5, min(12, eye.up * 0.02)) : sugata.out() && !eye.room ? 0.4 : 0.15; // 高い空ほど手前を省く。省かないと、遠くの面の前後が見分けられず、屋根の下の朱い梁が瓦の上に出た（井内さん 2026-12-27「瓦屋根があかい」）
   if (eye.room) yado.camera(cam);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
-  const feet = (eye.y ?? glide) + (eye.lift || 0); // 足の高さ
+  const feet = surface + (eye.lift || 0); // 足の高さ
   U.uEye.value.copy(cam.position);
   if (sugata.camera(cam, eye, feet, dt, z)) cam.updateMatrixWorld();
   hajimari.tick(dt, eye);
@@ -313,7 +318,7 @@ tick.every('手ほどき', 0, (f) => tehodoki.tick(f.dt, f.eye, f.cam), told);
 tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
 tick.every('ぶつかる', 0, (f) => butsukaru.tick(f.dt, f.eye, f.feet), told);
-tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru, tobu.tilt)); // しぐさ・飛ぶ所のあと
+tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru, tobu.tilt, tobu.onRoof())); // しぐさ・飛ぶ所のあと
 tick.every('土蜘蛛の糸', 0, () => noboru.silk());
 tick.every('市の高札', 500, (f) => fuda.tick(f.eye), told);
 tick.every('町の出来事', 0, (f) => dekigoto.tick(f.dt, f.eye), told);

@@ -1,3 +1,4 @@
+import { displacedHeight } from './raised-floors.js';
 import { THREE, sin, cos, PI, min, max, floor, hypot, col } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import { EAVES } from '../core/ledger.js';
@@ -101,8 +102,8 @@ function read(key, a, b) {
     Object.assign(c, { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), u });
     for (let i = 0, o = 4; i < n; i++, o += 12) {
       c.x[i] = (a + 0.5) * SIZE + v.getInt16(o, true) * UNIT;
-      c.y[i] = y0 + v.getInt16(o + 2, true) * UNIT;
       c.z[i] = (b + 0.5) * SIZE + v.getInt16(o + 4, true) * UNIT;
+      c.y[i] = displacedHeight(c.x[i],c.z[i],y0 + v.getInt16(o + 2, true) * UNIT);
     }
     stale = true;
   });

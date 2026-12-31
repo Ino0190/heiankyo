@@ -33,7 +33,7 @@ export function tick(dt, eye) {
   last = [eye.x, eye.z];
   v += (min(1, now / (wheel ? 25 : 12)) - v) * min(1, dt * 3);
   eye.lift = wheel ? 0 : k * (LIFT[kind()] || LIFT.tin); // 上下にも揺らさない（井内さん 2026-12-27）
-  if (eye.walk && !eye.room) eye.fov = 58 + (wheel ? 14 : 9) * v * k; // 速い時は、少し広く見える
+  if (eye.walk && !eye.room) eye.fov = 58 + (wheel ? 14 : 9) * k; // 速い時は、少し広く見える
   if (go && (hum -= dt) < 0) (hum = 0.32), bus.emit('sfx', { k: wheel ? 'kumo.hashiru' : 'uku', v: 0.35 + v * 0.65 });
 }
 export const level = () => k; // 浮いている度合い（鞠の童の炎。player/sugata.js）

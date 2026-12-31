@@ -2,6 +2,7 @@
 import { THREE, col } from '../core/core.js';
 import { dress } from '../environment/air.js';
 import { Mesh3 } from '../presentation/mesh.js';
+import { floorAtPoint,oldTop } from './raised-floors.js';
 import { Y } from './terrain.js';
 import { buildings, estate, openings } from './shinden-bays.js';
 
@@ -38,7 +39,10 @@ export function screens() {
     for (const h of buildings) {
       // 棟ごとに半透明の御簾をまとめ、手前の几帳との描画順をカメラからの距離で決める。
       const reeds = new Mesh3();
-      for (const bay of openings(h)) addBay(bay, Y(estate.x + bay.x, estate.z + bay.z) + h.deck + h.head - .13, fixed, reeds, distant, palette);
+      for (const bay of openings(h)) {
+        const x=estate.x+bay.x,z=estate.z+bay.z,r=floorAtPoint(x,z);
+        addBay(bay,Y(x,z)+h.deck+h.head-.13+(r?r.y-oldTop(r,x,z):0),fixed,reeds,distant,palette);
+      }
       if (!distant) group.add(mesh(reeds, true));
     }
     group.add(mesh(fixed));

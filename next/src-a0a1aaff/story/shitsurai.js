@@ -3,31 +3,19 @@ import { THREE, gunzip, bytes } from '../core/core.js';
 import { dress } from '../environment/air.js';
 import { scene } from '../presentation/scatter.js';
 import { Y } from '../world/terrain.js';
-import { patch, blockWhen } from '../world/solid.js';
+import { floorAtPoint } from '../world/raised-floors.js';
+import { blockWhen } from '../world/solid.js';
 import { estate, halls, hallDepth, nearEstate } from '../world/shinden.js';
-import { buildings, openings, postRadius } from '../world/shinden-bays.js';
 import * as talk from './talk.js';
 
 export function furnish(M, names, allowed, drawFaces) {
   const group = new THREE.Group(), obstacles = [];
   let ready = false, loading = false, retry = 0;
-  for (const h of buildings) {
-    // 焼いた歩行表では吊った御簾の升目も壁。御簾の真下だけ、既存の縁の高さで歩く。
-    const x = estate.x + h.x, z = estate.z + h.blind;
-    patch(x - h.blindW - 0.3, z - 0.27, x + h.blindW + 0.3, z + 0.62, Y(x, z) + h.deck);
-    for (const bay of openings(h)) {
-      const bx = estate.x + bay.x, bz = estate.z + bay.z;
-      // 柱と塗籠の端を残し、実際に開けた建具の升目だけ床へ戻す。
-      const along = bay.span / 2 - postRadius - 0.14, across = 0.66;
-      const rx = bay.alongX ? along : across, rz = bay.alongX ? across : along;
-      patch(bx - rx, bz - rz, bx + rx, bz + rz, Y(bx, bz) + h.deck);
-    }
-  }
   const inside = (x, z) => nearEstate(x, z, 52) && halls.some(h => hallDepth(h, x, z) > 0);
   let visiting = false;
   blockWhen((x, z) => {
     if (!nearEstate(x, z, 52)) return false;
-    if ((!allowed() || !ready) && inside(x, z)) return true;
+    if (!allowed() || !ready) return false;
     return obstacles.some(([l, r, n, s]) => x > l && x < r && z > n && z < s);
   });
   async function build() {
@@ -45,7 +33,7 @@ export function furnish(M, names, allowed, drawFaces) {
       const h = halls[f.hall], floor = M.floors[f.hall];
       const x = estate.x + h.x + (f.x - (floor[0] + floor[1]) / 2) * h.sx;
       const z = estate.z + h.z + (f.z - (floor[2] + floor[3]) / 2) * h.sz;
-      const y = Y(x, z) + h.deck;
+      const y = (floorAtPoint(x,z)?.y ?? Y(x,z)+h.deck);
       const dx = x - f.x, dy = y - floor[4], dz = z - f.z;
       if (f.block >= 0) {
         const [l, r, n, s] = M.blocks[f.block];

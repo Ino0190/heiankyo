@@ -1,3 +1,4 @@
+import { raiseTile } from './floor-tile.js';
 import { finishArchitecture } from './architectural-finishes.js';
 import { dressTile } from './estate-fronts.js';
 // タイル1枚を読んで、GPU に渡せる配列にほどく。形式は tools/bake.py の pack() と対
@@ -35,6 +36,7 @@ onmessage = async ({ data: { id, name, buf, origin } }) => {
   const data = {pos,nor,color,idx,ranges};
   finishArchitecture(origin[3], data, origin);
   dressTile(name, origin, data);
+  raiseTile(name,origin,data);
   const parts = rows(data.pos, data.idx, nr ? data.ranges : [0, data.idx.length]);
   postMessage({ id, name, ...data, parts }, [data.pos.buffer, data.nor.buffer, data.color.buffer, data.idx.buffer, data.ranges.buffer, parts.buffer]);
 };
