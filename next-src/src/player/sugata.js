@@ -1,3 +1,4 @@
+import { driving } from './steady-drive.js';
 import { saves } from '../core/save.js';
 import { THREE, sin, cos, min, max, abs, floor, hypot, PI } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -38,6 +39,7 @@ let B = null, // いま描いている体
   pop = 1,
   busy = false;
 export const kind = () => S.kind;
+export const steady = (eye,onRoof=false) => driving(S.kind,eye,speed,onRoof);
 export const mari = () => S.kind === 'mari';
 export const kumo = () => S.kind === 'kumo';
 export const out = () => k > 0.02; // 体が見えているか
@@ -232,7 +234,7 @@ export function camera(cam, eye, feet, dt, zoom) {
 // 体を置く（毎フレーム。しぐさ・飛ぶ所のあと）
 const FLAT = { p: 0, r: 0 },
   ONFOOT = { state: () => null, tilt: () => ({ ...FLAT }) };
-export function tick(dt, eye, feet, air, nobori, tilt) {
+export function tick(dt, eye, feet, air, nobori, tilt, landedOnRoof=false) {
   dt = min(dt, 0.1);
   const r = eye.room, size = bodyScale(shelter(eye));
   if (r) {
@@ -265,13 +267,15 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   const near = dist * k < 1.15; // 目が体に近すぎる時は、体を消す
   B.mesh.visible = k > 0.02 && !near;
   if (!B.mesh.visible) return (want = null), tomoshi.off(), kirari.off(), fire && (fire.visible = false), disc && (disc.visible = false);
+  const climbing=nobori?.state(), onRoof=landedOnRoof || climbing?.m==='roof';
+  const stable=steady(eye,onRoof) && !want && !air && (!climbing || onRoof);
   let clip = 'idle',
     t = 0;
   if (kumo()) [clip, t] = crawl(dt, d, nobori);
   else if (want) ({ clip, t } = want);
   else if (air && !mari()) (clip = 'jump'), (t = 0.45 * (B.H.clips.jump?.dur || 1));
-  else if (mari() && (eye.hover || (air && airT > 0.08))) clip = 'fly'; // 鞠の童は、浮いている間ずっと同じ姿勢。前への傾きは stand() で付ける
-  else if (eye.hover) clip = 'hover';
+  else if (mari() && (eye.hover || stable || (air && airT > 0.08))) clip = 'fly'; // 鞠の童は、浮いている間ずっと同じ姿勢。前への傾きは stand() で付ける
+  else if (eye.hover || stable) clip = 'hover';
   else if (speed > 0.25) {
     hop = speed > soju.pace(0) * (hop ? 1.5 : 1.8); // 境目で行き来しない
     clip = hop ? 'run' : 'walk';
@@ -280,7 +284,7 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
     t = phase;
   }
   airT = air ? airT + dt : 0;
-  if (kumo()) squat(dt, clip, nobori);
+  if (kumo()) squat(dt, clip, nobori,stable);
   dou.pose(B, clip, t, dt, { smile: want?.smile });
   pop = min(1, pop + dt * 1.7);
   const m = B.mesh,
@@ -294,11 +298,15 @@ export function tick(dt, eye, feet, air, nobori, tilt) {
   const z = B.scale * q * size;
   const [fat, tall] = mari() ? spring(dt) : [1, 1];
   m.scale.set(z * (1 + br) * fat, z * (1 - br * 0.6) * tall, z * (1 + br) * fat);
-  if (kumo()) lean(m, eye, dt, nobori), dou.plant(B, nobori.foot?.() || null, dt);
+  if(stable) {
+    // 車輪・ぜんまいは動かし、胴のピッチ・ロールと六脚の路面補正を速度から切り離す。
+    tp=tr=0;
+    if(kumo()){m.position.y-=4.9*B.scale*roll01;dou.plant(B,null,dt);}
+  } else if (kumo()) lean(m, eye, dt, nobori), dou.plant(B, nobori.foot?.() || null, dt);
   else if (want?.lean != null) m.rotation.x = tp = tp + (want.lean - tp) * min(1, dt * 7); // 梯子の傾きに合わせる
   else if (mari()) upright(m, clip === 'fly', dt, pose, eye);
   else stand(m, eye.hover && !air ? { p: 0, r: 0 } : tilt(eye, yaw), dt); // 浮いている間は、地面の傾きを追わない
-  brake(m, dt);
+  if(stable)stop=null;else brake(m,dt);
   m.updateMatrixWorld();
   jets(clip === 'fly' ? thrust() : 0, dt);
   if (r) return (want = null), tomoshi.off(), kirari.off(), void (disc && (disc.visible = false)); // 明かりの輪や砂埃は、外の物
@@ -477,10 +485,10 @@ let low = 0,
   dip = 0,
   roll01 = 0,
   flew = false;
-function squat(dt, clip, nobori) {
+function squat(dt, clip, nobori, stable) {
   const C = nobori.state(),
     air = C?.m === 'air';
-  low += ((clip === 'drive' ? max(0, min(1, (speed - 5) / 20)) : 0) - low) * min(1, dt * 3);
+  low += ((clip === 'drive' ? (stable ? .75 : max(0,min(1,(speed-5)/20))) : 0) - low) * min(1, dt * 3);
   roll01 += ((clip === 'drive' ? 1 : 0) - roll01) * min(1, dt * 7);
   const load = C?.leap?.wait > 0 ? 1 : 0;
   if (flew && !air) dip = 1.15; // 降りた

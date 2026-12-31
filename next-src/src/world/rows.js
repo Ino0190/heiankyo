@@ -1,3 +1,4 @@
+import { displacedHeight } from './raised-floors.js';
 import { THREE, sin, cos, PI, floor, hypot, col } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import { EAVES } from '../core/ledger.js';
@@ -92,6 +93,7 @@ function unpack(b, a0, b0) {
       else ((vv = v0 += dv[i]), (hh = h0 += dy[i]));
       const y = y0 + hh * UNIT,
         q = z ? [u, y, cz + vv * UNIT] : [cx + vv * UNIT, y, u];
+      q[1]=displacedHeight(q[0],q[2],q[1]);
       if (j) {
         S.set([...p, ...q, s, c[r]], w);
         s += hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);

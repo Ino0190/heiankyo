@@ -2,6 +2,7 @@ import { THREE, gunzip } from '../core/core.js';
 import { dress } from '../environment/air.js';
 import { Y } from './terrain.js';
 import { scene } from '../presentation/scatter.js';
+import { floorAtPoint } from './raised-floors.js';
 import { facadeParts } from './facade-parts.js';
 
 // 遠くでは既存の建物タイルを使う。小さな建具は視点に近いものだけを一度に描く。
@@ -32,6 +33,7 @@ let mesh,ready=false;
 export async function load() {
   const rows=JSON.parse(new TextDecoder().decode(await gunzip('facades.gz')));
   for(const row of rows) {
+    if(row[0]==='hallfloor' && floorAtPoint(row[1],row[2]))continue;
     const shrine=row[0]==='sanctuary'||row[0]==='plankwall'||row[0]==='hallfloor';
     const index=row[0]==='body'||row[0]==='deck'?housing:shrine?shrines:publicBuildings;
     const key=Math.floor(row[1]/cell)+','+Math.floor(row[2]/cell);

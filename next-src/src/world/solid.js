@@ -2,6 +2,7 @@ import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, h
 import { gunzip } from '../core/core.js';
 import { has } from './tiles.js';
 import { openAt } from './water.js';
+import {floorAtPoint,floorBlocked} from './raised-floors.js';
 import { Y } from './terrain.js';
 /* 歩ける床：0.5mのマスごとの表（data/w_*.gz）。255=通れない、ほかは地面からの床の高さ。建物の形から自動で作るので、手で直さない */
 const maps = new Map(),
@@ -36,6 +37,8 @@ const patched = (x, z) => (z >= south ? patches.find((p) => x >= p[0] && x <= p[
 export const floorAt = (x, z) => {
   const p = patched(x, z);
   if (p && p[4] !== null) return p[4] - Y(x, z);
+  const raised=floorAtPoint(x,z);
+  if(raised)return raised.y-Y(x,z);
   const v = at(x, z);
   if (v !== 255) return v * 0.015;
   // 柱や旗竿の升目の上にいる時は、すぐ脇の床の高さ（地面の高さにすると、壇の中へ沈む）
@@ -54,6 +57,8 @@ const wall = (x, z) => {
   if (obstacles.some(test => test(x,z))) return true;
   const p = patched(x, z);
   if (p) return p[4] === null;
+  const raised=floorAtPoint(x,z);
+  if(raised)return floorBlocked(x,z,raised);
   const v = at(x, z);
   return v === 255 || (v === 0 && openAt(x, z)); // 溝の口は、橋（床がある）の上だけ通れる
 };
