@@ -543,7 +543,7 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
         float hem=1.-uv.y; P.z+=.022*sw*hem*hem; P.x+=.012*sin(uT*1.8+iW.z*30.)*hem*hem;
       #endif
     }
-    if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>39){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
+    if(id==20||id==21){float o=(id==20?1.:-1.)*sw*.5,y=P.y-.8;P.z+=-y*o*.9;}if(id>=40&&id<=43){float o=(id==40||id==42?1.:-1.)*sw*.35;P.z+=-(P.y-1.32)*o;}
     if(id==23||id==24){float o=(id==23?1.:-1.)*sw*.5,y=P.y-.9;P.z+=-y*o*.7;}
     if(iC.a>3.5&&(id==20||id==23)){float h=id==20?.8:.9,y=min(P.y-h,0.),z=P.z,a=iW.w;P.z=z*cos(a)-y*sin(a);P.y=h+(P.y-h-y)+y*cos(a)+z*sin(a);} // 4＝置いた場所で、片足を前へ振り上げる人（蹴鞠）。iW.w＝角度
     if(id==22){float a=s/.95,y=P.y-.95,z=P.z;P.y=.95+y*cos(a)-z*sin(a);P.z=y*sin(a)+z*cos(a);}

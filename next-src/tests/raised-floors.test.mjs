@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floors, floorAtPoint, floorBlocked, columnFoot, postToDeck } from '../src/world/raised-floors.js';
+import { floors, floorAtPoint, floorBlocked, columnFoot, postBase, postSeat, postToDeck, displacedHeight } from '../src/world/raised-floors.js';
 import { driving, steadyHeight } from '../src/player/steady-drive.js';
 
 test('西対・寝殿と内裏の南北・東西の出入口は、人が通る幅で床が連続する', () => {
@@ -20,9 +20,11 @@ test('柱は渡殿の取付でも礎石に載り、塗籠と脇の室の壁に�
   for(const r of floors.filter(r=>r.kind==='house'))assert.ok(r.home);
   const hall=floors.find(r=>r.label==='仁寿殿');
   const corridor=floors.find(r=>r.kind==='link' && Math.abs(r.z+83)<1 && Math.abs(r.x-165.7)<1);
-  for(const [x,z] of [hall.posts[1],...corridor.posts]){
-    assert.equal(columnFoot(x,z,hall.old-1),hall.y-postToDeck);
-    assert.equal(floorBlocked(x,z),true);
+  for (const [r, posts] of [[hall, [hall.posts[1]]], [corridor, corridor.posts]]) {
+    for (const [x, z] of posts) {
+      assert.equal(columnFoot(x,z,hall.old-1),postSeat(r));
+      assert.equal(floorBlocked(x,z),true);
+    }
   }
   const enclosed=floors.find(r=>r.label==='進物所');
   assert.equal(floorBlocked(enclosed.x,enclosed.wall[1]),true);
@@ -60,4 +62,13 @@ test('高速走行では小さな凹凸を除き、大きな坂には追従す�
   for(let i=0;i<180;i++)y=steadyHeight(y,3,1/60);
   assert.ok(y>2.86&&y<3);
   assert.equal(steadyHeight(y,20,1/60),20);
+});
+
+test('内裏と寝殿は元の上段の高さ付近に床を置き、屋根の高さを保つ', () => {
+  for (const r of [floors.find(r => r.label === '紫宸殿'), floorAtPoint(1605.85,922.10)]) {
+    assert.equal(r.openFoundation,true);
+    assert.ok(r.structureY-r.y>=.419 && r.structureY-r.y<=.601);
+    assert.ok(postBase(r)<postSeat(r) && postSeat(r)<r.y-.09);
+    assert.ok(Math.abs(displacedHeight(r.x,r.z,r.old+5)-(r.structureY+5))<1e-9);
+  }
 });

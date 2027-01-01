@@ -15,7 +15,7 @@ function index(r) {
 }
 const byHome=new Map(residences.map(h=>[[Math.round(h[0]*2),Math.round(h[1]*2)].join(','),h]));
 export const floors=surveyedFloors.map(([kind,x,z,w,d,y,old,sx,sz,plinth,head,wall,posts,label,soil])=>{
-  const r={kind,x,z,w,d,y,old,sx,sz,plinth,head,wall,posts,label,soil,doors:[]};
+  const r={kind,x,z,w,d,y,old,sx,sz,plinth,head,wall,posts,label,soil,structureY:y,doors:[]};
   if(kind==='house')r.home=byHome.get([Math.round(x*2),Math.round(z*2)].join(',')) ??
     residences.find(h=>Math.abs(h[0]-x)<.04 && Math.abs(h[1]-z)<.04);
   index(r);return r;
@@ -23,6 +23,68 @@ export const floors=surveyedFloors.map(([kind,x,z,w,d,y,old,sx,sz,plinth,head,wa
 const near=(x,z)=>grid.get(cell(x,z))||[];
 export const contains=(r,x,z,extra=0)=>Math.abs(x-r.x)<=r.w+extra && Math.abs(z-r.z)<=r.d+extra;
 export const oldTop=(r,x,z)=>r.old+(x-r.x)*r.sx+(z-r.z)*r.sz;
+
+// 基壇を増し積みした高さを板床に使う。屋根と小壁の旧標高は別に保持する。
+const innerPalace = r => isHall(r) && r.x > 88 && r.x < 240 && r.z > -219 && r.z < -22;
+const openFoundation = r => r.kind === 'house' || innerPalace(r);
+const deck = r => r.kind !== 'approach' && r.kind !== 'step';
+const surveyedSteps = new Map();
+const courts = new Map();
+for (let i = 0; i < floors.length; i++) {
+  const approach = floors[i];
+  if (approach.kind !== 'approach') continue;
+  const first = floors[i + 1], treads = [];
+  if (first?.kind !== 'step') continue;
+  while (floors[i + 1]?.kind === 'step') treads.push(floors[++i]);
+  const oldDeck = approach.y + (first.y - approach.y) * (treads.length + 1) / treads.length;
+  const gap = r => Math.hypot(Math.max(0, Math.abs(r.x-first.x)-r.w), Math.max(0, Math.abs(r.z-first.z)-r.d));
+  const parent = near(first.x,first.z).filter(r => deck(r) && Math.abs(r.y-oldDeck)<.003)
+    .sort((a,b) => gap(a)-gap(b))[0];
+  if (parent) {
+    surveyedSteps.set(treads, { parent, approach });
+    courts.set(parent, Math.max(courts.get(parent) ?? -Infinity, approach.y));
+  }
+}
+
+const visited = new Set();
+for (const first of floors) {
+  if (!openFoundation(first) || visited.has(first)) continue;
+  const members = [first];
+  visited.add(first);
+  for (let i=0;i<members.length;i++) {
+    const r=members[i];
+    for (let x=r.x-r.w-.12;x<r.x+r.w+.12+size;x+=size)
+      for (let z=r.z-r.d-.12;z<r.z+r.d+.12+size;z+=size)
+        for (const q of near(x,z))
+          if (!visited.has(q) && deck(q) && q.structureY===first.structureY &&
+              Math.abs(q.x-r.x)<=q.w+r.w+.12 && Math.abs(q.z-r.z)<=q.d+r.d+.12) {
+            visited.add(q);
+            members.push(q);
+          }
+  }
+  // 礎石と床板を納める高さを確保し、渡殿も含めて床面を一段でつなぐ。
+  const desired = first.structureY - .60;
+  let y = desired;
+  for (const r of members) {
+    if (r.kind === 'house') y = Math.max(y, desired + .12);
+    if (r.plinth != null) y = Math.max(y, r.plinth + .18);
+    if (courts.has(r)) y = Math.max(y, courts.get(r) + .14);
+  }
+  for (const r of members) {
+    r.y = Math.min(first.structureY, Math.round(y*1000)/1000);
+    r.openFoundation = true;
+  }
+}
+for (const [steps,{parent,approach}] of surveyedSteps) {
+  if (!parent.openFoundation) continue;
+  for (let i=0;i<steps.length;i++)
+    steps[i].y = parent.y + (approach.y-parent.y) * (i+1)/(steps.length+1);
+}
+
+export const postBase = r => r.plinth ?? r.soil;
+export const postSeat = r => r.openFoundation
+  ? Math.min(r.y-.095, postBase(r)+.19)
+  : r.y-postToDeck;
 const rooms=floors.filter(isHall);
 for(const r of rooms){
   const [x0,z0,x1,z1]=r.wall;
@@ -82,13 +144,13 @@ export function columnFoot(x,z,y) {
   for(const r of near(x,z)){
     if(y>oldTop(r,x,z)+.30 || !contains(r,x,z,.55))continue;
     if(r.posts.some(([px,pz,radius])=>Math.abs(px-x)<radius+.045 && Math.abs(pz-z)<radius+.045))
-      return r.kind==='pavilion' ? Math.min(y,r.soil-.10) : r.y-postToDeck;
+      return r.kind==='pavilion' ? Math.min(y,r.soil-.10) : postSeat(r);
   }
   return null;
 }
 export function displacedHeight(x,z,y) {
   const r=upperAt(x,z);
-  return r && y>oldTop(r,x,z)+.85 ? y+r.y-oldTop(r,x,z) : y;
+  return r && y>oldTop(r,x,z)+.85 ? y+r.structureY-oldTop(r,x,z) : y;
 }
 export function floorBlocked(x,z,r=floorAtPoint(x,z)) {
   if(!r)return false;

@@ -1,4 +1,4 @@
-import { floors, floorRegions, floorAtPoint, upperAt, oldTop, columnFoot, postToDeck } from './raised-floors.js';
+import { floors, floorRegions, floorAtPoint, upperAt, oldTop, columnFoot, postToDeck, postBase, postSeat } from './raised-floors.js';
 import { frames, distantGables, vertexRuns } from './passage-frames.js';
 import { palaces } from './estate-layout.js';
 import { Faces } from '../presentation/faces.js';
@@ -12,7 +12,7 @@ const roofFrames=frames.map(([x,z,lift])=>({deck:deckByCenter.get(x+','+z),lift}
 const gables = new Map(distantGables.map(([i, rise]) => [roofFrames[i].deck, { frame: frames[i], rise }]));
 function addDistantGable(shape, r, { frame, rise }) {
   const [, , lift, left, north, right, south, oldEave] = frame;
-  const eave = r.y + oldEave + lift, ridge = eave + rise;
+  const eave = r.structureY + oldEave + lift, ridge = eave + rise;
   const l = r.x + left, h = r.x + right, n = r.z + north, s = r.z + south;
   const a = [l, eave, n], b = [l, eave, s], c = [h, eave, n], d = [h, eave, s];
   const rn = [r.x, ridge, n], rs = [r.x, ridge, s], bark = tint(0x6a5543);
@@ -22,10 +22,13 @@ function addDistantGable(shape, r, { frame, rise }) {
   shape.tri(a, rn, c, bark, 2);
   shape.tri(b, d, rs, bark, 2);
 }
-function post(shape,x,z,y,r,far) {
+function post(shape,x,z,y,r,far,foundation,seat) {
   const sides=far ? 6 : 12;
   // A single shouldered stone on the bed. The wooden column starts at the seat.
-  const rings=far ? [[-.60,2],[-postToDeck,1.45],[-postToDeck,1],[-.055,1]] : [[-.60,1.95],[-.54,2.1],[-.46,1.9],[-postToDeck,1.3],[-postToDeck,1],[-.055,1]];
+  const rings = foundation === undefined
+    ? (far ? [[-.60,2],[-postToDeck,1.45],[-postToDeck,1],[-.055,1]]
+       : [[-.60,1.95],[-.54,2.1],[-.46,1.9],[-postToDeck,1.3],[-postToDeck,1],[-.055,1]])
+    : [[foundation-y-.02,1.96],[(foundation+seat)/2-y,2.03],[seat-y,1.35],[seat-y,1],[-.055,1]];
   const pt=(k,i)=>[x+r*rings[k][1]*Math.cos(i*2*Math.PI/sides),y+rings[k][0],z+r*rings[k][1]*Math.sin(i*2*Math.PI/sides)];
   for(let j=0;j<rings.length-1;j++)for(let i=0;i<sides;i++)
     shape.quad(pt(j,i),pt(j+1,i),pt(j+1,i+1),pt(j,i+1),j===rings.length-2?dark:stone);
@@ -36,7 +39,7 @@ function splitAtDoors(lo,hi,doors) {
   return spans;
 }
 function walls(f,r,far) {
-  const [x0,z0,x1,z1]=r.wall,head=r.head+r.y-r.old;
+  const [x0,z0,x1,z1]=r.wall,head=r.head+r.structureY-r.old;
   for(const [side,along,face,lo,hi] of [['south',true,z1,x0,x1],['north',true,z0,x0,x1],['east',false,x1,z0,z1],['west',false,x0,z0,z1]]) {
     const put=(a,b,y,h,t,c,m=0)=>{
       if(b-a<.015 || h<=0)return;
@@ -104,7 +107,7 @@ function addFloor(f,r,far,previous) {
   }
   if(stair || far===2)return;
   const soil=r.plinth??r.soil,top=y-.60;
-  if(top>soil+.025 && !link && kind!=='pavilion'){
+  if(!r.openFoundation && top>soil+.025 && !link && kind!=='pavilion'){
     const masonry=r.plinth!=null,margin=masonry ? .20 : -.18;
     f.box(x,soil-.035,z,2*(w+margin),top-soil+.035,2*(d+margin),masonry?stone:earth,masonry?7:0,'nsewt');
   }
@@ -119,8 +122,8 @@ function addFloor(f,r,far,previous) {
     }
   }
   for(const [px,pz,rad] of posts){
-    if(link && top>soil+.025)f.box(px,soil-.04,pz,rad*4.5,top-soil+.04,rad*4.5,stone,7,'nsewt');
-    if(kind!=='pavilion')post(f,px,pz,y,rad,far);
+    if(link && !r.openFoundation && top>soil+.025)f.box(px,soil-.04,pz,rad*4.5,top-soil+.04,rad*4.5,stone,7,'nsewt');
+    if(kind!=='pavilion')post(f,px,pz,y,rad,far, r.openFoundation ? postBase(r) : undefined, postSeat(r));
   }
   const beam=.13;
   for(const side of [-1,1]){
@@ -176,7 +179,7 @@ export function raiseTile(name,o,data) {
     const m=nor[i+3],rgb=color[i]*65536+color[i+1]*256+color[i+2],x=cx+unit*pos[i],z=cz+unit*pos[i+2],y=cy+unit*pos[i+1];
     if([7,8,9,16,21].includes(m)||[0x809568,0x9b8a6b,0xa19987,0xa39c8d].includes(rgb))continue;
     const old=oldTop(r,x,z);
-    let dy=r.y-old+(frame?.lift??0);
+    let dy=r.structureY-old+(frame?.lift??0);
     if(y<old+.30){
       const timberPost=rgb===0x463b33||rgb===0x6b4b35||rgb===0xa64032;
       const foot=timberPost ? columnFoot(x,z,y) : null;

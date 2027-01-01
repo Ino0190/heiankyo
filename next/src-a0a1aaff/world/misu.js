@@ -90,7 +90,7 @@ export function screens() {
       const reeds = new Mesh3();
       for (const bay of openings(h)) {
         const x=estate.x+bay.x,z=estate.z+bay.z,r=floorAtPoint(x,z);
-        addBay(bay,Y(x,z)+h.deck+h.head-.13+(r?r.y-oldTop(r,x,z):0),fixed,reeds,distant,palette);
+        addBay(bay,Y(x,z)+h.deck+h.head-.13+(r?r.structureY-oldTop(r,x,z):0),fixed,reeds,distant,palette);
       }
       if (!distant) group.add(mesh(reeds, true));
     }
