@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { floorAtPoint, floors, machijiriDeck, suzakuinDeck, postSeat } from '../src/world/raised-floors.js';
+import { floorAtPoint, floors, machijiriDeck, suzakuinDeck, shindenDeck, postSeat, postBase } from '../src/world/raised-floors.js';
 
 const data = new URL('../../next/data/', import.meta.url);
 const read = file => readFileSync(new URL(file,data));
 const tiles = JSON.parse(read('tiles.json'));
 const packs = JSON.parse(read('packs.json'));
-const estateTiles = ['4_2','-1_5','-1_6'];
-const farTiles = ['1_0','-1_1'];
+// 町尻殿と朱雀院のほか、山吹殿の渡殿・釣殿でも実際のタイルを読む。
+const yamabuki = r => shindenDeck(r)&&Math.abs(r.x-1605.9)<38&&Math.abs(r.z-929.9)<44;
+const estateTiles = ['4_2','-1_5','-1_6','6_3','6_4'];
+const farTiles = ['1_0','-1_1','1_1'];
 const packCache = new Map();
 globalThis.onmessage = null;
 await import('../src/world/worker.js');
@@ -23,10 +25,12 @@ async function mesh(name) {
   return result;
 }
 
-test('町尻殿と朱雀院は接続する床を一段にそろえ、礎石の天端から床まで45 cm',()=>{
+test('寝殿造りと朱雀院の接続する床は一段で、礎石と床の間隔は45 cm',()=>{
   const routes = [
     [1061.982,592.212,1061.982,615.336],
     [1047.054,616.296,1047.054,663.504],
+    [1577.20,927,1577.20,968],
+    [1636.48,927,1636.48,968],
     [-197.68,1376.016,-127.68,1376.016],
     [-161.68,1335.02,-161.68,1376.02],
   ];
@@ -37,16 +41,17 @@ test('町尻殿と朱雀院は接続する床を一段にそろえ、礎石の�
       assert.equal(r?.y,y);
     }
   }
-  const decks = floors.filter(r=>(machijiriDeck(r)||suzakuinDeck(r))&&r.posts.length);
+  const decks = floors.filter(r=>(shindenDeck(r)||suzakuinDeck(r))&&r.posts.length);
   assert.ok(decks.some(r=>r.kind==='pavilion'));
   for(const r of decks){
     assert.equal(r.openFoundation,true);
+    assert.ok(postBase(r)<postSeat(r));
     assert.ok(Math.abs(r.y-postSeat(r)-.45)<1e-8);
   }
 });
 
 test('寝殿・渡殿・釣殿と朱雀院の柱は近・中・遠景で礎石に載る',async()=>{
-  const decks = floors.filter(r=>(machijiriDeck(r)||suzakuinDeck(r))&&r.posts.length);
+  const decks = floors.filter(r=>(machijiriDeck(r)||suzakuinDeck(r)||yamabuki(r))&&r.posts.length);
   for(const [lod,names] of [[0,estateTiles],[1,estateTiles],[2,farTiles]]){
     let inspected=0;
     for(const key of names){
@@ -54,6 +59,7 @@ test('寝殿・渡殿・釣殿と朱雀院の柱は近・中・遠景で礎石�
       const {pos,nor,color,idx}=await mesh(name), side=lod===2?960:240;
       const [a,b]=key.split('_').map(Number);
       const local=decks.filter(r=>Math.floor(r.x/side)===a&&Math.floor(r.z/side)===b);
+      if(!local.length)continue;
       const box=[Math.min(...local.map(r=>r.x-r.w-1)),Math.max(...local.map(r=>r.x+r.w+1)),
         Math.min(...local.map(r=>r.z-r.d-1)),Math.max(...local.map(r=>r.z+r.d+1))];
       const supports=[];

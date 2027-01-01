@@ -28,7 +28,7 @@ export function markPalaceParts(name, data) {
   }
   data.palaceOwners = owners;
 }
-const supportByDeck = new Map(estateSupports.map(([x,z,head,bed])=>[x+','+z,{head,bed}]));
+const supportByDeck = new Map(estateSupports.map(([x,z,head,bed,missing])=>[x+','+z,{head,bed,missing}]));
 const roofFrames=frames.map(([x,z,lift])=>({deck:deckByCenter.get(x+','+z),lift}));
 const gables = new Map(distantGables.map(([i, rise]) => [roofFrames[i].deck, { frame: frames[i], rise }]));
 function addDistantGable(shape, r, { frame, rise }) {
@@ -139,7 +139,7 @@ function addFloor(f,r,far,previous) {
   }
   if(kind==='join')return;
   const edge=.26,posts=r.posts.slice();
-  if(kind==='house'){
+  if(kind==='house' && far!==2){
     // The eave columns are inboard of the verandah. Its outer joist has its own supports.
     for(const side of [-1,1]){
       const nx=Math.max(1,Math.round(2*w/3.15)),nz=Math.max(1,Math.round(2*d/3.15));
@@ -150,10 +150,24 @@ function addFloor(f,r,far,previous) {
   const support = measured ? supportByDeck.get(x+','+z) : null;
   for(const [i,[px,pz,rad]] of posts.entries()){
     if (measured) {
-      const seat=postSeat(r);
-      post(f,px,pz,y,rad,far,support?.bed ?? postBase(r),seat,true);
+      const seat=postSeat(r), bed=support?.bed ?? postBase(r);
+      if(far===2){
+        // At long distances the shaft is narrower than a screen pixel.
+        // Use crossed faces and a plain stone block under each measured post.
+        f.box(px,bed-.09,pz,rad*2.85,seat-bed+.09,rad*2.85,stone,0,'nsewt');
+        if(support?.head!=null){
+          const top=support.head,v=rad*.68;
+          for(const sign of [-1,1]){
+            const a=px-v,b=px+v,c=pz-v*sign,d=pz+v*sign;
+            f.quad([a,seat,c],[b,seat,d],[b,top,d],[a,top,c],dark);
+          }
+        }
+        continue;
+      }
+      post(f,px,pz,y,rad,far,bed,seat,true);
       // A sawn underfloor strut supports the verandah edge where there is no source column.
-      const head = i>=r.posts.length ? y-h+.008 : far===2 ? support?.head : null;
+      const missing = far===1 && support?.missing?.includes(i);
+      const head = i>=r.posts.length ? y-h+.008 : missing ? support?.head : null;
       if (head!=null)
         f.box(px,seat,pz,rad*1.65,head-seat,rad*1.65,dark,0,'nsewt');
       continue;

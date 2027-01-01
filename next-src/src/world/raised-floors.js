@@ -31,9 +31,11 @@ export const palaceDeck = r => innerPalace(r) || r.label === '内裏回廊' || r
 // 町尻殿の寝殿・対屋・渡殿・釣殿は、この街区内の実測床。
 export const machijiriDeck = r => r.x > 1033 && r.x < 1095 && r.z > 581 && r.z < 672 &&
   ['house','link','pavilion','join'].includes(r.kind);
-export const measuredFoundation = r => machijiriDeck(r) || suzakuinDeck(r);
+export const shindenDeck = r => r.kind==='house' ||
+  r.kind==='link' && r.label==='渡殿' || r.kind==='pavilion' && r.label==='釣殿';
+export const measuredFoundation = r => shindenDeck(r) || suzakuinDeck(r);
 const estatePostToDeck = .45;
-const openFoundation = r => r.kind === 'house' || innerPalace(r) || suzakuinDeck(r);
+const openFoundation = r => innerPalace(r) || measuredFoundation(r);
 export const postBase = r => r.plinth ?? r.soil;
 const deck = r => r.kind !== 'approach' && r.kind !== 'step';
 const surveyedSteps = new Map();

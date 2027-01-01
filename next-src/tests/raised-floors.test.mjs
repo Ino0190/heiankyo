@@ -64,10 +64,14 @@ test('高速走行では小さな凹凸を除き、大きな坂には追従す�
   assert.equal(steadyHeight(y,20,1/60),20);
 });
 
-test('内裏と寝殿は元の上段の高さ付近に床を置き、屋根の高さを保つ', () => {
-  for (const r of [floors.find(r => r.label === '紫宸殿'), floorAtPoint(1605.85,922.10)]) {
+test('内裏と寝殿は既存の屋根の高さを保ち、礎石と上部の床を分ける', () => {
+  const dairi = floors.find(r => r.label === '紫宸殿');
+  const shinden = floorAtPoint(1605.85,922.10);
+  assert.ok(dairi.structureY-dairi.y >= .419 && dairi.structureY-dairi.y <= .601);
+  assert.ok(Math.abs(shinden.y-postSeat(shinden)-.45) < 1e-8);
+  for (const r of [dairi, shinden]) {
     assert.equal(r.openFoundation,true);
-    assert.ok(r.structureY-r.y>=.419 && r.structureY-r.y<=.601);
+    assert.ok(r.structureY>r.y);
     assert.ok(postBase(r)<postSeat(r) && postSeat(r)<r.y-.09);
     assert.ok(Math.abs(displacedHeight(r.x,r.z,r.old+5)-(r.structureY+5))<1e-9);
   }
