@@ -1,6 +1,8 @@
-import { floors, floorRegions, floorAtPoint, upperAt, oldTop, columnFoot, postToDeck, postBase, postSeat, palaceDeck } from './raised-floors.js';
+import { floors, floorRegions, floorAtPoint, upperAt, oldTop, columnFoot, postToDeck, postBase, postSeat, palaceDeck, measuredFoundation } from './raised-floors.js';
 import { frames, distantGables, vertexRuns } from './passage-frames.js';
-import { centers, parts } from './dairi-parts.js';
+import * as dairi from './dairi-parts.js';
+import * as suzakuin from './suzakuin-parts.js';
+import { estateSupports } from './estate-supports.js';
 import { palaces } from './estate-layout.js';
 import { Faces } from '../presentation/faces.js';
 
@@ -10,10 +12,15 @@ const cream=tint(0xe0d7c4), bamboo=tint(0xcdb07b), binding=tint(0x506657);
 const dressed=new Map(palaces.map(r=>[r[0],r[7]]));
 const deckByCenter=new Map(floors.filter(r=>r.kind==='link'||r.kind==='pavilion').map(r=>[r.x+','+r.z,r]));
 const deckAtCenter = new Map(floors.filter(palaceDeck).map(r=>[r.x+','+r.z,r]));
-const palaceParts = centers.map(([x,z]) => deckAtCenter.get(x+','+z));
+const palaceTiles = new Map();
+for (const { centers, parts } of [dairi, suzakuin]) {
+  const decks = centers.map(([x,z]) => deckAtCenter.get(x+','+z));
+  for (const [tile,runs] of Object.entries(parts)) palaceTiles.set(tile,{runs,decks});
+}
 export function markPalaceParts(name, data) {
-  const runs = parts[name];
-  if (!runs) return;
+  const info = palaceTiles.get(name);
+  if (!info) return;
+  const {runs} = info;
   const owners = new Uint8Array(data.pos.length / 4);
   for (let i = 0; i < runs.length; i += 3) {
     const [start, count, owner] = [runs[i], runs[i+1], runs[i+2]];
@@ -21,6 +28,7 @@ export function markPalaceParts(name, data) {
   }
   data.palaceOwners = owners;
 }
+const supportByDeck = new Map(estateSupports.map(([x,z,head,bed])=>[x+','+z,{head,bed}]));
 const roofFrames=frames.map(([x,z,lift])=>({deck:deckByCenter.get(x+','+z),lift}));
 const gables = new Map(distantGables.map(([i, rise]) => [roofFrames[i].deck, { frame: frames[i], rise }]));
 function addDistantGable(shape, r, { frame, rise }) {
@@ -35,16 +43,20 @@ function addDistantGable(shape, r, { frame, rise }) {
   shape.tri(a, rn, c, bark, 2);
   shape.tri(b, d, rs, bark, 2);
 }
-function post(shape,x,z,y,r,far,foundation,seat) {
+function post(shape,x,z,y,r,far,foundation,seat,stoneOnly) {
   const sides=far ? 6 : 12;
   // A single shouldered stone on the bed. The wooden column starts at the seat.
-  const rings = foundation === undefined
+  const rings = stoneOnly
+    ? [[foundation-y-.09,1.82],[Math.max(foundation,seat-.16)-y,1.82],[seat-y,1.43]]
+    : foundation === undefined
     ? (far ? [[-.60,2],[-postToDeck,1.45],[-postToDeck,1],[-.055,1]]
        : [[-.60,1.95],[-.54,2.1],[-.46,1.9],[-postToDeck,1.3],[-postToDeck,1],[-.055,1]])
     : [[foundation-y-.02,1.96],[(foundation+seat)/2-y,2.03],[seat-y,1.35],[seat-y,1],[-.055,1]];
   const pt=(k,i)=>[x+r*rings[k][1]*Math.cos(i*2*Math.PI/sides),y+rings[k][0],z+r*rings[k][1]*Math.sin(i*2*Math.PI/sides)];
   for(let j=0;j<rings.length-1;j++)for(let i=0;i<sides;i++)
-    shape.quad(pt(j,i),pt(j+1,i),pt(j+1,i+1),pt(j,i+1),j===rings.length-2?dark:stone);
+    shape.quad(pt(j,i),pt(j+1,i),pt(j+1,i+1),pt(j,i+1),!stoneOnly && j===rings.length-2?dark:stone);
+  if(stoneOnly)for(let i=0;i<sides;i++)
+    shape.tri([x,seat,z],pt(rings.length-1,i+1),pt(rings.length-1,i),stone,0);
 }
 function splitAtDoors(lo,hi,doors) {
   let spans=[[lo,hi]];
@@ -118,7 +130,8 @@ function addFloor(f,r,far,previous) {
       f.quad(pt(-.065,1,.20),pt(.065,1,.20),pt(.065,0,.20),pt(-.065,0,.20),dark);
     }
   }
-  if(stair || far===2)return;
+  const measured = measuredFoundation(r);
+  if(stair || far===2 && !measured)return;
   const soil=r.plinth??r.soil,top=y-.60;
   if(!r.openFoundation && top>soil+.025 && !link && kind!=='pavilion'){
     const masonry=r.plinth!=null,margin=masonry ? .20 : -.18;
@@ -134,10 +147,21 @@ function addFloor(f,r,far,previous) {
       for(let i=1;i<nz;i++)posts.push([x+side*(w-edge),z-d+edge+i*2*(d-edge)/nz,.11]);
     }
   }
-  for(const [px,pz,rad] of posts){
+  const support = measured ? supportByDeck.get(x+','+z) : null;
+  for(const [i,[px,pz,rad]] of posts.entries()){
+    if (measured) {
+      const seat=postSeat(r);
+      post(f,px,pz,y,rad,far,support?.bed ?? postBase(r),seat,true);
+      // A sawn underfloor strut supports the verandah edge where there is no source column.
+      const head = i>=r.posts.length ? y-h+.008 : far===2 ? support?.head : null;
+      if (head!=null)
+        f.box(px,seat,pz,rad*1.65,head-seat,rad*1.65,dark,0,'nsewt');
+      continue;
+    }
     if(link && !r.openFoundation && top>soil+.025)f.box(px,soil-.04,pz,rad*4.5,top-soil+.04,rad*4.5,stone,7,'nsewt');
     if(kind!=='pavilion')post(f,px,pz,y,rad,far, r.openFoundation ? postBase(r) : undefined, postSeat(r));
   }
+  if(far===2)return;
   const beam=.13;
   for(const side of [-1,1]){
     f.box(x,y-h-beam,z+side*(d-edge),2*w-.23,beam,.17,dark,0,'nsewtb');
@@ -156,6 +180,8 @@ export function raiseTile(name,o,data) {
   const [lod,a,b]=name.split('_').map(Number),n=lod===2?4:1;
   const regions=floorRegions(a*n,b*n,n);if(!regions.length)return;
   const {pos,nor,color,idx,ranges,palaceOwners}=data,[cx,cy,cz,unit]=o;
+  const palaceParts = palaceTiles.get(name)?.decks;
+  const palaceSize = palaceParts?.length ?? 0;
   const wallsHere=regions.filter(r=>r.wall);
   const known=new Map(), at=(i)=>{
     const key=pos[i]*65536+pos[i+2];
@@ -174,7 +200,7 @@ export function raiseTile(name,o,data) {
     if(rgb===0xc9a977){
       const r=floorAtPoint(x,z);
       const owner = palaceOwners?.[idx[j]];
-      const deckVertex = v => (palaceOwners?.[v] ?? 0) > palaceParts.length;
+      const deckVertex = v => (palaceOwners?.[v] ?? 0) > palaceSize;
       remove = +deckVertex(idx[j]) + +deckVertex(idx[j+1]) + +deckVertex(idx[j+2]) >= 2;
       remove ||= !!r && (!palaceDeck(r) || !palaceOwners || owner > 0) && Math.abs((lo[1]+hi[1])/2-oldTop(r,x,z))<1.15 && (hi[0]-lo[0]>.3||hi[2]-lo[2]>.3);
     }else if(rgb===0xa19987){
@@ -191,7 +217,7 @@ export function raiseTile(name,o,data) {
     if(run<runs.length && vertex>=runs[run]+runs[run+1])run+=3;
     const frame=run<runs.length && vertex>=runs[run] ? roofFrames[runs[run+2]] : null;
     const code = palaceOwners?.[vertex] ?? 0;
-    const owner = code ? palaceParts[(code - 1) % palaceParts.length] : null;
+    const owner = code ? palaceParts[(code - 1) % palaceSize] : null;
     const r = owner ?? frame?.deck ?? at(i);
     if(!r || !owner && palaceDeck(r))continue;
     const m=nor[i+3],rgb=color[i]*65536+color[i+1]*256+color[i+2],x=cx+unit*pos[i],z=cz+unit*pos[i+2],y=cy+unit*pos[i+1];

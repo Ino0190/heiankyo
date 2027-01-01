@@ -26,8 +26,15 @@ export const oldTop=(r,x,z)=>r.old+(x-r.x)*r.sx+(z-r.z)*r.sz;
 
 // 基壇を増し積みした高さを板床に使う。屋根と小壁の旧標高は別に保持する。
 const innerPalace = r => isHall(r) && r.x > 88 && r.x < 240 && r.z > -219 && r.z < -22;
-export const palaceDeck = r => innerPalace(r) || r.label === '内裏回廊' || r.label === '内裏内郭回廊';
-const openFoundation = r => r.kind === 'house' || innerPalace(r);
+export const suzakuinDeck = r => r.label?.startsWith('朱雀院');
+export const palaceDeck = r => innerPalace(r) || r.label === '内裏回廊' || r.label === '内裏内郭回廊' || suzakuinDeck(r);
+// 町尻殿の寝殿・対屋・渡殿・釣殿は、この街区内の実測床。
+export const machijiriDeck = r => r.x > 1033 && r.x < 1095 && r.z > 581 && r.z < 672 &&
+  ['house','link','pavilion','join'].includes(r.kind);
+export const measuredFoundation = r => machijiriDeck(r) || suzakuinDeck(r);
+const estatePostToDeck = .45;
+const openFoundation = r => r.kind === 'house' || innerPalace(r) || suzakuinDeck(r);
+export const postBase = r => r.plinth ?? r.soil;
 const deck = r => r.kind !== 'approach' && r.kind !== 'step';
 const surveyedSteps = new Map();
 const courts = new Map();
@@ -70,9 +77,14 @@ for (const first of floors) {
     if (r.kind === 'house') y = Math.max(y, desired + .12);
     if (r.plinth != null) y = Math.max(y, r.plinth + .18);
     if (courts.has(r)) y = Math.max(y, courts.get(r) + .14);
+    if (measuredFoundation(r) && r.kind!=='join')
+      y = Math.max(y, postBase(r) + estatePostToDeck + .10);
   }
+  // Preserve the shared level between halls and passages.
+  const limit = members.some(measuredFoundation) ? y : Math.min(first.structureY,y);
+  const finishedY = Math.round(limit*1000)/1000;
   for (const r of members) {
-    r.y = Math.min(first.structureY, Math.round(y*1000)/1000);
+    r.y = finishedY;
     r.openFoundation = true;
   }
 }
@@ -82,8 +94,7 @@ for (const [steps,{parent,approach}] of surveyedSteps) {
     steps[i].y = parent.y + (approach.y-parent.y) * (i+1)/(steps.length+1);
 }
 
-export const postBase = r => r.plinth ?? r.soil;
-export const postSeat = r => r.openFoundation
+export const postSeat = r => measuredFoundation(r) ? r.y-estatePostToDeck : r.openFoundation
   ? Math.min(r.y-.095, postBase(r)+.19)
   : r.y-postToDeck;
 const rooms=floors.filter(isHall);
@@ -145,7 +156,7 @@ export function columnFoot(x,z,y,owner) {
   for(const r of owner ? [owner] : near(x,z)){
     if(y>oldTop(r,x,z)+.30 || !contains(r,x,z,.55))continue;
     if(r.posts.some(([px,pz,radius])=>Math.abs(px-x)<radius+.045 && Math.abs(pz-z)<radius+.045))
-      return r.kind==='pavilion' ? Math.min(y,r.soil-.10) : postSeat(r);
+      return r.kind==='pavilion' && !measuredFoundation(r) ? Math.min(y,r.soil-.10) : postSeat(r);
   }
   return null;
 }

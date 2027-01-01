@@ -9,6 +9,8 @@ const output = new URL('../data/', import.meta.url);
 const publicData = new URL('../../next/data/', import.meta.url);
 const data = fs.existsSync(new URL('packs.json',publicData)) ? publicData : output;
 const palaceOnly = process.argv.includes('--palace');
+const suzakuinOnly = process.argv.includes('--suzakuin');
+if(palaceOnly && suzakuinOnly)throw new Error('Choose one palace area');
 const read = name => fs.readFileSync(new URL(name, data));
 const info = JSON.parse(read('tiles.json'));
 const packIndex = fs.existsSync(new URL('packs.json', data)) ? JSON.parse(read('packs.json')) : {};
@@ -33,7 +35,7 @@ function mark(x,z,deck){
   cells.values.set((z-480*b)*480+x-480*a,{deck,top:-Infinity,low:Infinity});
   coarse.add(cellKey(Math.floor(x/32),Math.floor(z/32)));
 }
-if (!palaceOnly) for(const [x,z,,l,n,r,s] of frames){
+if (!palaceOnly && !suzakuinOnly) for(const [x,z,,l,n,r,s] of frames){
   const floor=decks.get(x+','+z).y;
   const left=x+l,right=x+r,north=z+n,south=z+s;
   for(let i=Math.ceil(2*left-.5);i<=Math.floor(2*right-.5);i++)
@@ -41,12 +43,20 @@ if (!palaceOnly) for(const [x,z,,l,n,r,s] of frames){
   for(let a=Math.floor((left-32)/240);a<=Math.floor((right+32)/240);a++)
     for(let b=Math.floor((north-32)/240);b<=Math.floor((south+32)/240);b++)sources.add('0_'+a+'_'+b);
 }
-// The four gate approaches and outer corridors overlap the inner halls in plan.
-for(let i=2*80;i<2*253;i++)for(let j=2*-225;j<2*-10;j++){
-  const r=floorAtPoint((i+.5)/2,(j+.5)/2);
-  mark(i,j,r?.y??-2);
+function palaceArea(left,right,north,south,ground){
+  for(let i=2*left;i<2*right;i++)for(let j=2*north;j<2*south;j++){
+    const r=floorAtPoint((i+.5)/2,(j+.5)/2);
+    mark(i,j,r?.y??ground);
+  }
+  for(let a=Math.floor(left/240);a<=Math.floor((right-.1)/240);a++)
+    for(let b=Math.floor(north/240);b<=Math.floor((south-.1)/240);b++)sources.add('0_'+a+'_'+b);
 }
-sources.add('0_0_-1');sources.add('0_1_-1');
+// Reuse the actual roof over each courtyard, gallery and room.
+if(!suzakuinOnly)palaceArea(80,253,-225,-10,-2);
+if(!palaceOnly){
+  palaceArea(-217,-100,1280,1431,-16);
+  palaceArea(-133,-110,1612,1659,-16);
+}
 
 let current;
 globalThis.onmessage=null;globalThis.postMessage=m=>{current=m;};
@@ -88,7 +98,7 @@ for(const name of sources){
 // Each record contains a tile, a count, then sorted [cell, top, underside] entries.
 // Heights use the same decimetre origin as y_*.gz.
 const pages=[];
-if (palaceOnly) {
+if (palaceOnly || suzakuinOnly) {
   const previous=gunzipSync(fs.readFileSync(new URL('passage-ceilings.gz',output)));
   for(let offset=0;offset<previous.length;){
     const a=previous.readInt16LE(offset),b=previous.readInt16LE(offset+2);
