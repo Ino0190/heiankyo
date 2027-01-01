@@ -1,14 +1,328 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { PLANT } from '../environment/season.js';
 import { dress } from '../environment/air.js';
+import { localMaterials, architectureMaterials, roomAndOx, cityDetails, everydayDetails, auditedDetails } from './cc0-textures.js';
+import { CANAL_SLOTS } from '../world/water.js';
 import { finish } from '../world/architectural-finishes.js';
 import { EAVES } from '../core/ledger.js';
+import { PROP_FINISH } from './prop-finishes.js';
+export { PROP_FINISH };
+
+/* 土壁と瓦の近景だけ、CC0の写真から取った明暗と微細な傾きを混ぜる。 */
+const PLASTER_GRAIN = architectureMaterials ? `
+uniform sampler2D uCc0Wall;
+void plasterGrain(inout vec3 color, inout vec3 n, vec2 q, vec3 tangent, float coverage){
+ float detail=coverage*(1.-smoothstep(7.,30.,distance(vW,cameraPosition)));
+ if(detail<.002)return;
+ vec3 grain=texture2D(uCc0Wall,q*.84).rgb-vec3(.502);
+ color*=1.+.74*detail*grain.r;
+ n=normalize(n+.42*detail*(grain.g*tangent+grain.b*vec3(0.,1.,0.)));
+}` : '';
+const TILE_GRAIN = architectureMaterials ? `
+uniform sampler2D uCc0Clay;
+void tileGrain(inout vec3 color, inout vec3 n){
+ float detail=1.-smoothstep(8.,36.,distance(vW,cameraPosition));
+ if(detail<.002)return;
+ vec2 drift=vec2(vn(vW.xz*.93),vn(vW.zx*.79+14.));
+ vec2 uv=mat2(.963,.269,-.269,.963)*vW.xz*2.05+1.45*drift;
+ vec3 grain=texture2D(uCc0Clay,uv).rgb-vec3(.502);
+ color*=1.+.55*detail*grain.r;
+ vec3 relief=vec3(grain.g,0.,grain.b);
+ n=normalize(n+.32*detail*(relief-n*dot(n,relief)));
+}` : '';
+const TILE_FINISH = architectureMaterials ? 'tileGrain(C,wn);' : '';
+const CITY_FINISH_HEAD = cityDetails ? `
+uniform sampler2D uCc0Bark,uCc0Stone;
+uniform int uCanalCount;
+uniform vec4 uCanalRects[${CANAL_SLOTS}];
+// 正は水路の内側。水際の位置と流れの長手を、歩行にも使っている水路データから取る。
+vec2 canalEdge(vec2 pos){
+  vec2 hit=vec2(-1e5,1.);
+  for(int i=0;i<${CANAL_SLOTS};i++){
+    if(i>=uCanalCount)break;
+    vec4 r=uCanalRects[i];
+    vec2 inside=min(pos-r.xz,r.yw-pos);
+    float edge=min(inside.x,inside.y);
+    if(edge>hit.x)hit=vec2(edge,step(r.y-r.x,r.w-r.z));
+  }
+  return hit;
+}
+void stoneSurface(inout vec3 color,inout vec3 n,vec2 q,vec3 axis,float strength){
+  float detail=strength*(1.-smoothstep(8.,38.,distance(vW,cameraPosition)));
+  if(detail<.002)return;
+  vec3 grain=texture2D(uCc0Stone,q*1.21+vec2(.19,.3)).rgb-vec3(.502);
+  color*=1.+1.20*detail*grain.r;
+  vec3 across=normalize(axis-n*dot(n,axis));
+  n=normalize(n+.40*detail*(grain.g*across+grain.b*cross(n,across)));
+}
+void barkRoof(inout vec3 color,inout vec3 n,vec2 q,vec3 axis){
+  float nearRoof=1.-smoothstep(9.,51.,distance(vW,cameraPosition));
+  if(nearRoof<.002)return;
+  vec2 grainUv=vec2(q.x*.89,q.y*1.68);
+  vec3 flakes=texture2D(uCc0Bark,grainUv).rgb-vec3(.502);
+  float course=q.y/.079+.11*(vn(vec2(q.x*2.8,q.y*2.))-.5);
+  float f=fract(course), aa=max(.003,fwidth(course));
+  float visible=1.-smoothstep(.24,.92,aa);
+  float lip=1.-smoothstep(.037,.17+aa,f);
+  float end=1.-smoothstep(.096,.25+aa,1.-f);
+  float sliver=.5+.5*cos(6.28318*(course*4.+vn(q*vec2(6.,1.3))*.26));
+  float layer=1.+visible*(.16*lip-.21*end+.12*(sliver-.5)*(1.-smoothstep(.07,.22,aa)));
+  float tone=.86+.23*vn(vec2(q.x*2.5,floor(course)*.36));
+  color*=mix(1.,layer*tone*(1.+.82*flakes.r),nearRoof);
+  vec3 slope=cross(n,axis);
+  n=normalize(n+(slope*(.11*(end-lip)*visible+flakes.b*.21)+axis*flakes.g*.14)*nearRoof);
+}
+void canalSurface(inout vec3 color,inout vec3 n,inout vec3 reflected){
+  float nearWater=1.-smoothstep(25.,118.,distance(vW,cameraPosition));
+  if(nearWater<.002)return;
+  vec2 channel=canalEdge(vW.xz);
+  if(channel.x<-.36)return;
+  vec2 flow=mix(vW.zx,vW.xz,channel.y);
+  float time=uT*(.73+.25*uRain);
+  vec2 current=flow-vec2(0.,time*.29);
+  vec2 drift=vec2(vn(current*vec2(1.3,.67)),vn(current*vec2(.68,1.21)+vec2(3.1,7.)));
+  float ripA=2.*vn(current*vec2(1.7,4.4)+drift*1.16)-1.;
+  float ripB=2.*vn(current*vec2(3.,8.1)+vec2(4.3,8.8))-1.;
+  float ripple=.73*ripA+.27*ripB;
+  float across=2.*vn(current*vec2(3.3,1.9)+drift*.8)-1.;
+  vec3 flowing=normalize(vec3(.066*across,1.,.108*ripple));
+  if(channel.y<.5)flowing=flowing.zyx;
+  vec3 v=normalize(cameraPosition-vW);
+  float deep=smoothstep(.13,1.51,channel.x+.11*vn(flow*vec2(1.7,2.3)));
+  vec3 floorTone=vec3(.143,.122,.081)*(.80+.26*vn(flow*vec2(7.8,4.1)));
+  vec3 waterTone=mix(floorTone,vec3(.029,.058,.052),deep);
+  float grazing=pow(1.-clamp(dot(v,flowing),0.,1.),3.4);
+  float reflection=mix(.07,.46,grazing);
+  vec3 skyReflection=mix(uZen,uHaze,.48)*reflection*mix(.74,1.,deep);
+  float glare=pow(max(dot(reflect(-v,flowing),uSun),0.),88.)*.28*(1.-.72*uCloud);
+  float strips=(.5+.5*ripple)*smoothstep(.48,.83,vn(flow*vec2(.61,.98)));
+  vec3 glints=(skyReflection+uSunC*glare)*(1.+strips*.18);
+  float bankTransition=smoothstep(-.35,.10,channel.x);
+  float t=nearWater*bankTransition;
+  color=mix(color,waterTone,t);
+  reflected=mix(reflected,glints,t);
+  n=normalize(mix(n,flowing,t));
+}
+` : '';
+
+// 木の繊維方向を q.x にそろえる。屋外の木と小物で同じローカル画像を使う。
+const TIMBER_HEAD = everydayDetails ? `
+float timberGrain(vec2 q,float strength){
+  float nearWood=1.-smoothstep(5.,26.,distance(cameraPosition,vW));
+  if(nearWood<.002)return 1.;
+  vec2 phase=vec2(.33*vn(q*.71),.22*vn(q*.68+9.1));
+  float grain=texture2D(uCc0Wood,q+phase).r-.502;
+  return 1.+strength*nearWood*grain;
+}
+` : '';
+const PLAIN_TIMBER_HEAD = everydayDetails ? `
+bool plainTimber(inout vec3 color,vec3 raw,vec3 n,vec2 q){
+  bool bridge=distance(raw,vec3(78.,59.,44.)/255.)<.012
+     ||distance(raw,vec3(122.,96.,72.)/255.)<.012
+     ||distance(raw,vec3(147.,116.,88.)/255.)<.012;
+  bool timber=distance(raw,vec3(107.,75.,53.)/255.)<.014;
+  bool painted=distance(raw,vec3(166.,64.,50.)/255.)<.013;
+  if(!bridge&&!timber&&!painted)return false;
+  bool upright=abs(n.y)<.67&&vH<3.02;
+  vec2 uv=bridge ? vec2(vW.z*.58,vW.x*2.56+vW.y*.6)
+    : upright ? vec2(vW.y*.64,q.x*2.31) : vec2(q.x*.68,vW.y*2.64+vW.z*.6);
+  color*=timberGrain(uv,painted ? .63 : 1.29);
+  float nearTimber=1.-smoothstep(5.,21.,distance(cameraPosition,vW));
+  float baseShade=upright&&!bridge ? (1.-smoothstep(.06,.65,vH)) : 0.;
+  color*=1.-.16*nearTimber*baseShade;
+  return true;
+}
+` : '';
+
+const WEATHERED_WOOD = auditedDetails ? `
+void weatheredWood(inout vec3 color,inout vec3 normal,vec2 q,vec3 along,float strength){
+  float amount=strength*(1.-smoothstep(9.,37.,distance(vW,cameraPosition)));
+  if(amount<.002)return;
+  vec2 warp=vec2(vn(q*.94),vn(q*.74+14.));
+  vec3 grain=texture2D(uCc0Wood,q+warp*.28).rgb-vec3(.502);
+  float fibers=vn(vec2(q.x*.46,q.y*8.1+1.8*vn(q*vec2(.39,1.7))))-.5;
+  float bands=vn(vec2(q.x*.20,q.y*2.6))-.5;
+  float tone=clamp(1.+1.90*grain.r+1.04*fibers+.60*bands,.43,1.62);
+  color*=mix(1.,tone,amount);
+  // 暗い材でも、木の繊維に沿った擦れが明暗の中に残る。
+  float worn=smoothstep(.02,.33,grain.r+.75*fibers+.42*bands)*amount;
+  color+=worn*vec3(.025,.017,.010);
+  vec3 axis=along-normal*dot(normal,along);
+  float len=length(axis);
+  if(len>.05){
+    axis/=len;
+    vec3 across=cross(normal,axis);
+    normal=normalize(normal+amount*(.26*grain.g*axis+(.61*grain.b+.36*fibers)*across));
+  }
+}
+` : '';
+
+const AUDITED_ARCHITECTURE = auditedDetails ? `
+uniform sampler2D uCc0Road;
+bool paletteIs(vec3 raw,vec3 bytes){
+  return all(lessThan(abs(raw*255.-bytes),vec3(.5)));
+}
+void auditedArchitecture(inout vec3 color,inout vec3 n,vec3 raw,vec2 q,vec3 axis){
+  float close=1.-smoothstep(11.,48.,distance(vW,cameraPosition));
+  if(close<.002)return;
+  bool post=paletteIs(raw,vec3(61.,51.,43.));
+  bool joinery=paletteIs(raw,vec3(133.,97.,70.))||paletteIs(raw,vec3(103.,74.,54.))||
+    paletteIs(raw,vec3(147.,109.,78.))||paletteIs(raw,vec3(80.,57.,43.))||paletteIs(raw,vec3(81.,59.,44.));
+  if(post||joinery){
+    vec3 along=post?vec3(0.,1.,0.):axis;
+    vec2 grain=post?vec2(vW.y*.63,q.x*2.15):vec2(q.x*.59,vW.y*2.02);
+    if(!post&&abs(n.y)>.66){grain=vec2(vW.z*.59,vW.x*2.02);along=vec3(0.,0.,1.);}
+    weatheredWood(color,n,grain,along,post ? 1. : .83);
+    if(post)color*=1.-.23*close*(1.-smoothstep(.05,.77,vH));
+  }else if(paletteIs(raw,vec3(52.,56.,59.))){
+    float along=(abs(n.x)>abs(n.z)?vW.z:vW.x)/.34;
+    float cell=floor(along);
+    float joint=(1.-smoothstep(.045,.22,abs(fract(along+.5)-.5)))*
+      (1.-smoothstep(.13,.55,fwidth(along)));
+    vec2 drift=vec2(vW.x+vW.z,vW.y);
+    vec3 speck=texture2D(uCc0Clay,drift*2.21).rgb-.502;
+    color*=1.+close*(1.04*speck.r-.35*joint+.34*(h21(vec2(cell,31.))-.5));
+  }else if(paletteIs(raw,vec3(155.,138.,107.))||paletteIs(raw,vec3(153.,138.,115.))){
+    vec2 groundUv=abs(n.y)>.67?vW.xz:vec2(q.x,vW.y);
+    vec3 soil=texture2D(uCc0Road,groundUv*1.18).rgb-.502;
+    float wash=vn(groundUv*.62)-.5;
+    color*=1.+close*(1.56*soil.r+.52*wash-.23*(1.-smoothstep(.015,.46,vH)));
+    vec3 edge=normalize(cross(n,axis));
+    n=normalize(n+.35*close*(soil.g*axis+soil.b*edge));
+  }else if(paletteIs(raw,vec3(161.,153.,135.))||paletteIs(raw,vec3(163.,156.,141.))){
+    stoneSurface(color,n,q,axis,1.53);
+    color*=1.-.22*close*(1.-smoothstep(.05,.46,vH));
+  }else{
+    // 用途を判別できない無地面には色の小さなむらを与える。
+    vec2 plane=abs(n.y)>.67?vW.xz:vec2(q.x,vW.y);
+    color*=1.+close*(.17*(vn(plane*1.18)-.5)+.13*(vn(plane*6.73)-.5));
+  }
+}
+` : '';
+
+const AUDITED_PROPS = auditedDetails ? `
+  }else if(tag<6.5){
+    float a=atan(point.z,point.x+1e-5)*1.909859;
+    float edge=fract(a+.5)-.5;
+    float seam=1.-smoothstep(.036,.15,abs(edge));
+    float side=1.-smoothstep(.65,.92,abs(wn.y));
+    float ring=.70*(1.-smoothstep(.027,.09,abs(point.y+.28)))+
+       .48*(1.-smoothstep(.024,.08,abs(point.y-.30)));
+    float detail=side*(1.-smoothstep(.16,.65,fwidth(a)));
+    vec2 wood=vec2(point.y*.91,point.x*1.51+point.z*1.16);
+    weatheredWood(C,wn,wood,vec3(0.,1.,0.),.86);
+    C*=1.+close*(detail*(.35*(h21(vec2(floor(a+.5),3.))-.5)-.42*seam)-.40*side*ring);
+    C+=vec3(.044,.030,.017)*close*side*ring;
+    wn=normalize(wn+.34*detail*close*seam*sign(edge)*cross(wn,vec3(0.,1.,0.)));
+  }else if(tag<7.5){
+    float radius=length(point.xz), radial=radius*17.;
+    float rays=atan(point.z,point.x+1e-5)*6.047888;
+    float a=fract(radial), b=fract(rays), parity=mod(floor(radial)+floor(rays),2.);
+    float weave=mix(sin(a*3.141593),sin(b*3.141593),parity);
+    float detail=(1.-smoothstep(.23,.74,max(fwidth(radial),fwidth(rays))))*smoothstep(.055,.22,radius);
+    C*=1.+close*(detail*(.79*weave-.49)+.23*(vn(point.xz*11.)-.5));
+    C+=vec3(.085,.062,.030)*close*detail*smoothstep(.69,.98,weave);
+  }else if(tag<8.5){
+    vec3 grain=texture2D(uCc0Stone,p*2.33).rgb-.502;
+    float rope=(.61+.18*sin(point.y*56.+point.z*37.))*
+      (1.-smoothstep(.049,.13,abs(abs(point.x)-.42)));
+    C*=1.+close*(1.62*grain.r+.56*(vn(p*11.)-.5));
+    C=mix(C,vec3(.16,.104,.051),close*rope*.69);
+    wn=normalize(wn+.38*close*vec3(grain.g,0.,grain.b));
+  }else if(tag<9.5){
+    float plank=(point.x+.5)*7., edge=fract(plank+.5)-.5;
+    float seam=1.-smoothstep(.025,.14,abs(edge));
+    float detail=1.-smoothstep(.16,.58,fwidth(plank));
+    vec2 wood=vec2(point.z*1.54,point.x*3.51+point.y*.71);
+    weatheredWood(C,wn,wood,vec3(0.,0.,1.),.93);
+    C*=1.+close*detail*(.46*(h21(vec2(floor(plank+.5),19.))-.5)-.57*seam);
+    wn=normalize(wn+.43*close*detail*seam*sign(edge)*cross(wn,vec3(0.,0.,1.)));
+  }else if(tag<10.5){
+    float r=length(point.yz);
+    float wear=smoothstep(.73,.93,r);
+    float hub=1.-smoothstep(.19,.25,r);
+    float spokes=abs(cos(atan(point.z,point.y+1e-5)*4.));
+    float face=smoothstep(.57,.86,abs(wn.y)<.93?abs(point.x):0.);
+    weatheredWood(C,wn,vec2(point.z*1.04,point.y*2.10),vec3(0.,0.,1.),.81);
+    C*=1.+close*(.41*wear+.26*hub-.28*smoothstep(.35,.89,spokes)*face);
+    C+=close*vec3(.052,.036,.020)*wear;
+  }else if(tag<11.5){
+    C*=1.+close*(.19*(vn(p*3.77)-.5)+.13*(vn(p*17.2)-.5));
+  }else if(tag<12.5){
+    vec3 oxide=texture2D(uCc0Clay,p*3.15).rgb-.502;
+    C*=1.+close*(.82*oxide.r+.24*(vn(p*14.)-.5));
+  }else if(tag<13.5){
+    vec2 thread=p*27.;
+    float detail=1.-smoothstep(.23,.74,max(fwidth(thread.x),fwidth(thread.y)));
+    C*=1.+close*(.31*(vn(p*9.7)-.5)+.14*detail*cos(6.283185*thread.x)*cos(6.283185*thread.y));
+  }else{
+    vec2 roof=vec2(p.x*.81,point.y*8.+point.z*1.7);
+    vec3 bark=texture2D(uCc0Bark,roof).rgb-.502;
+    float course=point.y*13., f=fract(course);
+    float lip=(1.-smoothstep(.045,.22,f))*(1.-smoothstep(.18,.63,fwidth(course)));
+    C*=1.+close*(1.63*bark.r-.35*lip+.29*(vn(roof*.72)-.5));
+    wn=normalize(wn+.38*close*vec3(bark.g,0.,bark.b));
+  }
+` : '  }\n';
+
+const propPaint = (instanced) => everydayDetails ? `
+float tag=${instanced ? 'vPropFinish' : 'vM'};
+if(tag>.5){
+ float close=1.-smoothstep(3.,17.,distance(vW,cameraPosition));
+ if(close>.002){
+  vec3 point=vL;
+  vec2 p=abs(wn.y)>.71?point.xz:vec2(point.x+point.z,point.y);
+  if(tag<1.5){
+    vec2 uv=abs(wn.y)>.71?vec2(point.z*.75,point.x*2.6):vec2(point.y*.78,p.x*2.88);
+    ${auditedDetails ? 'weatheredWood(C,wn,uv,abs(wn.y)>.71?vec3(0.,0.,1.):vec3(0.,1.,0.),.78);' : 'C*=timberGrain(uv,1.33);'}
+    C*=1.-.17*close*(1.-smoothstep(.025,.38,point.y))*step(abs(wn.y),.72);
+  }else if(tag<2.5){
+    float u=(atan(point.z,point.x)+3.14159265)*5.092958, v=point.y*38.;
+    vec2 f=fract(vec2(u,v));
+    float nearRibs=(1.-smoothstep(.23,.77,max(fwidth(u),fwidth(v))))*close;
+    float over=mod(floor(u)+floor(v),2.);
+    float rib=mix(sin(3.14159265*f.x),sin(3.14159265*f.y),over);
+    float tone=vn(vec2(u*.52,v*.43))-.5;
+    C*=1.+.19*tone*close+nearRibs*(.58*rib-.37);
+  }else if(tag<3.5){
+    vec3 marks=texture2D(uCc0Clay,p*1.25).rgb-vec3(.502);
+    float y=point.y*56.;
+    float show=(1.-smoothstep(.18,.77,fwidth(y)))*step(abs(wn.y),.7);
+    ${auditedDetails ? `
+    float fire=vn(p*2.1)-.5;
+    C*=1.+close*(1.18*marks.r+.42*fire+.17*show*cos(6.2831853*y));
+    C+=vec3(.042,.023,.009)*close*smoothstep(.11,.45,fire);
+    wn=normalize(wn+.26*close*vec3(marks.g,0.,marks.b));
+    ` : 'C*=1.+close*(.67*marks.r+.11*show*cos(6.2831853*y));'}
+  }else if(tag<4.5){
+    vec3 rock=texture2D(uCc0Stone,p*1.36).rgb-vec3(.502);
+    C*=1.+${auditedDetails ? '1.63' : '1.40'}*close*rock.r;
+    wn=normalize(wn+${auditedDetails ? '.41' : '.25'}*close*vec3(rock.g,0.,rock.b));
+  }${auditedDetails ? 'else if(tag<5.5){' : 'else{'}
+    float grains=texture2D(uCc0Road,p*1.8).r-.502;
+    C*=1.+1.11*close*grains;
+${AUDITED_PROPS}
+ }
+}
+` : '';
+
+export function propMaterial(options, instanced = false) {
+  return dress(base(options), {
+    head: instanced ? 'attribute float iPropFinish;varying float vPropFinish;' : '',
+    move: instanced ? 'vPropFinish=iPropFinish;' : '',
+    fhead: (instanced ? 'varying float vPropFinish;' : '') +
+      (everydayDetails ? 'uniform sampler2D uCc0Wood,uCc0Clay,uCc0Stone,uCc0Road;' + TIMBER_HEAD : '') +
+      (auditedDetails ? 'uniform sampler2D uCc0Bark;' + WEATHERED_WOOD : ''),
+    paint: propPaint(instanced),
+  });
+}
 
 /* 素材：物の種類ごとに1つ。光・霞・かがり火は dress() が全部に同じように着せる */
 // 瓦の列・垂木・板目・土壁の染みは、形ではなくここで描く。遠くなると自動で平均の色に溶ける
 export const SURFACE = `
 vec2 Q=abs(wn.y)>.97?vW.xz:vec2(abs(wn.x)>abs(wn.z)?vW.z:vW.x,vH/max(.25,length(wn.xz))); // 都の建物は東西南北にそろっているので、位置から模様の向きが決まる
 float M=vM;vec3 ax=abs(wn.x)>abs(wn.z)?vec3(0.,0.,1.):vec3(1.,0.,0.);if(M>12.5&&M<14.5){ax=M<13.5?vec3(1.,0.,0.):vec3(0.,0.,1.);Q.x=dot(vW,ax);M=1.;} // 隅のねじれた面は、列の向きを焼き込みの番号で決める
+${everydayDetails ? 'vec3 rawColor=C;' : ''}
 C=pow(C,vec3(2.2)); // タイルの色は画面の色（sRGB）で入っている
 float px=max(fwidth(Q.x),1e-5),py=max(fwidth(Q.y),1e-5);float g1=fbm(vW.xz*.9+vW.y*.7);
 if(M>.5&&M<1.5){
@@ -17,16 +331,46 @@ else{float u=Q.x/.30,a=fract(u)-.5,q=a/.29,m=abs(q),k=1.-smoothstep(.12,.42,px/.
 float lean=mix((abs(a)-.5)*-2.2*sign(a)*-1.,q*1.25,up),foot=mix(.42+.45*smoothstep(1.,1.55,m),.98-.40*q*q*q*q,up);
 float ky=1.-smoothstep(.06,.22,py/.36),jr=fract(Q.y/.36),jf=fract(Q.y/.18);float row=mix(.72+.28*smoothstep(0.,.35,jf),.78+.22*smoothstep(0.,.05,min(jr,1.-jr)),up);
 C*=mix(.74,foot,k)*mix(.95,row,k*ky);C*=.91+.18*mix(.5,h21(vec2(floor(u),floor(Q.y/.36))),k*ky);C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);
-wn=normalize(wn+ax*lean*k);}}
+wn=normalize(wn+ax*lean*k);${TILE_FINISH}}}
 else if(M<2.5&&M>1.5&&wn.y<-.30){ // 檜皮の裏の野地板。柱から張り出す垂木は joinery.js の立体。
  C=vec3(.163,.092,.055)*(.88+.21*vn(vW.xz*2.6)); }
-else if(M<2.5&&M>1.5){float k=1.-smoothstep(.3,1.,py/.12);C*=.72+.55*g1;C*=mix(1.,.82+.3*fract(Q.y/.12),k);}
-else if(M<3.5&&M>2.5){float u=Q.x/.42,k=1.-smoothstep(.3,1.,px/.42);float id=h21(vec2(floor(u),floor(Q.y/1.8)+floor(vW.x/9.)*7.));C*=mix(.95,.68+.55*id,k)*(.80+.30*h21(floor(vW.xz/9.)))*(.8+.4*g1);C*=mix(1.,smoothstep(0.,.07,fract(u))*.5+.5,k);}
-else if(M<4.5&&M>3.5){float u=Q.x/.42,k=1.-smoothstep(.25,.8,px/.42);C*=mix(.55,step(.45,fract(u))*.75+.22,k);}
-else if(M<5.5&&M>4.5){C*=.80+.36*fbm(vW.xz*.6+vW.y*vec2(1.7,.9));C*=mix(.62,1.,smoothstep(-.2,1.5,vH));}
-else if(M<6.5&&M>5.5){float u=Q.x/.26,k=1.-smoothstep(.3,1.,px/.26);C*=mix(.85,.62+.5*h21(vec2(floor(u),floor(vW.y))),k);}
-else if(M<7.5&&M>6.5){vec2 q=Q/vec2(1.1,.5);q.x+=.5*mod(floor(q.y),2.);float k=1.-smoothstep(.2,.7,px);vec2 e=fract(q);C*=mix(.9,(.74+.4*h21(floor(q)))*smoothstep(0.,.06,e.x)*smoothstep(0.,.1,e.y)*.9+.1,k)*(.8+.4*g1);}
-else if(M>7.5&&M<8.5){float n=vn(vW.xz*1.7+uT*.3)+vn(vW.xz*3.1-uT*.4);vec3 v=normalize(cameraPosition-vW);wn=normalize(vec3((n-1.)*.10,1.,(vn(vW.zx*2.3+uT*.35)-.5)*.14));C=vec3(.018,.04,.038);glow=mix(uZen,uHaze,.55)*mix(.10,.62,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,wn),uSun),0.),90.)*.8;}
+else if(M<2.5&&M>1.5){
+ C*=.72+.55*g1;
+ ${cityDetails
+   ? 'barkRoof(C,wn,vec2(Q.x,vW.y),ax);'
+   : 'float k=1.-smoothstep(.3,1.,py/.12);C*=mix(1.,.82+.3*fract(Q.y/.12),k);'}
+}
+else if(M<3.5&&M>2.5){
+ float u=Q.x/.42,k=1.-smoothstep(.3,1.,px/.42);
+ float id=h21(vec2(floor(u),floor(Q.y/1.8)+floor(vW.x/9.)*7.));
+ C*=mix(.95,.68+.55*id,k)*(.80+.30*h21(floor(vW.xz/9.)))*(.8+.4*g1);
+ C*=mix(1.,smoothstep(0.,.07,fract(u))*.5+.5,k);
+ ${everydayDetails ? 'C*=timberGrain(vec2(Q.y*.66,Q.x*2.31),.87);' : ''}
+}
+else if(M<4.5&&M>3.5){
+ float u=Q.x/.42,k=1.-smoothstep(.25,.8,px/.42);
+ C*=mix(.55,step(.45,fract(u))*.75+.22,k);
+ ${everydayDetails ? 'C*=timberGrain(vec2(Q.y*.63,Q.x*2.53),.72);' : ''}
+}
+else if(M<5.5&&M>4.5){C*=.80+.36*fbm(vW.xz*.6+vW.y*vec2(1.7,.9));C*=mix(.62,1.,smoothstep(-.2,1.5,vH));${architectureMaterials ? 'if(abs(wn.y)<.5)plasterGrain(C,wn,Q,ax,1.);' : ''}}
+else if(M<6.5&&M>5.5){
+ float u=Q.x/.26,k=1.-smoothstep(.3,1.,px/.26);
+ C*=mix(.85,.62+.5*h21(vec2(floor(u),floor(vW.y))),k);
+ ${everydayDetails ? `
+ float seam=min(fract(u),1.-fract(u));
+ C*=1.-.16*k*(1.-smoothstep(.012,.073,seam));
+ C*=timberGrain(vec2(vW.y*.73,Q.x*2.48),1.21);` : ''}
+}
+else if(M<7.5&&M>6.5){
+ vec2 q=Q/vec2(1.1,.5);
+ q.x+=.5*mod(floor(q.y),2.);
+ float k=1.-smoothstep(.2,.7,px);
+ vec2 e=fract(q);
+ C*=mix(.9,(.74+.4*h21(floor(q)))*smoothstep(0.,.06,e.x)*smoothstep(0.,.1,e.y)*.9+.1,k)*(.8+.4*g1);
+ ${everydayDetails ? 'stoneSurface(C,wn,Q,ax,.74);' : ''}
+}
+else if(M>7.5&&M<8.5){float n=vn(vW.xz*1.7+uT*.3)+vn(vW.xz*3.1-uT*.4);vec3 v=normalize(cameraPosition-vW);wn=normalize(vec3((n-1.)*.10,1.,(vn(vW.zx*2.3+uT*.35)-.5)*.14));C=vec3(.018,.04,.038);glow=mix(uZen,uHaze,.55)*mix(.10,.62,pow(1.-max(v.y,0.),4.))+uSunC*pow(max(dot(reflect(-v,wn),uSun),0.),90.)*.8;
+${cityDetails ? 'canalSurface(C,wn,glow);' : ''}}
 else if(abs(M-${finish.boardsX}.)<.5 || abs(M-${finish.boardsZ}.)<.5 || abs(M-${finish.edge}.)<.5){ // 使い込んだ床板。q.x が繊維方向、q.y が板幅。
  vec2 q=abs(M-${finish.edge}.)<.5 ? Q : (abs(M-${finish.boardsX}.)<.5 ? vW.xz : vW.zx);
  float row=floor(q.y/.265), along=q.x+2.7*h21(vec2(row,3.)), board=floor(along/4.65);
@@ -34,9 +378,17 @@ else if(abs(M-${finish.boardsX}.)<.5 || abs(M-${finish.boardsZ}.)<.5 || abs(M-${
  vec2 blur=clamp(fwidth(q)*.60,vec2(.001),vec2(.24,.09));
  vec2 seam=1.-smoothstep(vec2(.005)-blur,vec2(.005)+blur,joint);
  seam*=1.-smoothstep(vec2(.10,.045),vec2(.35,.15),fwidth(q));
- float pick=h21(vec2(board,row)), grain=vn(vec2(q.x*.85,q.y*39.+2.4*vn(q*vec2(.55,3.))));
- float detail=1.-smoothstep(.012,.065,fwidth(q.y));
+ float pick=mix(h21(vec2(board,row)),.5,smoothstep(.065,.22,fwidth(q.y)));
+ float detail=1.-smoothstep(.009,.032,fwidth(q.y));
+ float grain=detail>.001 ? vn(vec2(q.x*.85,q.y*39.+2.4*vn(q*vec2(.55,3.)))) : .5;
  C=vec3(.155,.081,.048)*(.84+.29*pick+.11*detail*(2.*grain-1.))*(1.-.38*max(seam.x,seam.y));
+ ${localMaterials ? `
+ float woodDetail=1.-smoothstep(4.,34.,length(vW-cameraPosition));
+ if(woodDetail>.001){
+   vec2 grainUv=vec2(q.x*.52+pick*3.71, q.y*.95+pick*.31);
+   float photoGrain=texture2D(uCc0Wood,grainUv).r-.502;
+   C*=1.+1.50*photoGrain*woodDetail;
+ }` : ''}
 }
 else if(abs(M-${finish.paving}.)<.5){ // 官衙の石敷き。薄い目地と、石ごとのごく小さな色差。
  vec2 size=vec2(.89,.56); float course=floor(vW.z/size.y);
@@ -45,9 +397,11 @@ else if(abs(M-${finish.paving}.)<.5){ // 官衙の石敷き。薄い目地と、
  vec2 joint=(1.-smoothstep(vec2(.009)-aa,vec2(.009)+aa,e))*(1.-smoothstep(.08,.27,fwidth(vW.xz)));
  float slab=h21(floor(q)), grit=vn(vW.xz*16.)-.5;
  C*=vec3(.96,.99,1.035)*(.86+.18*slab+.15*grit*(1.-smoothstep(.018,.10,max(px,py))))*(1.-.39*max(joint.x,joint.y));
+ ${cityDetails ? 'stoneSurface(C,wn,vW.xz,vec3(1.,0.,0.),.69);' : ''}
 }
 else if(abs(M-${finish.plaster}.)<.5){ // 朱の組物の奥へ引いた、温かい白の壁。
  C=vec3(.84,.785,.676)*(.94+.11*vn(Q*1.3));
+ ${architectureMaterials ? 'plasterGrain(C,wn,Q,ax,.68);' : ''}
 }
 else if(abs(M-${finish.grille}.)<.5){ // 連子の奥の横桟。縦桟は焼成済みの立体にある。
  float course=vW.y/.30, d=abs(fract(course+.5)-.5)*.30, aa=clamp(fwidth(vW.y)*.55,.001,.06);
@@ -67,22 +421,53 @@ else if(M>15.5){ // 不ぞろいな石積み（今の版の heianStoneRubbleText
  float e=(b-a)*.5,aa=.02+max(px,py),t=.74+.52*h21(near+11.9);
  vec3 stone=vec3(1.04,1.01+.03*h21(near+7.7),.95)*t*(.90+.2*vn(Q*19.))*(1.-.28*(1.-smoothstep(.0,.14,e)))*(1.-.12*clamp(-at.y,0.,1.));
  C*=mix(vec3(.86),mix(vec3(.30,.28,.25),stone,smoothstep(.03-aa*.5,.03+aa,e)),k)*(.84+.32*g1);
- wn=normalize(wn+(ax*at.x+vec3(0.,at.y,0.))*(1.-smoothstep(.02,.20,e))*.9*k);} // 石の角は丸い
+ wn=normalize(wn+(ax*at.x+vec3(0.,at.y,0.))*(1.-smoothstep(.02,.20,e))*.9*k);
+ ${cityDetails ? `
+ stoneSurface(C,wn,Q,ax,.93*smoothstep(.025,.18,e));
+ float wetDetail=1.-smoothstep(12.,55.,distance(vW,cameraPosition));
+ if(wetDetail>.002){
+   float bank=1.-smoothstep(.22,2.36,abs(canalEdge(vW.xz).x));
+   float wet=bank*wetDetail*(1.-smoothstep(-.73,.05,vH));
+   C*=mix(vec3(1.),vec3(.66,.73,.70),wet*.70);
+ }` : ''}
+} // 石の角は丸い
 else if(M>14.5){ // 庶民の長屋の壁（今の版の heianRowWallPatch と同じ段）: 下から土台の石（25cm）→ 下見板（縦板・幅34cm）→ 土壁（むらと雨だれ）。柱は約2.2mおき、貫は板と土壁の境
  if(abs(wn.y)<.5){float u=Q.x,h=vH,sd=h21(floor(vW.xz/5.7)),bl=1.0+.25*sd,px2=1.-smoothstep(.3,1.,px/.34);
   float n1=vn(vec2(u*2.2,h*2.2)),n2=vn(vec2(u*11.,h*5.)),st=vn(vec2(u*7.,h*.4+sd*9.));
   vec3 plaster=vec3(.92+.16*n1-.06*n2-.10*st)*(1.-.12*(1.-smoothstep(bl,bl+.5,h)))*(1.-.18*smoothstep(2.2,2.8,h));
+  ${architectureMaterials ? 'plasterGrain(plaster,wn,vec2(u,h),ax,smoothstep(bl-.03,bl+.03,h));' : ''}
   float bi=floor(u/.34),bf=fract(u/.34);vec3 boards=vec3(.80,.66,.50)*(.62+.16*h21(vec2(bi,sd*17.)))*(.9+.14*vn(vec2(u*22.,h*1.2+bi)));boards*=mix(1.,.55+.45*step(.06,bf),px2);
+  ${everydayDetails ? 'boards*=timberGrain(vec2(h*.76,u*2.82),1.53);' : ''}
   float si=floor(u/.52),sf=fract(u/.52);vec3 stone=vec3(.50,.48,.44)*(.7+.35*h21(vec2(si,sd*23.)))*(.8+.2*step(.05,sf));
   vec3 wf=mix(plaster,boards,step(.26,h)*(1.-step(bl,h)));wf=mix(wf,stone,1.-step(.26,h));
   float dp=abs(fract(u/2.2+sd)-.5)*2.2,post=(1.-step(.06,dp))*step(.26,h),beam=(1.-step(.05,abs(h-bl)))*step(.26,h);
-  wf=mix(wf,vec3(.40,.31,.23)*(.9+.2*vn(vec2(h*6.,u*3.))),clamp(post+beam,0.,1.)*px2);
+  vec3 frame=vec3(.40,.31,.23)*(.9+.2*vn(vec2(h*6.,u*3.)));
+  ${everydayDetails ? 'vec2 grainAxes=post>beam ? vec2(h,u) : vec2(u,h);frame*=timberGrain(grainAxes*vec2(.72,2.94),1.17);' : ''}
+  wf=mix(wf,frame,clamp(post+beam,0.,1.)*px2);
   C*=mix(vec3(.95),wf,px2*.9+.1);} else C*=.85;}
 else if(M>11.5){C=mix(C*.62*(.78+.5*g1),vec3(.105,.055,.035)*(.8+.4*g1),1.-smoothstep(${(EAVES.reach * 0.8).toFixed(1)},${(EAVES.reach * 0.96).toFixed(1)},length(vW-cameraPosition)));} // 茅負（軒の板）。瓦の端は eaves.js が置く。それが見えない遠さでは瓦の色
 else if(M>10.5){C*=.80+.45*g1;}
 else if(M>9.5){float v=abs(wn.y)<.6?1.:0.,k=v*(1.-smoothstep(.1,.5,px/.30));float j=fract(Q.x/.30+.5*mod(floor(Q.y/.08),2.));C*=(.80+.45*g1)*mix(1.,(.93+.12*h21(vec2(floor(Q.x/.30),floor(Q.y/.08))))*(.84+.16*smoothstep(0.,.05,min(j,1.-j))),k);} // 熨斗瓦の継ぎ目
 else if(M>8.5){C=mix(vec3(.38,.305,.20),vec3(.20,.21,.085),smoothstep(.35,.9,g1)*.3);}
-if(uNight>.05&&M>4.5&&M<5.5){float on=step(.90,h21(floor(vW.xz/9.)));vec2 q=vec2(fract(Q.x/9.)*9.-4.5,Q.y-1.2);glow+=vec3(1.,.46,.14)*on*uNight*exp(-dot(q,q)*.9)*.5;}`;
+${roomAndOx ? `
+ // 山吹殿の南側一間。柱には縦、軒裏の板と垂木には長手の木目を通す。
+ if(vW.x>1602.72&&vW.x<1606.03&&vW.z>922.3&&vW.z<927.18){
+   bool column=M<.5&&abs(wn.y)<.48&&(abs(vW.x-1602.85)<.23||abs(vW.x-1605.86)<.23)&&abs(vW.z-926.77)<.23;
+   bool ceiling=wn.y<-.27&&vH>2.35&&M<6.5;
+   if(column||ceiling){
+     float closeWood=1.-smoothstep(5.,19.,distance(cameraPosition,vW));
+     vec2 woodUv=column?vec2(vW.y*.71,Q.x*2.45):vec2(vW.z*.76,vW.x*1.86);
+     float wood=texture2D(uCc0Wood,woodUv).r-.502;
+     C*=1.+wood*closeWood*.88;
+     if(column)C*=mix(.79,1.,smoothstep(0.,.64,vH-1.5));
+   }
+ }` : ''}
+${auditedDetails ? 'if(M<.5&&!plainTimber(C,rawColor,wn,Q))auditedArchitecture(C,wn,rawColor,Q,ax);'
+  : everydayDetails ? 'if(M<.5)plainTimber(C,rawColor,wn,Q);' : ''}
+if(uNight>.05&&M>4.5&&M<5.5){float on=step(.90,h21(floor(vW.xz/9.)));vec2 q=vec2(fract(Q.x/9.)*9.-4.5,Q.y-1.2);glow+=vec3(1.,.46,.14)*on*uNight*exp(-dot(q,q)*.9)*.5;}
+ // 軒裏へ地面から届く弱い反射光。朝夕の低い日は軒裏への回り込みも弱い。
+ float bounce=max(-wn.y,0.)*smoothstep(.03,.56,uSun.y)*(1.-.74*uCloud);
+ glow+=.095*C*vec3(1.,.89,.75)*uSunC*bounce*(1.-smoothstep(0.,.55,uNight));`;
 // 瓦当の文様。軒丸瓦は蓮華文、軒平瓦は唐草文。高さで返し、影の向きに使う
 const CREST = `
 float lotus(vec2 p){float r=length(p),a=atan(p.y,p.x),h=smoothstep(.86,.92,r);
@@ -97,15 +482,19 @@ export const AJIRO = 'vec2 t=vQ*8.,e=fract(t),c=floor(t);float k=1.-smoothstep(.
 export const HI_HEAD = 'uniform vec4 uHi[6];',
   HI = 'if(uNight>.05)for(int i=0;i<6;i++){vec3 e=uHi[i].xyz-vW;float d=length(e);if(d<9.)glow+=C*vec3(1.,.5,.19)*uHi[i].w*(1.-smoothstep(3.,9.,d))/(1.+d*d*.45)*(.35+.65*max(0.,dot(wn,e/d)));}';
 export const MAT = {
-  建物: dress(base({ side: 2 }), { paint: SURFACE, tile: true }),
-  小物: dress(base()),
+  建物: dress(base({ side: 2 }), {
+    paint: SURFACE, tile: true,
+    fhead: (localMaterials ? 'uniform sampler2D uCc0Wood;' : '') + PLASTER_GRAIN + TILE_GRAIN + CITY_FINISH_HEAD + TIMBER_HEAD + PLAIN_TIMBER_HEAD + WEATHERED_WOOD + AUDITED_ARCHITECTURE,
+  }),
+  小物: propMaterial(),
+  配置小物: auditedDetails ? propMaterial(undefined, true) : null,
   // 丸瓦の列。iS=[軒からの距離, 線分の長さ]。36cm ごとの継ぎ目を描く
   丸瓦: dress(base(), {
     head: 'attribute vec2 iS;varying float vR;uniform vec3 uEye;',
-    fhead: 'varying float vR;',
+    fhead: 'varying float vR;' + TILE_GRAIN,
     // 描く距離の端では、少しずつ瓦の面から出てくる（一度に出ると、歩くたびに屋根の模様が動いて見えた）
     move: 'float rk=1.-smoothstep('+(EAVES.reach*.62).toFixed(1)+','+(EAVES.reach-1).toFixed(1)+',distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye));P.xy*=vec2(.35+.65*rk,rk);P.y-=.05*(1.-rk);I=iS.x+iS.y*P.z;vR=dot(instanceMatrix[3].xz,instanceMatrix[0].xz)/.30;',
-    paint: `float g1=fbm(vW.xz*.9+vW.y*.7),j=fract(vI/.36),k=1.-smoothstep(.05,.2,fwidth(vI));C*=.91+.18*mix(.5,h21(vec2(floor(vI/.36),floor(vR))),k);C*=mix(.96,.74+.24*smoothstep(0.,.05,min(j,1.-j)),k);C*=mix(.55,1.,smoothstep(-.01,.06,vL.y));C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);`,
+    paint: `float g1=fbm(vW.xz*.9+vW.y*.7),j=fract(vI/.36),k=1.-smoothstep(.05,.2,fwidth(vI));C*=.91+.18*mix(.5,h21(vec2(floor(vI/.36),floor(vR))),k);C*=mix(.96,.74+.24*smoothstep(0.,.05,min(j,1.-j)),k);C*=mix(.55,1.,smoothstep(-.01,.06,vL.y));C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);${TILE_FINISH}`,
   }),
   瓦当: dress(base({ side: 2 }), {
     fhead: CREST,

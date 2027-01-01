@@ -149,7 +149,8 @@ async function read(kind) {
 if(bu>.003){r0=mix(r0,texelFetch(uPose,ivec2(b0+3,0),0),bu);r1=mix(r1,texelFetch(uPose,ivec2(b0+4,0),0),bu);r2=mix(r2,texelFetch(uPose,ivec2(b0+5,0),0),bu);}
 P=vec3(dot(r0,p4),dot(r1,p4),dot(r2,p4));objectNormal=normalize(vec3(dot(r0.xyz,objectNormal),dot(r1.xyz,objectNormal),dot(r2.xyz,objectNormal))+vec3(0.,1e-5,0.));`,
       paint: `C*=C;${kind === 'mari' ? PAINT : kind === 'kumo' ? kumoPaint(H.bones) : ''}C*=.82;vec3 v0=normalize(cameraPosition-vW);float sp=max(dot(wn,normalize(v0+uSun)),0.);
-${METER(GAUGE[kind] || GAUGE.mari)}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.25*sin(uT*2.4))+vec3(1.,.42,.16)*uNight*1.1:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.53,.16)*vM*uNight*.75+C*vec3(1.,.8,.62)*.05*(1.-uNight)+uSunC*(pow(sp,${kind === 'tin' ? '26.)*.30' : '70.)*.22'});`,
+float sunGloss=smoothstep(.045,.47,dot(wn,uSun))*(1.-.84*uCloud)*(1.-.8*uNight);
+${METER(GAUGE[kind] || GAUGE.mari)}glow=vM>8.?C*.85:vM>6.5?meter:vM>5.5?C*(.55+.25*sin(uT*2.4))+vec3(1.,.42,.16)*uNight*1.1:vM>3.5?C*(.4+1.3*uNight):vM>2.5?C*(.15+1.6*uNight):C*vec3(1.,.53,.16)*vM*uNight*.75+uSunC*sunGloss*(pow(sp,${kind === 'tin' ? '30.)*.13' : '70.)*.11'});`,
       uni,
     }),
     mesh = new THREE.Mesh(g, mat);

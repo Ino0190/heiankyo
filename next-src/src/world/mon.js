@@ -1,5 +1,6 @@
 import { THREE, abs, gunzip } from '../core/core.js';
-import { MAT } from '../presentation/materials.js';
+import { MAT, PROP_FINISH } from '../presentation/materials.js';
+import { everydayDetails } from '../presentation/cc0-textures.js';
 import { scene } from '../presentation/scatter.js';
 import * as clock from '../environment/clock.js';
 import { patch, unpatch } from './solid.js';
@@ -17,7 +18,7 @@ export async function load() {
     q = new THREE.InterleavedBuffer(a, 9);
   blocks = d.blocks;
   ['position', 'normal', 'color'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(q, 3, i * 3)));
-  g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(a.length / 9), 1));
+  g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(a.length / 9).fill(everydayDetails ? PROP_FINISH.timber : 0), 1));
   mesh = new THREE.InstancedMesh(g, MAT.小物, 1);
   mesh.setMatrixAt(0, new THREE.Matrix4());
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3).fill(1), 3);

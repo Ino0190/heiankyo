@@ -4,6 +4,9 @@ import { PERSON } from '../core/ledger.js';
 import { U } from '../environment/air.js';
 import * as clock from '../environment/clock.js';
 import { scene } from '../presentation/scatter.js';
+import { propMaterial } from '../presentation/materials.js';
+import { PROP_FINISH } from '../presentation/prop-finishes.js';
+import { auditedDetails } from '../presentation/cc0-textures.js';
 import { bodies, childShape, courtShape, nearShape, variants, standY, ROBES, dancing } from './body.js';
 import { person } from './people.js';
 import { near as named } from './cast.js';
@@ -90,23 +93,27 @@ function build() {
     for (const m of [...pools[t].near, pools[t].far]) (m.frustumCulled = false), (m.count = 0);
     pools[t].far.castShadow = false;
   }
+  const { timber, bucket, sack, soil, metal, pottery } = PROP_FINISH;
   const T = {
       broom: [join([new THREE.CylinderGeometry(0.014, 0.014, 1.25, 6).translate(0, 0.75, 0), 0x9a7a4a], [new THREE.CylinderGeometry(0.03, 0.12, 0.38, 9).translate(0, 0.17, 0), 0x7d6234])],
       spear: [join([new THREE.CylinderGeometry(0.016, 0.016, 2.5, 6).rotateX(PI / 2), 0x5a3a22], [new THREE.ConeGeometry(0.035, 0.26, 4).rotateX(PI / 2).translate(0, 0, 1.36), 0x8f979c])],
       mallet: [join([new THREE.CylinderGeometry(0.014, 0.014, 0.34, 6).translate(0, 0.1, 0), 0x9a7a4a], [new THREE.CylinderGeometry(0.05, 0.05, 0.17, 10).rotateX(PI / 2).translate(0, 0.29, 0), 0x6d4a2a])],
-      tub: [join([new THREE.CylinderGeometry(0.3, 0.26, 0.2, 18, 1, true).translate(0, 0.1, 0), 0x8a6238], [new THREE.CircleGeometry(0.28, 18).rotateX(-PI / 2).translate(0, 0.14, 0), 0x3f6b86], [new THREE.SphereGeometry(0.14, 10, 6).scale(1.2, 0.5, 0.9).translate(0.04, 0.17, 0), 0xd8cfb8])],
-      pail: [join([new THREE.CylinderGeometry(0.15, 0.125, 0.24, 14).translate(0, 0.12, 0), 0x8a6238], [new THREE.TorusGeometry(0.14, 0.008, 5, 16, PI).translate(0, 0.24, 0), 0x4a3420])],
-      sack: [join([new THREE.CylinderGeometry(0.17, 0.17, 0.58, 12).rotateZ(PI / 2), 0xb79a5a], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(-0.15, 0, 0), 0x6e5a34], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(0.15, 0, 0), 0x6e5a34])],
-      beam: [join([new THREE.BoxGeometry(0.14, 0.14, 2.6), 0xa9824c])],
-      desk: [join([new THREE.BoxGeometry(0.72, 0.035, 0.36).translate(0, 0.27, 0), 0x6d4526], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(-0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(0.31, 0.13, 0), 0x5a371e], [new THREE.BoxGeometry(0.34, 0.006, 0.24).translate(-0.05, 0.291, 0), 0xefe8d6], [new THREE.BoxGeometry(0.09, 0.02, 0.12).translate(0.24, 0.297, 0), 0x25211f])],
+      tub: [join([new THREE.CylinderGeometry(0.3, 0.26, 0.2, 18, 1, true).translate(0, 0.1, 0), 0x8a6238, bucket], [new THREE.CircleGeometry(0.28, 18).rotateX(-PI / 2).translate(0, 0.14, 0), 0x3f6b86], [new THREE.SphereGeometry(0.14, 10, 6).scale(1.2, 0.5, 0.9).translate(0.04, 0.17, 0), 0xd8cfb8])],
+      pail: [join([new THREE.CylinderGeometry(0.15, 0.125, 0.24, 14).translate(0, 0.12, 0), 0x8a6238, bucket], [new THREE.TorusGeometry(0.14, 0.008, 5, 16, PI).translate(0, 0.24, 0), 0x4a3420, metal])],
+      sack: [join([new THREE.CylinderGeometry(0.17, 0.17, 0.58, 12).rotateZ(PI / 2), 0xb79a5a, sack], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(-0.15, 0, 0), 0x6e5a34, sack], [new THREE.TorusGeometry(0.173, 0.012, 5, 14).rotateY(PI / 2).translate(0.15, 0, 0), 0x6e5a34, sack])],
+      beam: [join([new THREE.BoxGeometry(0.14, 0.14, 2.6), 0xa9824c, timber])],
+      desk: [join([new THREE.BoxGeometry(0.72, 0.035, 0.36).translate(0, 0.27, 0), 0x6d4526, timber], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(-0.31, 0.13, 0), 0x5a371e, timber], [new THREE.BoxGeometry(0.03, 0.26, 0.32).translate(0.31, 0.13, 0), 0x5a371e, timber], [new THREE.BoxGeometry(0.34, 0.006, 0.24).translate(-0.05, 0.291, 0), 0xefe8d6], [new THREE.BoxGeometry(0.09, 0.02, 0.12).translate(0.24, 0.297, 0), 0x25211f])],
       yumi: [yumi()],
       // 土の竈と鍋：口に火が見える
-      kama: [join([new THREE.CylinderGeometry(0.27, 0.34, 0.42, 22).scale(1, 1, 0.85).translate(0, 0.21, 0), 0x8a6f56], [new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20).translate(0, 0.43, 0), 0x2a2420], [new THREE.SphereGeometry(0.2, 20, 8, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.5, 0), 0x241f1c], [new THREE.CylinderGeometry(0.215, 0.2, 0.05, 20, 1, true).translate(0, 0.51, 0), 0x3a322c], [new THREE.CircleGeometry(0.18, 20).rotateX(-PI / 2).translate(0, 0.505, 0), 0xd8cfb6], [new THREE.CircleGeometry(0.11, 14, 0, PI).rotateY(PI).translate(0, 0.02, -0.283), 0x1a100c], [new THREE.CircleGeometry(0.07, 12, 0, PI).rotateY(PI).translate(0, 0.02, -0.29), 0xe07a2a])],
-      bowl: [join([new THREE.SphereGeometry(0.075, 12, 6, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.07, 0), 0x6e2a1c], [new THREE.CircleGeometry(0.07, 12).rotateX(-PI / 2).translate(0, 0.065, 0), 0xefe6d0])],
+      kama: [join([new THREE.CylinderGeometry(0.27, 0.34, 0.42, 22).scale(1, 1, 0.85).translate(0, 0.21, 0), 0x8a6f56, soil], [new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20).translate(0, 0.43, 0), 0x2a2420, metal], [new THREE.SphereGeometry(0.2, 20, 8, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.5, 0), 0x241f1c, metal], [new THREE.CylinderGeometry(0.215, 0.2, 0.05, 20, 1, true).translate(0, 0.51, 0), 0x3a322c, metal], [new THREE.CircleGeometry(0.18, 20).rotateX(-PI / 2).translate(0, 0.505, 0), 0xd8cfb6], [new THREE.CircleGeometry(0.11, 14, 0, PI).rotateY(PI).translate(0, 0.02, -0.283), 0x1a100c], [new THREE.CircleGeometry(0.07, 12, 0, PI).rotateY(PI).translate(0, 0.02, -0.29), 0xe07a2a])],
+      bowl: [join([new THREE.SphereGeometry(0.075, 12, 6, 0, PI * 2, PI / 2, PI / 2).translate(0, 0.07, 0), 0x6e2a1c, pottery], [new THREE.CircleGeometry(0.07, 12).rotateX(-PI / 2).translate(0, 0.065, 0), 0xefe6d0])],
     };
   tools = {};
   for (const k in T) {
-    const m = new THREE.InstancedMesh(T[k][0], new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 24);
+    const geometry = T[k][0];
+    const material = geometry.hasAttribute('aM') ? propMaterial({ side: THREE.DoubleSide })
+      : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const m = new THREE.InstancedMesh(geometry, material, 24);
     m.frustumCulled = false;
     m.castShadow = true;
     m.count = 0;
@@ -143,14 +150,19 @@ function yumi() {
 }
 export function join(...parts) {
   const v = { position: [], normal: [], color: [] };
-  for (const [g, hex] of parts) {
+  const finishes = auditedDetails && parts.some(([, , tag]) => tag) ? [] : null;
+  for (const [g, hex, tag = 0] of parts) {
     const n = g.index ? g.toNonIndexed() : g,
       c = new THREE.Color(hex);
     for (const k of ['position', 'normal']) v[k].push(...n.attributes[k].array);
-    for (let i = 0; i < n.attributes.position.count; i++) v.color.push(c.r, c.g, c.b);
+    for (let i = 0; i < n.attributes.position.count; i++) {
+      v.color.push(c.r, c.g, c.b);
+      if (finishes) finishes.push(tag);
+    }
   }
   const g = new THREE.BufferGeometry();
   for (const k in v) g.setAttribute(k, new THREE.Float32BufferAttribute(v[k], 3));
+  if (finishes) g.setAttribute('aM', new THREE.Float32BufferAttribute(finishes, 1));
   return g;
 }
 const works = (o, h, rain) => (!rain || o.J[3]) && o.h.some(([a, b]) => h >= a + o.shift && h < b + o.shift);

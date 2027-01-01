@@ -2,6 +2,8 @@ import { THREE, hypot, floor } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import { Y } from './terrain.js';
 import { MAT } from '../presentation/materials.js';
+import { namedPropFinish, placementFinish, PROP_FINISH } from '../presentation/prop-finishes.js';
+import { everydayDetails, auditedDetails } from '../presentation/cc0-textures.js';
 import { scene } from '../presentation/scatter.js';
 import * as clock from '../environment/clock.js';
 /* 暮らしの小物（竈まわりの箱・薪・灰壺・籠・空地の積み物）と牛舎の牛。今の版の置き場所のまま（tools/bake_props.mjs → data/q_a_b.gz）。
@@ -19,6 +21,25 @@ const cells = new Map(), // 'a_b' → 読み終えた並び（Uint8Array）か n
   Q = new THREE.Quaternion(),
   Z = new THREE.Vector3(),
   C = new THREE.Color();
+function finishOf(shape) {
+  const { name, kind } = shape;
+  if (kind === 'basket') return PROP_FINISH.basket;
+  if (kind === 'iwa' || /石の台|小石|祠基壇/.test(name)) return PROP_FINISH.stone;
+  if (/土器/.test(name)) return PROP_FINISH.pottery;
+  if (kind === 'gomi') return PROP_FINISH.soil;
+  if (kind === 'box' || kind === 'ningyo' || /板の小屋|扉|祠柱|機屋|小物（箱）/.test(name))
+    return PROP_FINISH.timber;
+  return auditedDetails ? namedPropFinish(name, kind) : 0;
+}
+
+function meshFor(geometry, material, capacity) {
+  const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
+  if (material === MAT.配置小物)
+    geometry.setAttribute('iPropFinish', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage));
+  return mesh;
+}
+
 export async function load() {
   S = JSON.parse(new TextDecoder().decode(await gunzip('props.json.gz')));
   have = new Set(S.tiles);
@@ -33,9 +54,11 @@ export async function load() {
     }
     const n = g.attributes.position.count;
     g.setAttribute('color', new THREE.Float32BufferAttribute((!ball && s.c) || new Float32Array(n * 3).fill(1), 3));
-    g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
-    const m = new THREE.InstancedMesh(g, MAT.小物, 256);
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(256 * 3).fill(1), 3);
+    const tag = everydayDetails ? finishOf(s) : 0;
+    const perPlacement = auditedDetails && tag === 0 && s.kind !== 'cow';
+    g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(n).fill(tag), 1));
+    const m = meshFor(g, perPlacement ? MAT.配置小物 : MAT.小物, 256);
+    if (perPlacement) m.userData.finishKind = s.kind === 'niguruma' ? 'niguruma/' + (ball ? 'sphere' : 'box') : s.kind;
     m.count = 0;
     m.castShadow = !s.flat;
     m.receiveShadow = true;
@@ -51,11 +74,12 @@ const grow = (i, need) => {
   const o = meshes[i];
   if (need <= o.instanceMatrix.count) return o;
   const cap = Math.ceil(need * 1.5),
-    m = new THREE.InstancedMesh(o.geometry, o.material, cap);
-  m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
+    geometry = o.material === MAT.配置小物 ? o.geometry.clone() : o.geometry,
+    m = meshFor(geometry, o.material, cap);
   Object.assign(m, { castShadow: o.castShadow, receiveShadow: true, frustumCulled: false, matrixAutoUpdate: false });
-  m.userData.far = o.userData.far;
+  m.userData = o.userData;
   scene.remove(o);
+  if (geometry !== o.geometry) o.geometry.dispose();
   o.dispose();
   scene.add(m);
   return (meshes[i] = m);
@@ -142,7 +166,7 @@ export function tick(eye) {
     }
   }
   list.forEach((L, si) => {
-    const m = grow(si, n[si]);
+    const m = grow(si, n[si]), tags = m.geometry.getAttribute('iPropFinish');
     let i = 0;
     for (let j = 0; j < L.length; j += 2) {
       const o = L[j],
@@ -154,14 +178,21 @@ export function tick(eye) {
       Q.set(v.getInt8(o + 6) / 127, v.getInt8(o + 7) / 127, v.getInt8(o + 8) / 127, v.getInt8(o + 9) / 127).normalize();
       Z.set(v.getInt16(o + 10, true) / 1000, v.getInt16(o + 12, true) / 1000, v.getInt16(o + 14, true) / 1000);
       m.setMatrixAt(i, M.compose(P, Q, Z));
-      C.setRGB(Math.pow(c.u[o + 16] / 255, 2.2), Math.pow(c.u[o + 17] / 255, 2.2), Math.pow(c.u[o + 18] / 255, 2.2));
+      const r = c.u[o + 16], g = c.u[o + 17], b = c.u[o + 18];
+      C.setRGB(Math.pow(r / 255, 2.2), Math.pow(g / 255, 2.2), Math.pow(b / 255, 2.2));
       m.setColorAt(i, C);
+      if (tags) tags.setX(i, placementFinish(m.userData.finishKind, (r << 16) | (g << 8) | b));
       i++;
     }
     m.count = i;
     m.visible = i > 0;
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    if (tags && i) {
+      tags.clearUpdateRanges();
+      tags.addUpdateRange(0, i);
+      tags.needsUpdate = true;
+    }
   });
 }
 export const busy = () => [...cells.values()].some((c) => c === null) || pending;

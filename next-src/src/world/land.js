@@ -3,6 +3,7 @@ import { image, gunzip } from '../core/core.js';
 import { STEP, Y } from './terrain.js';
 import { AVENUE, LOD } from '../core/ledger.js';
 import { dress, U } from '../environment/air.js';
+import { localMaterials } from '../presentation/cc0-textures.js';
 import { scene } from '../presentation/scatter.js';
 import * as water from './water.js';
 /* 地面と山。道・草・川の場所は data/city.png（2.5m/画素）と data/wide.png（10m/画素）に描いてある。R=道 G=草 B=水（薄いBは河原） */
@@ -17,8 +18,16 @@ if(city){
   C=mix(soil,grass,smoothstep(.62,.80,fbm(w*.03+5.))*.5);if(X<563.&&w.y<690.)C=mix(sand*1.05,soil,smoothstep(.55,.7,n1)*.35);
   float yd=smoothstep(.18,.42,ar.r);C=mix(C,vec3(.37,.297,.194)*(.92+.14*n2),yd*.92);C=mix(C,grass,mix(smoothstep(.35,.65,g.g+edge)*.85,smoothstep(.2,1.,g.g+edge*2.)*.2,yd)*(1.-smoothstep(.6,.9,ar.r)));/* 屋敷の中は、草のまだらを薄くして土の色にそろえる（井内さん 2026-12-27「迷彩塗装みたい」） */C=mix(C,vec3(.60,.51,.34)*(.9+.2*n2),smoothstep(.6,.9,ar.r));C=mix(C,mix(sand*.93,soil,.15+.25*n2),smoothstep(.35,.65,g.r+edge*.6));
   if(X<AV_HALF&&w.y>AV_FROM&&w.y<AV_TO){C=sand*(.86+.26*n2);float tr=0.;for(int i=0;i<4;i++){float c=float(i)*7.-10.5+sin(w.y*.013+float(i)*2.)*2.2;tr+=smoothstep(.34,.06,abs(abs(w.x-c)-.72));}C*=1.-.26*min(tr,1.)*(.4+.6*n1)*(1.-smoothstep(150.,700.,d)*.6);C=mix(C,grass*1.05,smoothstep(27.,36.,X+n2*9.-3.)*.8);
-    if(uSun.y>.02&&uFar>0.){float sh=0.;vec2 sd=uSun.xz/uSun.y;for(int i=0;i<2;i++){float h=((i==0?AV_WX:-AV_WX)-w.x)/sd.x;if(h>-1.&&h<9.){float z=w.y+sd.y*h,dz=abs(fract((z-AV_WZ)/AV_WS+.5)-.5)*AV_WS;sh=max(sh,smoothstep(1.15,.6,length(vec2(dz/3.4,(h-4.2)/3.1))+.35*(vn(vec2(z*1.1,h*1.4))-.5)));}}C*=1.-sh*.62*smoothstep(uFar*.7,uFar,d)*(1.-uNight);}} // 影の地図が届かない遠くの並木の影は、柳が等間隔なのを使って式で出す
+    if(uSun.y>.02&&uFar>0.){float sh=0.;vec2 sd=uSun.xz/uSun.y;for(int i=0;i<2;i++){float h=((i==0?AV_WX:-AV_WX)-w.x)/sd.x;if(h>-1.&&h<9.){float z=w.y+sd.y*h,dz=abs(fract((z-AV_WZ)/AV_WS+.5)-.5)*AV_WS;if(z>=AV_WZ-5.)sh=max(sh,smoothstep(1.15,.6,length(vec2(dz/3.4,(h-4.2)/3.1))+.35*(vn(vec2(z*1.1,h*1.4))-.5)));}}C*=1.-sh*.62*smoothstep(uFar*.7,uFar,d)*(1.-uNight);}} // 影の地図が届かない遠くの並木の影は、柳が等間隔なのを使って式で出す
   C*=mix(1.,.76+.5*n3,fine);C=mix(C,vec3(.26,.23,.19)*(.6+.8*h21(floor(w*17.))),peb*.35);wn=normalize(wn+fine*.2*vec3(vn(w*3.)-vn(w*3.+vec2(.25,0.)),0.,vn(w*3.)-vn(w*3.+vec2(0.,.25))));
+  ${localMaterials ? `
+  float isRoad=max(smoothstep(.35,.65,g.r+edge*.6),step(X,AV_HALF)*step(AV_FROM,w.y)*step(w.y,AV_TO));
+  float soilDetail=isRoad*(1.-smoothstep(9.,52.,d));
+  if(soilDetail>.001){
+    vec2 grainUv=mat2(.894,.447,-.447,.894)*w/3.2;
+    float litGrit=texture2D(uCc0Road,grainUv).r-.502;
+    C*=mix(1.,(1.+1.42*litGrit)/(.76+.50*n3),soilDetail*.88);
+  }` : ''}
 }else{
   vec3 field=mix(grass*.95,soil*.95,smoothstep(.30,.70,.55*h21(floor(w/vec2(54.5,21.8)))+.45*fbm(w*.003)));C=mix(field,vec3(.045,.085,.028)*(.6+.9*fbm(w*.02)),hill);C=mix(C,vec3(.50,.36,.34),smoothstep(.62,.72,fbm(w*.006+40.))*hill*.5);
   wn=normalize(wn+hill*vec3(fbm(w*.013)-.47,0.,fbm(w*.013+31.)-.47)*1.7);C=mix(C,sand,smoothstep(.35,.65,b.r+edge*.5));
@@ -83,7 +92,7 @@ export async function load() {
     const f = m.onBeforeCompile;
     m.onBeforeCompile = (s) => {
       f(s);
-      s.fragmentShader = 'uniform sampler2D uCity,uWide,uShiki;\n' + s.fragmentShader;
+      s.fragmentShader = 'uniform sampler2D uCity,uWide,uShiki;\n' + (localMaterials ? 'uniform sampler2D uCc0Road;\n' : '') + s.fragmentShader;
     };
   }
   const [x0, x1, z0, z1] = [-3000, 3000, -1950, 5550]; // この中は50m格子（建物の足もとと一致させる）、外は150m格子

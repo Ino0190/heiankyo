@@ -3,6 +3,7 @@ import { gunzip } from '../core/core.js';
 import { Y } from './terrain.js';
 import { TREES } from '../core/ledger.js';
 import { dress, U } from '../environment/air.js';
+import { timberDetails } from '../presentation/cc0-textures.js';
 import { base, MAT } from '../presentation/materials.js';
 import { PLANT, LEAF } from '../environment/season.js';
 import { scatter } from '../presentation/scatter.js';
@@ -32,6 +33,21 @@ function geometry(g) {
 // ・房ごとに、濃い緑から明るい黄緑までばらつかせる（1色だとのっぺりした）
 // ・垂れた先ほど明るく黄みに、幹に近い内側と上の方は暗く（房の内側は自分の影になる）
 // ・日の当たる側を明るく、日を背にした葉は透けて黄緑に光る
+// 葉のカードへは掛けず、幹と枝の近景にだけ、写真の濃淡と浅い凹凸を重ねる。
+const BARK_PAINT = `
+{
+  float closeBark=1.-smoothstep(7.,31.,distance(vW,cameraPosition));
+  if(closeBark>.002){
+    vec2 axis=pow(abs(wn.xz)+vec2(.025),vec2(3.));
+    float blend=axis.y/(axis.x+axis.y);
+    vec3 xFace=texture2D(uCc0Bark,vec2(vW.z*1.37,vW.y*.71)).rgb-vec3(.502);
+    vec3 zFace=texture2D(uCc0Bark,vec2(vW.x*1.37,vW.y*.71)).rgb-vec3(.502);
+    vec3 grain=mix(xFace,zFace,blend);
+    C*=1.+1.10*closeBark*grain.r;
+    vec3 slope=vec3(zFace.g*blend,grain.b,xFace.g*(1.-blend));
+    wn=normalize(wn+.57*closeBark*(slope-wn*dot(wn,slope)));
+  }
+}`;
 const WILLOW_PAINT = `{float n=h21(floor(vW.xz*2.3)+floor(vW.y*1.7)*7.),r=length(vL.xz),tip=clamp(1.-vL.y/6.5,0.,1.);
 C*=mix(vec3(.95,1.08,.8),vec3(1.5,1.55,.95),n*.7+tip*.45);
 C*=mix(.72,1.1,clamp(r/2.6,0.,1.))*mix(1.,.82,smoothstep(4.5,7.,vL.y));
@@ -184,7 +200,8 @@ export async function load() {
       const plant = l.map != null && PLANT[l.plant] ? l.plant : null, // 季節で変わる木（environment/season.js）。常緑は null
         bloom = plant === 'sakura' || plant === 'ume',
         sway = /柳/.test(l.name) && !/幹/.test(l.name), // 柳の枝と葉は風で揺らす（新しい土台の柳と同じ式。下へ垂れた先ほど大きく動く）
-        k = [l.map, l.color, l.alphaTest, plant, sway, /柳|街路樹/.test(l.name)].join();
+        bark = timberDetails && l.map == null && /幹/.test(l.name),
+        k = [l.map, l.color, l.alphaTest, plant, sway, bark, /柳|街路樹/.test(l.name)].join();
       if (!mats.has(k)) {
         // 柳は TREES.willow より遠い1本の形を潰す（そこは green.js の柳）。影の地図も同じ（uEye＝見ている目の位置）
         const near = 'uWillowNear',
@@ -196,7 +213,8 @@ export async function load() {
             (sway ? 'else if(P.y>1.){vec3 b=instanceMatrix[3].xyz;float h=max(0.,7.-P.y);P.x+=(sin(uT*.9+b.z*.05+P.x*.6)+.5*sin(uT*2.1+P.z*1.3+b.x))*h*h*.006;P.z+=cos(uT*.7+b.z*.09)*h*h*.004;}' : '') +
             (plant ? LEAF.move : ''),
           two = l.map != null || sway, // 葉の板と柳の枝（垂れた糸）は両面。裏から見ても表と同じ明るさにする（柳の枝が片面だと、下から見上げて黒く見えた）
-          m = dress(base({ color: l.color, map: l.map == null ? null : tex[l.map], alphaTest: l.alphaTest || 0, side: two ? 2 : 0 }), { head, move: hide, uni: plant ? PLANT[plant] : null, fhead: bloom ? LEAF.fhead : '', paint: (two ? 'wn*=faceDirection;' : '') + (sway ? WILLOW_PAINT : '') /* 葉の板は裏から見ても表と同じ明るさ（three が裏の法線を裏返して黒くなるのを戻す・柳と同じ） */ }),
+          m = dress(base({ color: l.color, map: l.map == null ? null : tex[l.map], alphaTest: l.alphaTest || 0, side: two ? 2 : 0 }), { head, move: hide, uni: plant ? PLANT[plant] : null, fhead: (bloom ? LEAF.fhead : '') + (bark ? 'uniform sampler2D uCc0Bark;' : ''),
+            paint: (two ? 'wn*=faceDirection;' : '') + (sway ? WILLOW_PAINT : '') + (bark ? BARK_PAINT : '') /* 葉の板は裏から見ても表と同じ明るさ（three が裏の法線を裏返して黒くなるのを戻す・柳と同じ） */ }),
           d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: l.map == null ? null : tex[l.map], alphaTest: l.map == null ? 0 : l.alphaTest || 0.42, side: 2 });
         d.onBeforeCompile = (s) => {
           Object.assign(s.uniforms, U, plant ? PLANT[plant] : null);
