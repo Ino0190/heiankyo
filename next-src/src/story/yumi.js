@@ -396,17 +396,32 @@ tgt.onpointerdown = tgt.onpointermove = (e) => {
   G.ax = clamp((((e.clientX - r.left) / r.width) * 2 - 1) * k.view, -k.aim, k.aim);
   G.ay = clamp((1 - ((e.clientY - r.top) / r.height) * 2) * k.view, -k.aim, k.aim);
 };
+let drawKey = null;
 addEventListener('keydown', (e) => {
   if (!G) return;
-  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.code],
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA:[-1,0], KeyD:[1,0], KeyW:[0,1], KeyS:[0,-1] }[e.code],
     a = K().aim;
-  if (e.code === 'Space' || e.code === 'Enter') e.repeat || press();
+  if (['Space','Enter','KeyF'].includes(e.code)) {
+    if (!e.repeat) {
+      const started = G.phase === 'aim';
+      press();
+      drawKey = started && G.phase === 'draw' ? { game:G, code:e.code, since:performance.now() } : null;
+    }
+  }
   else if (e.code === 'Escape') leave();
   else if (d && (G.phase === 'aim' || G.phase === 'draw')) (G.ax = clamp(G.ax + d[0] * 0.06, -a, a)), (G.ay = clamp(G.ay + d[1] * 0.06, -a, a));
   else return;
   e.preventDefault();
   e.stopPropagation();
 }, true);
+addEventListener('keyup', (e)=>{
+  if(drawKey?.code!==e.code)return;
+  const key=drawKey;
+  drawKey=null;
+  if(G!==key.game||G.phase!=='draw'||performance.now()-key.since<300)return;
+  e.preventDefault();e.stopPropagation();
+  press();
+},true);
 function show() {
   box.hidden = false;
   const { p } = power(),

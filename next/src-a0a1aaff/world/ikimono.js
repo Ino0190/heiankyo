@@ -6,14 +6,20 @@ import { scene } from '../presentation/scatter.js';
 import { standY } from '../people/body.js';
 import { roads } from './land.js';
 import { openAt } from './water.js';
-/* 都の生き物：鳶・烏・燕が空を舞い、鷺が池に立ち、家々に鶏と雀と猫と犬がいる。形と居場所と動きは今の版のまま（data/ikimono.json.gz は tools/export_ikimono.mjs）
+import { buildPet, legMeshes, pawAt, specs, petCoats, coatShader } from '../presentation/pets.js';
+/* 都の生き物：鳶・烏・燕が空を舞い、鷺が池に立ち、家々に鶏と雀と猫と犬がいる。鳥と名のある犬猫の居場所は今の版をもとにした（data/ikimono.json.gz は tools/export_ikimono.mjs）
    昼だけ出る。猫と犬は雨の日は出ない（今の版と同じ）。足したこと：雀と地面の烏は、寄ると飛んで逃げ、しばらくして戻る。燕は冬にいない
    近い物だけを、使い回しの入れ物に詰めて描く */
 const FLY = { kite: { vis: 1.6, flap: 0 }, crow: { vis: 1.5, flap: 9 }, swallow: { vis: 1.8, flap: 14 } },
-  NEAR = { hen: 90, cat: 90, dog: 130, suzume: 60, sagi: 260, karasu: 220 },
-  CAP = { cock: 24, hen: 60, white: 24, suzume: 60, cat: 40, dog: 20, lie: 20, karasu: 41, sagi: 17 },
-  CATS = [0x1f1c1a, 0x8a6a45, 0xc98a4e, 0x8d8d8a, 0xe8e2d6],
-  DOGS = [0xb5723a, 0xd9d0bf, 0x3a2e25, 0x8a6a4a];
+  NEAR = { hen: 90, cat: 220, dog: 220, suzume: 60, sagi: 260, karasu: 220 },
+  CAP = { cock: 24, hen: 60, white: 24, suzume: 60, cat: 40, dog: 20, lie: 20, karasu: 41, sagi: 17 };
+const coats=Object.fromEntries(Object.entries(petCoats).map(([kind,list])=>[kind,list.map(o=>({
+  ...o,color:new THREE.Color(o.base),below:new THREE.Color(o.lower),toes:new THREE.Color(o.paw)
+}))]));
+const outdoorCoat=(kind,u)=>{
+  const options=coats[kind==='cat'?'cat':'dog'];
+  return options[floor(u*options.length)];
+};
 let D = null,
   G = {}, // 形
   M = {}, // 入れ物
@@ -21,7 +27,10 @@ let D = null,
   pick = [],
   solo = [],
   at = 0,
-  anchor = null;
+  anchor = null,
+  dryLast = null, groundVisible = false;
+const PET_RANGE=22, PET_LIMIT=8, PET_CELL=64;
+const pets={}, beastCells=new Map();
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 const shape = ({ p, c }) => {
   const g = new THREE.BufferGeometry();
@@ -30,8 +39,8 @@ const shape = ({ p, c }) => {
   g.computeVertexNormals();
   return g;
 };
-const inst = (g, n, shadow = true) => {
-  const m = new THREE.InstancedMesh(g, mat, n);
+const inst = (g, n, shadow = true, use=mat) => {
+  const m = new THREE.InstancedMesh(g, use, n);
   m.frustumCulled = false;
   m.castShadow = shadow;
   m.receiveShadow = true;
@@ -48,9 +57,8 @@ function stray(h, roji) {
   roji.forEach(([x, z, ew, len], i) => {
     const u = i % 20;
     if (u % 10 < 8) return;
-    const k = u === 8 ? 'dog' : u === 9 ? 'lie' : 'cat',
-      C = k === 'cat' ? CATS : DOGS;
-    out.push({ k, x, z, yaw: k === 'dog' ? (ew ? 0 : PI / 2) : h(i, 21, 5) * 6.28, ph: h(i, 23, 6) * 6.28, coat: new THREE.Color(C[floor(h(i, 25, 7) * C.length)]), half: k === 'dog' ? len / 2 : 0.7, long: k === 'dog' });
+    const k = u === 8 ? 'dog' : u === 9 ? 'lie' : 'cat';
+    out.push({ k, x, z, yaw: k === 'dog' ? (ew ? 0 : PI / 2) : h(i, 21, 5) * 6.28, ph: h(i, 23, 6) * 6.28, fur: outdoorCoat(k,h(i,25,7)), half: k === 'dog' ? len / 2 : 0.7, long: k === 'dog' });
   });
   for (let i = 0; i < 300000 && out.length < STRAY; i++) {
     const x = (h(i, 3, 1) - 0.5) * 4500,
@@ -64,8 +72,7 @@ function stray(h, roji) {
       half = k === 'dog' ? 5 + h(i, 9, 4) * 7 : 0.7,
       yaw = k === 'dog' ? (ns ? PI / 2 : 0) : h(i, 11, 5) * 6.28;
     if (k === 'dog' && [-1, -0.5, 0.5, 1].some((e) => openAt(x + cos(yaw) * half * e, z - sin(yaw) * half * e) || !road(x + cos(yaw) * half * e, z - sin(yaw) * half * e))) continue;
-    const C = k === 'cat' ? CATS : DOGS;
-    out.push({ k, x, z, yaw, ph: h(i, 13, 6) * 6.28, coat: new THREE.Color(C[floor(h(i, 15, 7) * C.length)]), half, long: k === 'dog' });
+    out.push({ k, x, z, yaw, ph: h(i, 13, 6) * 6.28, fur: outdoorCoat(k,h(i,15,7)), half, long: k === 'dog' });
   }
   return out;
 }
@@ -95,10 +102,36 @@ export async function load() {
   for (const p of d.pens) for (let j = 0; j < p[2]; j++) d.birds.push([p[0] + (h(p[0] * 10, j, 10) - 0.5) * 1.6, p[1] + (h(p[1] * 10, j, 11) - 0.5) * 1.2]);
   d.birds = d.birds.map(([x, z]) => ({ k: 'suzume', x, z, yaw: h(x, z, 12) * 6.28, ph: h(x, z, 13) * 6.28 }));
   d.hens = d.pens.flatMap((p) => p.slice(3).map(([k, x, z, yaw, ph]) => ({ k, x, z, yaw, ph })));
-  d.beasts = d.town.map(([kind, mode, x, z, yaw, ph, coat, half]) => ({ k: kind === 'cat' ? 'cat' : mode === 'walk' ? 'dog' : 'lie', x, z, yaw, ph, coat: new THREE.Color(kind === 'cat' ? CATS[coat] : DOGS[coat]), half }));
+  d.beasts = d.town.map(([kind, mode, x, z, yaw, ph, coat, half]) => ({ k: kind === 'cat' ? 'cat' : mode === 'walk' ? 'dog' : 'lie', x, z, yaw, ph, fur: outdoorCoat(kind,h(x,z,coat+31)), half }));
   d.beasts.push(...stray(h, await (await fetch('data/roji.json')).json()));
+  for(const b of d.beasts){
+    const key=floor(b.x/PET_CELL)+','+floor(b.z/PET_CELL);
+    if(!beastCells.has(key))beastCells.set(key,[]);
+    beastCells.get(key).push(b);
+  }
+  const limbsMat=new THREE.MeshLambertMaterial();
+  const coatsMat=mat.clone();
+  coatsMat.onBeforeCompile=shader=>coatShader(THREE,shader);
+  for(const [key,kind,pose] of [['dog','dog','walk'],['lie','dog','lie'],['cat','cat','sit'],['walkCat','cat','walk']]){
+    const geometry=buildPet(THREE,kind,pose);
+    const pattern=new THREE.InstancedBufferAttribute(new Float32Array(PET_LIMIT),1);
+    geometry.setAttribute('aPetPattern',pattern);
+    const body=inst(geometry,PET_LIMIT,true,coatsMat);
+    const legs=pose==='walk'?legMeshes(THREE,kind).map(g=>inst(g,4*PET_LIMIT,true,limbsMat)):[];
+    pets[key]={body,legs,pattern,n:0};
+  }
   d.crows = d.karasu.map(([x, y, z, yaw], i) => ({ k: 'karasu', x, y, z, yaw, ph: i, ground: y - Y(x, z) < 1 }));
   d.egrets = d.sagi.map(([x, y, z, yaw]) => ({ k: 'sagi', x, y, z, yaw, ph: x }));
+  // 亭子院では、寝殿の南側の庭に唐猫がいる。
+  const tether=d.solo.find(q=>q.name==='堀河院の唐猫（紐つき）');
+  if(tether&&!d.solo.some(q=>q.name.startsWith('亭子院の唐猫'))){
+    const coat=new THREE.Color(0xe8e4da),source=new THREE.Color(0x6e6457);
+    const c=tether.body.c.map((v,i)=>{
+      const channel=['r','g','b'][i%3], ratio=v/source[channel];
+      return Math.abs(1-ratio)<.035?coat[channel]*ratio:v;
+    });
+    d.solo.push({...tether,x:975.7,z:3909.1,yaw:.75,name:'亭子院の唐猫（紐つき）',body:{...tether.body,c}});
+  }
   // 名のある猫・街かどの犬と猫の親子
   solo = d.solo.map((q, i) => {
     const g = new THREE.Group(),
@@ -119,7 +152,12 @@ export async function load() {
     g.scale.setScalar(q.s);
     g.visible = false;
     scene.add(g);
-    return { ...q, g, legs, half: /^街かど/.test(q.name) ? 0.7 : 0.9, i };
+    const dog=/犬/.test(q.name);
+    const dogIndex={街かどの犬1:0,街かどの犬2:1,街かどの犬3:4}[q.name]??0;
+    const cats={町の猫1:2,町の猫2:4,猫の親:1};
+    const catIndex=/黒猫/.test(q.name)?0:cats[q.name]??(q.s===.6?6:q.s===.55?2:1);
+    const fur=dog?coats.dog[dogIndex]:coats.cat[catIndex];
+    return {...q,g,legs,kind:dog?'dog':legs.length?'walkCat':'cat',fur,tether:q.name.includes('紐'),half:dog?.9:.85,ph:i*1.69,i};
   });
   D = d; // ぜんぶそろってから渡す。途中の一覧を tick() が読むと、足りない物で止まる（始まりの場面で空の上に止まった。井内さん 2026-12-28）
 }
@@ -167,7 +205,13 @@ function choose(eye, dry) {
   take(D.birds, NEAR.suzume);
   take(D.crows, NEAR.karasu);
   take(D.egrets, NEAR.sagi);
-  if (dry) for (const o of D.beasts) if (d2(o) < (o.k === 'cat' ? NEAR.cat : NEAR.dog) ** 2) out.push(o);
+  if(dry){
+    const range=Math.max(NEAR.cat,NEAR.dog);
+    for(let a=floor((eye.x-range)/PET_CELL);a<=floor((eye.x+range)/PET_CELL);a++)
+      for(let b=floor((eye.z-range)/PET_CELL);b<=floor((eye.z+range)/PET_CELL);b++)
+        for(const o of beastCells.get(a+','+b)??[])
+          if(d2(o)<(o.k==='cat'?NEAR.cat:NEAR.dog)**2)out.push(o);
+  }
   out.sort((a, b) => d2(a) - d2(b));
   const n = {};
   pick = out.filter((o) => (n[o.k] = (n[o.k] || 0) + 1) <= CAP[o.k]);
@@ -185,19 +229,101 @@ const flee = (o, t, eye, r) => {
   if (s < 0 || s > 22) return (o.up = null), 0;
   return s < 2.4 ? s / 2.4 : s < 19 ? 1 : 1 - (s - 19) / 3;
 };
+// The walk slows into each turn. A short sideways arc keeps the heading continuous.
+function path(o,t,yaw=o.yaw,speed=.68){
+  const half=Math.max(.45,o.half), lap=t*speed/(4*half)+o.ph/(2*PI);
+  const q=lap-floor(lap), a=q*2*PI;
+  const off=-cos(a)*half, bend=.10*sin(a), dx=cos(yaw),dz=-sin(yaw);
+  const along=sin(a)*half, across=.1*cos(a);
+  const x=o.x+dx*off-dz*bend,z=o.z+dz*off+dx*bend;
+  const angle=Math.atan2(-dx*along+dz*across,-dz*along-dx*across);
+  const length=floor(lap)*4*half+(q<.5?off+half:3*half-off);
+  return {x,z,angle,length,speed:hypot(along,across)*speed*PI/(2*half)};
+}
+const parent=new THREE.Matrix4(), part=new THREE.Matrix4(), joint=new THREE.Vector3(), paw=new THREE.Vector3(),
+  knee=new THREE.Vector3(), mid=new THREE.Vector3(), direction=new THREE.Vector3(), world=new THREE.Vector3(),
+  up=new THREE.Vector3(0,1,0), turn=new THREE.Quaternion();
+function link(mesh,i,a,b,base,coat){
+  direction.subVectors(a,b);
+  const length=direction.length();
+  mid.addVectors(a,b).multiplyScalar(.5);
+  part.compose(mid,turn.setFromUnitVectors(up,direction.multiplyScalar(1/length)),S.set(1,length,1)).premultiply(base);
+  mesh.setMatrixAt(i,part);
+  mesh.setColorAt(i,coat);
+}
+function detail(key,o,x,z,y,yaw,gait,scale=1){
+  const a=pets[key];
+  if(a.n>=PET_LIMIT)return false;
+  const i=a.n++;
+  const body=set(a.body,i,x,y,z,yaw,0,scale);
+  a.body.setColorAt(i,o.fur.color);
+  a.pattern.setX(i,o.fur.pattern);
+  if(!gait)return true;
+  parent.copy(body);
+  const spec=specs[key==='walkCat'?'cat':'dog'];
+  const pace=gait.length/(spec.stride*scale);
+  const feet=[[-1,spec.front,.28],[1,spec.front,.78],[-1,spec.hind,0],[1,spec.hind,.50]];
+  for(const [leg,[side,[xd,zd],offset]] of feet.entries()){
+    const ph=pace+offset;
+    const [swing,lift]=pawAt(spec,ph-floor(ph),gait.speed,spec.stride);
+    joint.set(side*xd,spec.hip,zd);
+    paw.set(side*xd,spec.ankle,zd+swing);
+    world.copy(paw).applyMatrix4(parent);
+    paw.y+=(standY(world.x,world.z)-y)/scale+lift;
+    const hind=leg>=2;
+    knee.set(side*xd*(hind?1.08:1),Math.max(paw.y+.055,(joint.y+paw.y)*.52),zd+swing*.48+(hind?.054:-.028));
+    const k=i*4+leg;
+    link(a.legs[0],k,joint,knee,parent,o.fur.color);
+    link(a.legs[1],k,knee,paw,parent,o.fur.below);
+    part.makeTranslation(paw.x,paw.y,paw.z).premultiply(parent);
+    a.legs[2].setMatrixAt(k,part);
+    a.legs[2].setColorAt(k,o.fur.toes);
+  }
+  return true;
+}
+function petsVisible(visible){
+  for(const a of Object.values(pets)){
+    a.n=0;
+    for(const m of [a.body,...a.legs])m.visible=visible;
+  }
+}
+function finishPets(){
+  for(const a of Object.values(pets)){
+    a.body.count=a.n;
+    a.pattern.needsUpdate=true;
+    for(const leg of a.legs)leg.count=a.n*4;
+    for(const m of [a.body,...a.legs]){
+      m.instanceMatrix.needsUpdate=true;
+      if(m.instanceColor)m.instanceColor.needsUpdate=true;
+    }
+  }
+}
 export function tick(now, eye) {
   if (!D) return;
   const t = now / 1000,
     h = clock.now().hour,
     day = h >= 4.8 && h < 19.3 && !eye.room,
-    dry = clock.on('rain') !== true && clock.on('snow') !== true,
+    dry = clock.on('rain') !== true,
     ground = day && !!eye.walk && (eye.up || 0) < 6; // !!＝three.js は、false でない物をみな描く
   for (const k in M) for (const m of [].concat(M[k])) m.visible = day && (k in FLY || ground);
-  for (const q of solo) q.g.visible = ground && dry && hypot(q.x - eye.x, q.z - eye.z) < 90;
+  groundVisible=ground;
+  petsVisible(ground&&dry);
+  for(const q of solo){q.detailed=false;q.g.visible=ground&&dry&&hypot(q.x-eye.x,q.z-eye.z)<90;}
   if (!day) return;
   sky(t, eye);
   if (!ground) return;
-  if (now > at) (at = now + 800), choose(eye, dry);
+  if(now>at || dryLast!==dry){at=now+800;dryLast=dry;choose(eye,dry);}
+  for(const q of solo){
+    if(!q.g.visible)continue;
+    const distance=hypot(q.x-eye.x,q.z-eye.z);
+    if(q.tether || distance>=PET_RANGE)continue;
+    if(q.legs.length){
+      const g=path(q,t,0,q.kind==='dog'?.50:.42);
+      if(detail(q.kind,q,g.x,g.z,standY(g.x,g.z)+.009,g.angle,g,q.s)){q.detailed=true;q.g.visible=false;}
+    }else if(detail('cat',q,q.x,q.z,standY(q.x,q.z),q.yaw+sin(t*.28+q.ph)*.12,null,q.s)){
+      q.detailed=true;q.g.visible=false;
+    }
+  }
   const n = {};
   for (const o of pick) {
     const m = M[o.k],
@@ -215,27 +341,24 @@ export function tick(now, eye) {
       set(m, i, o.x + wx + (u ? sin(o.dir) * far : 0), o.y + hop + u * (2.5 + u * 7) + (u ? sin(t * 26 + o.ph) * 0.05 : 0), o.z + wz + (u ? cos(o.dir) * far : 0), u ? o.dir + PI : o.yaw + (o.k === 'suzume' ? floor(t * 0.6 + o.ph) * 1.3 : sin(t * 0.3 + o.ph) * 0.4), u ? 0.35 : 0);
     } else if (o.k === 'karasu' || o.k === 'sagi') set(m, i, o.x, o.y, o.z, o.yaw + sin(t * 0.21 + o.ph) * (o.k === 'sagi' ? 0.25 : 0.4));
     else if (o.k === 'cat') {
+      const near=hypot(o.x-eye.x,o.z-eye.z)<PET_RANGE;
+      if(near && detail('cat',o,o.x,o.z,o.y,o.yaw+PI+sin(t*.25+o.ph)*.3)){n[o.k]--;continue;}
       set(m, i, o.x, o.y, o.z, o.yaw + PI + sin(t * 0.25 + o.ph) * 0.35 + (o.ph - 3.14) * 0.15, 0, 1.4, 1.4 * (1 + sin(t * 1.3 + o.ph) * 0.03));
-      m.setColorAt(i, o.coat);
+      m.setColorAt(i, o.fur.color);
     } else if (o.k === 'lie') {
+      if(hypot(o.x-eye.x,o.z-eye.z)<PET_RANGE && detail('lie',o,o.x,o.z,o.y,o.yaw+PI)){n[o.k]--;continue;}
       set(m, i, o.x, o.y, o.z, o.yaw + PI + (o.ph - 3.14) * 0.2, 0, 1.15, 1.15 * (1 + sin(t * 0.9 + o.ph) * 0.025));
-      m.setColorAt(i, o.coat);
+      m.setColorAt(i, o.fur.color);
     } else if (o.k === 'dog') {
-      const q = (t / (o.half / 0.15) + o.ph / 6.283) % 1,
-        u = q < 0.5 ? q * 2 : 2 - q * 2,
-        sg = q < 0.5 ? 1 : -1,
-        off = (u * 2 - 1) * o.half,
-        x = o.x + cos(o.yaw) * off,
-        z = o.z - sin(o.yaw) * off,
-        e = Math.min(q % 0.5, 0.5 - (q % 0.5)) / (o.long ? 0.018 : 0.1), // 端では、なめらかに向きを替える
-        near0 = q % 0.5 < 0.25,
-        turn = e < 1 ? (near0 ? -1 : 1) * (PI / 2) * (1 - e) : 0,
-        B = set(m, i, x, (o.long ? standY(x, z) : o.y) + abs(sin(t * 7 + o.ph)) * 0.025, z, Math.atan2(-sg * cos(o.yaw), sg * sin(o.yaw)) + turn, 0, 1.15).clone();
-      m.setColorAt(i, o.coat);
+      const gait=path(o,t),{x,z,angle}=gait;
+      const y=standY(x,z),bob=abs(sin(gait.length/.32*PI))*.014;
+      if(hypot(x-eye.x,z-eye.z)<PET_RANGE && detail('dog',o,x,z,y+bob,angle,gait)){n[o.k]--;continue;}
+      const B=set(m,i,x,y+bob,z,angle,0,1.15).clone();
+      m.setColorAt(i, o.fur.color);
       [[-0.05, -0.15, 0], [0.05, -0.15, 0.5], [-0.05, 0.19, 0.5], [0.05, 0.19, 0]].forEach(([lx, lz, ph], k) => {
-        M2.compose(P.set(lx, 0.32, lz), Q.setFromEuler(E.set(sin(t * 7 + o.ph + ph * 6.283) * 0.55, 0, 0)), S.set(1, 1, 1));
+        M2.compose(P.set(lx, 0.32, lz), Q.setFromEuler(E.set(sin((gait.length/.34+ph)*6.283)*.45*Math.min(1,gait.speed/.45), 0, 0)), S.set(1, 1, 1));
         M.leg.setMatrixAt(i * 4 + k, M2.premultiply(B));
-        M.leg.setColorAt(i * 4 + k, o.coat);
+        M.leg.setColorAt(i * 4 + k, o.fur.below);
       });
     } else {
       const c = max(0, sin(t * 1.7 + o.ph)),
@@ -243,6 +366,7 @@ export function tick(now, eye) {
       set(m, i, o.x, o.y + (near ? abs(sin(t * 9 + o.ph)) * 0.05 : 0), o.z, near ? Math.atan2(eye.x - o.x, eye.z - o.z) + sin(t * 6 + o.ph) * 0.3 : o.yaw + sin(t * 0.2 + o.ph) * 0.6, c > 0.85 && !near ? -(c - 0.85) * 3.2 : 0);
     }
   }
+  finishPets();
   for (const k in CAP) {
     const m = M[k];
     m.count = (n[k] ?? -1) + 1;
@@ -259,12 +383,11 @@ export function tick(now, eye) {
       c.g.rotation.y = c.yaw + sin(t * 0.3 + c.i) * 0.12;
       continue;
     }
-    const q = ((t * 0.3) / (c.half * 4) + c.i * 0.31) % 1,
-      x = c.x + ((q < 0.5 ? q * 2 : 2 - q * 2) * 2 - 1) * c.half;
-    c.g.position.set(x, standY(x, c.z) + abs(sin(t * 5 + c.i)) * 0.012, c.z);
-    c.g.rotation.y = q < 0.5 ? -PI / 2 : PI / 2;
-    for (const l of c.legs) l.o.rotation.x = sin(t * 5 + l.ph * 6.283) * 0.45;
+    const g=path(c,t,0,c.kind==='dog'?.50:.42);
+    c.g.position.set(g.x,standY(g.x,g.z),g.z);
+    c.g.rotation.y=g.angle;
+    for(const l of c.legs)l.o.rotation.x=sin((g.length/.26+l.ph)*6.283)*.38*Math.min(1,g.speed/.35);
   }
 }
-export const info = () => ({ pick: pick.reduce((s, o) => ((s[o.k] = (s[o.k] || 0) + 1), s), {}), all: D && { hens: D.hens.length, birds: D.birds.length, beasts: D.beasts.length } });
+export const info = () => ({ detail:Object.fromEntries(Object.entries(pets).map(([k,v])=>[k,v.body.visible?v.n:0])), named:solo.filter(q=>q.g.visible||q.detailed).map(q=>q.name), pick: (groundVisible?pick:[]).reduce((s, o) => ((s[o.k] = (s[o.k] || 0) + 1), s), {}), all: D && { hens: D.hens.length, birds: D.birds.length, beasts: D.beasts.length } });
 export const find = (k, x, z) => [...D.hens, ...D.birds, ...D.beasts, ...D.crows, ...D.egrets].filter((o) => o.k === k).sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z)).slice(0, 3).map((o) => [o.x, o.z, o.yaw]);

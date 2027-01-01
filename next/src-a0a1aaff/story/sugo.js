@@ -22,8 +22,8 @@ let D = null,
   boards = [],
   pool = [],
   P = null, // 打っている間 { b＝盤, phase: roll|move|wait|npc|over, dice, left, sel, t }
-  eyeNow = null,
-  T = 0;
+  watching = null,
+  eyeNow = null;
 const pick = (a) => a[Math.floor(Math.random() * a.length)],
   FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 let LINES = null;
@@ -173,7 +173,7 @@ function ask(b, o) {
   const t = LINES[o.i > 1 ? 1 : 0][o === b.lady ? '女' : b.S.who] || LINES[1].庶民;
   talk.begin(o.p, {
     id: 'sugo', title: o.p.name, start: 's',
-    nodes: { s: { t, c: [...(P ? [] : [['代わって打つ', () => sit(b)], ['終いの所から一番', () => sit(b, true)]]), ['またな', '$end']] } },
+    nodes: { s: { t, c: [...(P ? [] : [['盤を見る', () => watch(b)], ['代わって打つ', () => sit(b)], ['終いの所から一番', () => sit(b, true)]]), ['またな', '$end']] } },
   });
 }
 
@@ -184,25 +184,39 @@ ui.innerHTML = `<style>
 #sugoBox p{margin:0;display:flex;justify-content:space-between;align-items:center;font-size:16px;min-height:30px;padding:0 4px}#sugoBox p b{font-size:32px;line-height:1;color:#f2e4b4;letter-spacing:4px}
 #sugoBox canvas{width:100%;aspect-ratio:13/8;border-radius:6px;touch-action:manipulation;cursor:pointer;display:block}
 #sugoBox .keys{display:flex;gap:8px}#sugoBox .keys button{flex:1;min-height:50px;font-size:17px}#sugoBox .keys button:first-child{flex:2.4;background:#c4432a;font-size:19px}#sugoBox .keys button:disabled{opacity:.35}
-#sugoBox[hidden]{display:none}@media (min-width:900px){#sugoBox{left:auto;right:16px;transform:none;width:420px}}
-</style><section id="sugoBox" hidden aria-label="盤双六"><p><span aria-live="polite"></span><b></b></p><canvas></canvas><div class="keys"><button>賽を振る</button><button>やめる</button></div></section>`;
+#sugoBox[hidden],#sugoBox button[hidden],#sugoWatch[hidden]{display:none}#sugoWatch{position:fixed;left:16px;bottom:135px;z-index:4}#sugoHelp{font-size:13px!important;min-height:0!important;line-height:1.45}@media(max-width:600px){#sugoWatch{bottom:220px}}@media (min-width:900px){#sugoBox{left:auto;right:16px;transform:none;width:420px}}
+</style><section id="sugoBox" hidden aria-label="盤双六"><p><span aria-live="polite"></span><b></b></p><canvas aria-label="盤双六の盤面"></canvas><p id="sugoHelp"></p><div class="keys"><button>賽を振る</button><button>やめる</button><button>終盤から</button></div></section><button id="sugoWatch" hidden>盤双六を見る</button>`;
 document.body.append(ui);
 const panel = ui.querySelector('#sugoBox'),
   text = ui.querySelector('p span'),
   eyes = ui.querySelector('p b'),
   cv = ui.querySelector('canvas'),
-  [rollBtn, outBtn] = ui.querySelectorAll('button');
+  help = ui.querySelector('#sugoHelp'),
+  watchBtn = ui.querySelector('#sugoWatch'),
+  [rollBtn, outBtn, shortBtn] = ui.querySelectorAll('.keys button');
 cv.width = 910;
 cv.height = 560;
 const g2 = cv.getContext('2d'),
-  CW = 70, // 1点の幅
   colX = (pt) => {
     const i = pt >= 12 ? pt - 12 : 11 - pt; // 右下が0、左下が11、左上が12、右上が23
     return 10 + (i + 0.5) * 66 + (i > 5 ? 28 : 0);
   };
+const WATCH_REACH = 7;
+let nearby = null;
+function watch(b) {
+  if (P || !b.S || !eyeNow?.walk) return;
+  watching = { b, S: b.S };
+  panel.hidden = false;
+}
+const unwatch = () => { watching = null; panel.hidden = true; };
+watchBtn.onclick = () => nearby && watch(nearby);
+shortBtn.onclick = () => watching && sit(watching.b, true);
 function sit(b, short) {
   const S = b.S;
-  beginGame(S, short);
+  if (!S || !eyeNow?.walk || P && P.b !== b || !short && !P && S.G.win != null) return;
+  const restart = !!short || !!P;
+  if (restart) beginGame(S, short);
+  watching = null;
   Object.assign(b, { mv: [], roll: null, t: 9, said: true });
   const dx = sin(S.pose.a),
     dz = cos(S.pose.a),
@@ -213,8 +227,8 @@ function sit(b, short) {
   talk.pause(true);
   talk.hush();
   talk.bubble(b.folk[1].p, short ? '長いのは疲れるでな。終いの所から一番だけ打とう' : 'ちょっと代わってくれんか。すぐ戻る');
-  P.note = `白${S.G.lot[0]}・黒${S.G.lot[1]}　${S.G.first ? '黒' : '白'}が先手`;
-  S.G.first ? npc() : mine();
+  if (restart) P.note = `白${S.G.lot[0]}・黒${S.G.lot[1]}　${S.G.first ? '黒' : '白'}が先手`;
+  (S.G.next ?? S.G.first) ? npc() : mine();
   panel.hidden = false;
 }
 function leave() {
@@ -248,6 +262,7 @@ function roll() {
   if (P?.phase !== 'roll') return;
   P.dice = [R.die(), R.die()];
   P.left = [...P.dice];
+  P.lastMoves=[];
   Object.assign(P.b, { roll: P.dice, seed: [Math.random(), Math.random()], who: 0, mv: [], t: 1.2 });
   P.phase = 'move';
   P.t = 0;
@@ -259,6 +274,8 @@ const rest = () => Object.assign(P, { phase: 'wait', sel: null, t: 0 });
 function move(m) {
   const G = P.b.S.G;
   R.apply(G, m, 0);
+  G.moves++;
+  P.lastMoves.push({...m});
   bus.emit('sfx', { k: 'sugo.ishi' });
   if (m.hit) talk.bubble(P.b.folk[1].p, 'あっ、切られた');
   P.left.splice(P.left.indexOf(m.d), 1);
@@ -271,10 +288,17 @@ function move(m) {
     if (!saves.getItem('heian2-sugo')) saves.setItem('heian2-sugo', '1'), quest.give('米', 2);
   } else if (!P.left.length || !options().size) rest();
 }
-rollBtn.onclick = roll;
-outBtn.onclick = () => P && leave();
+rollBtn.onclick = () => watching ? sit(watching.b) : roll();
+outBtn.onclick = () => P ? leave() : unwatch();
 addEventListener('keydown', (e) => {
-  if (!P) return;
+  if (!P) {
+    if (watching && e.code === 'Escape') {
+      unwatch();
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    return;
+  }
   if (e.code === 'Space' || e.code === 'Enter') e.repeat || roll();
   else if (e.code === 'Escape') leave();
   else return;
@@ -294,16 +318,41 @@ cv.onclick = (e) => {
     pt = hitPoint(((e.clientX - r.left) / r.width) * 910, ((e.clientY - r.top) / r.height) * 560),
     opt = options();
   if (P.sel != null) {
-    const m = opt.get(P.sel)?.find((q) => q.to === pt);
+    const m = opt.get(P?.sel)?.find((q) => q.to === pt);
     if (m) return move(m);
   }
   if (opt.has(pt)) P.sel = P.sel === pt ? null : pt;
 };
-function paint() {
-  const G = P.b.S.G,
-    opt = P.phase === 'move' ? options() : new Map();
-  if (P.phase === 'move' && P.sel == null && opt.has(-1)) P.sel = -1; // 切られた石が先
-  const to = new Set((opt.get(P.sel) || []).map((m) => m.to));
+function pointOf(pt, c) {
+  if (pt === -1) return [420, c ? 223 : 337];
+  if (pt === 24) return [878, c ? 85 : 475];
+  return [colX(pt), pt < 12 ? 455 : 115];
+}
+function drawMove(m, i, c) {
+  const [x,z] = pointOf(m.from, c), [a,b] = pointOf(m.to, c);
+  const angle = Math.atan2(b-z,a-x), tipX = a - 21*cos(angle), tipY = b - 21*sin(angle);
+  g2.strokeStyle = g2.fillStyle = '#8c392b';
+  g2.lineWidth = 5;
+  g2.beginPath();
+  g2.moveTo(x,z); g2.lineTo(tipX,tipY);
+  g2.lineTo(tipX-16*cos(angle-.55),tipY-16*sin(angle-.55));
+  g2.moveTo(tipX,tipY); g2.lineTo(tipX-16*cos(angle+.55),tipY-16*sin(angle+.55));
+  g2.stroke();
+  g2.font='bold 29px sans-serif';
+  g2.fillText(String(i+1), (x+a)/2+12, (z+b)/2-10);
+  if (m.hit) {
+    const [cx,cy] = pointOf(-1,1-c);
+    g2.setLineDash([9,8]);
+    g2.beginPath(); g2.moveTo(a,b); g2.lineTo(cx,cy); g2.stroke();
+    g2.setLineDash([]);
+  }
+}
+const spoke = m => m.to===24 ? '石を下ろした' : m.hit ? '相手の石を切った' : m.from===-1 ? '切られた石を戻した' : `石を${m.d}つ進めた`;
+function paint(b) {
+  const G = b.S.G,
+    opt = P?.phase === 'move' ? options() : new Map();
+  if (P?.phase === 'move' && P.sel == null && opt.has(-1)) P.sel = -1; // 切られた石が先
+  const to = new Set((opt.get(P?.sel) || []).map((m) => m.to));
   g2.fillStyle = '#8a5a30';
   g2.fillRect(0, 0, 910, 560);
   g2.fillStyle = '#c99a5e';
@@ -338,7 +387,7 @@ function paint() {
     if (s.pt === 24) {
       g2.fillStyle = s.c ? '#24201c' : '#f3ecdc';
       g2.fillRect(858, s.c ? 14 + i * 17 : 532 - i * 17, 44, 13);
-    } else if (s.pt === -1) stone(420, 280 + (s.c ? -1 : 1) * (40 + i * 34), s.c, s.c === 0 && P.sel === -1);
+    } else if (s.pt === -1) stone(420, 280 + (s.c ? -1 : 1) * (40 + i * 34), s.c, s.c === 0 && P?.sel === -1);
     else {
       const u = s.pt >= 12,
         y = 38 + (i % 5) * 47 + Math.floor(i / 5) * 23;
@@ -347,11 +396,29 @@ function paint() {
     }
   }
   for (const pt of opt.keys()) if (top.has(pt) && (P.sel == null || P.sel === pt)) stone(...top.get(pt), true);
-  const d = P.dice;
-  eyes.textContent = !d ? '' : (P.phase === 'npc' && P.t < 1.8) || (P.phase === 'move' && P.t < 0.7) ? FACE[Math.floor(P.t * 14) % 6] + FACE[Math.floor(P.t * 14 + 3) % 6] : d.map((v) => FACE[v - 1]).join('');
-  text.textContent = G.win != null ? (G.win === 0 ? '白の勝ち' : '黒の勝ち') : P.note || (P.phase === 'npc' ? '黒' : '白') + (P.phase === 'move' && P.left.length ? '　' + P.left.join('・') : '');
-  rollBtn.textContent = P.phase === 'over' ? 'もう一番' : '賽を振る';
-  rollBtn.disabled = P.phase !== 'roll' && P.phase !== 'over';
+  const watchMode = !P;
+  const automated=watchMode||P.phase==='npc';
+  const shown=automated ? b.mv.filter((_,i)=>b.t>=AT(i)) : P.phase==='wait' ? P.lastMoves : [];
+  for (const [i,m] of shown.entries()) drawMove(m,i,automated?b.who:0);
+  // The town player's ranking stays deterministic here; looking at a hint doesn't consume dice.
+  const suggested = P?.phase==='move' && [...opt.values()].flat().sort((a,b)=>Number(b.to===24)-Number(a.to===24)||Number(b.hit)-Number(a.hit)||b.d-a.d)[0];
+  if (suggested && P.sel==null) {
+    const [x,z]=top.get(suggested.from)?.slice(0,2)??pointOf(suggested.from,0);
+    g2.strokeStyle='#3a694d'; g2.lineWidth=6;
+    g2.beginPath();g2.arc(x,z,36,0,2*PI);g2.stroke();
+  }
+  help.textContent = shown.length ? shown.map((m,i)=>`${i+1}. ${spoke(m)}`).join('　') :
+    suggested ? `おすすめの一手　${suggested.from===-1?'切られた石を戻す':suggested.to===24?'緑の輪の石を下ろす':`緑の輪の石に賽の${suggested.d}を使う`}` : '先に15個の石を盤の外へ下ろすと勝ち';
+  const d = watchMode ? (b.t > 1.8 ? b.roll : null) : P.dice;
+  eyes.textContent = !d ? '' : !watchMode && ((P.phase === 'npc' && P.t < 1.8) || (P.phase === 'move' && P.t < 0.7)) ?
+    FACE[Math.floor(P.t * 14) % 6] + FACE[Math.floor(P.t * 14 + 3) % 6] : d.map((v) => FACE[v - 1]).join('');
+  text.textContent = G.win != null ? (G.win === 0 ? '白の勝ち' : '黒の勝ち') :
+    watchMode ? '盤双六を見る' : P.note || (P.phase === 'npc' ? '黒' : '白') + (P.phase === 'move' && P.left.length ? '　' + P.left.join('・') : '');
+  rollBtn.textContent = watchMode ? '代わって打つ' : P.phase === 'over' ? 'もう一番' : '賽を振る';
+  outBtn.textContent = watchMode ? '戻る' : 'やめる';
+  shortBtn.hidden = !watchMode;
+  rollBtn.disabled = watchMode ? G.win != null : P.phase !== 'roll' && P.phase !== 'over';
+
 }
 
 // ── 毎フレーム ──
@@ -393,7 +460,6 @@ export function tick(dt, eye) {
   eyeNow = eye;
   if (!D) return;
   dt = min(dt, 0.1);
-  T += dt;
   const h = clock.now().hour,
     rain = clock.on('rain') === true,
     on = !eye.room && !eye.fly && h >= HOURS[0] && h < HOURS[1];
@@ -428,7 +494,15 @@ export function tick(dt, eye) {
     }
     draw(b);
   }
-  if (!P) return;
+  nearby = eye.walk && !talk.isOpen() && !document.body.matches('.playing,.riding')
+    ? pool.find(b=>b.S && hypot(b.S.pose.x-eye.x,b.S.pose.z-eye.z)<WATCH_REACH) : null;
+  if (watching && (watching.b.S!==watching.S || !eye.walk || !on || watching.b.rain!==rain ||
+      hypot(watching.S.pose.x-eye.x,watching.S.pose.z-eye.z)>10 || document.body.matches('.playing,.riding'))) unwatch();
+  watchBtn.hidden = !!(P || watching || !nearby);
+  if (!P) {
+    if(watching) paint(watching.b);
+    return;
+  }
   P.t += dt;
   const { x,z,a } = P.b.S.pose;
   stage.play('sugo',x,standY(x,z)+.2,z,panel);
@@ -438,9 +512,9 @@ export function tick(dt, eye) {
   eye.pitch += ((innerWidth < 600 ? -0.62 : -0.5) - eye.pitch) * k;
   if (P.phase === 'wait' && P.t > 1.1) npc();
   else if (P.phase === 'npc' && P.t > AT(P.b.mv.length) + 0.4) P.b.S.G.win != null ? (P.phase = 'over') : ((P.note = ''), mine());
-  paint();
+  paint(P.b);
 }
-export const info = () => ({ near: pool.filter((b) => b.S).map((b) => [b.S.i, b.S.x, b.S.z, b.S.G.moves, b.list.length]), P: P && { phase: P.phase, dice: P.dice, left: P.left, sel: P.sel, win: P.b.S.G.win, off: [0, 1].map((c) => R.count(P.b.S.G, c, 24)) } });
+export const info = () => ({ watching: watching?.S.i ?? null, near: pool.filter((b) => b.S).map((b) => [b.S.i, b.S.x, b.S.z, b.S.G.moves, b.list.length]), P: P && { phase: P.phase, dice: P.dice, left: P.left, sel: P.sel, win: P.b.S.G.win, off: [0, 1].map((c) => R.count(P.b.S.G, c, 24)) } });
 // 確かめ用：いま打てる手を1つ打つ
 export const _step = () => {
   if (!P) return null;

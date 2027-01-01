@@ -37,8 +37,9 @@ let S = { best: 0, win: 0, ...JSON.parse(saves.getItem(KEY) || '{}') },
   G = null,
   eyeNow = null,
   T0 = 0;
+const profile = [[0,0],[.3,.25],[1,.95],[1,1.35],[.72,1.75],[.26,1.95],[.26,2.4],[0,2.4]];
 function top(c) {
-  const pts = [[0, 0], [0.3, 0.25], [1, 0.95], [1, 1.35], [0.72, 1.75], [0.26, 1.95], [0.26, 2.4], [0, 2.4]].map(([r, y]) => new THREE.Vector2(r * X.r, (y * X.h) / 2.4)),
+  const pts = profile.map(([r, y]) => new THREE.Vector2(r * X.r, (y * X.h) / 2.4)),
     g = new THREE.Group(),
     spin = new THREE.Group(),
     body = new THREE.Mesh(new THREE.LatheGeometry(pts, 24), new THREE.MeshLambertMaterial({ color: 12884578 })),
@@ -55,7 +56,7 @@ function top(c) {
 function build() {
   const colors = [11879211, 3104122];
   kids = [0, 1].map((j) => {
-    const k = { j, sx: j ? 1 : -1, top: top(colors[j]), launch: 0 };
+    const k = { j, sx: j ? 1 : -1, top: top(colors[j]), launch: -9 };
     k.p = post.make({ type: '童', name: '童', robe: [10127970, 7305818][j], open: () => ask(k) });
     return k;
   });
@@ -72,6 +73,7 @@ function settle(s) {
   ring.position.set(x, standY(x, z) + 0.03, z);
   for (const k of kids) {
     post.put(k.p, x + k.sx * 1.6, z, Math.atan2(-k.sx, 0));
+    k.launch = -9;
     Object.assign(k.top, { x: x + k.sx * 0.7, z: z + 0.3, home: [x + k.sx * 0.7, z + 0.3], vx: 0, vz: 0, fall: 0, s: 0.5 + Math.random() * 0.4 });
   }
 }
@@ -85,17 +87,20 @@ ui.innerHTML = `<style>
 #komaBox p{margin:0;display:flex;justify-content:space-between;font-size:18px;min-height:26px}#komaBox p b{color:#f2e4b4}
 #komaBox .bar{position:relative;height:16px;border-radius:8px;background:rgba(255,255,255,.16);overflow:hidden}#komaBox .bar i{position:absolute;top:0;bottom:0;background:rgba(242,197,90,.65)}#komaBox .bar span{position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;background:#fff;border-radius:3px}
 #komaBox .keys{display:flex;gap:8px}#komaBox .keys button{flex:1;min-height:56px;font-size:17px;white-space:nowrap;touch-action:none;user-select:none;-webkit-user-select:none}#komaBox .keys .hit{flex:2.6;font-size:21px;background:#2f6a8f}
+#komaBox canvas{width:100%;max-height:132px;display:block;border-radius:5px}
 #komaBox[hidden],#komaBox button[hidden]{display:none}
-</style><section id="komaBox" hidden aria-label="独楽"><p><b></b><span aria-live="polite"></span></p><div class="bar"><i></i><span></span></div><div class="keys"><button aria-label="左へ向ける">◀</button><button class="hit">ひねる</button><button aria-label="右へ向ける">▶</button><button>やめる</button></div></section>`;
+</style><section id="komaBox" hidden aria-label="独楽"><p><b></b><span aria-live="polite"></span></p><canvas width="500" height="158" role="img" aria-label="鉄の童と相手の独楽の回り方"></canvas><div class="bar"><i></i><span></span></div><div class="keys"><button aria-label="左へ向ける">◀</button><button class="hit">ひねる</button><button aria-label="右へ向ける">▶</button><button>やめる</button></div></section>`;
 document.body.append(ui);
 const box = ui.querySelector('#komaBox'),
   head = ui.querySelector('b'),
   cue = ui.querySelector('p span'),
   bar = ui.querySelector('.bar'),
   dot = ui.querySelector('.bar span'),
+  closeup = ui.querySelector('canvas').getContext('2d'),
   [lBtn, hit, rBtn, out] = ui.querySelectorAll('button');
 bar.firstChild.style.cssText = `left:${X.zone[0] * 100}%;width:${(X.zone[1] - X.zone[0]) * 100}%`;
 function start(k, mode) {
+  if (!site || !eyeNow?.walk) return;
   const [x, z] = site;
   G = { k, mode, phase: 'ready', t: 0, turn: 0, hitAt: -9, cue: '', me: { t: 0, alive: true }, op: { t: 0, alive: true } };
   Object.assign(mine, { s: 0, ang: 0, fall: 0, x, z: z + 1.7, vx: 0, vz: 0 });
@@ -141,6 +146,7 @@ function spin() {
     q = clamp(1 - Math.abs(v - (X.zone[0] + X.zone[1]) / 2) / 0.58, 0, 1),
     O = G.k.top;
   Object.assign(G, { phase: 'spin', q, v, t: 0 });
+  G.k.launch = T0;
   mine.s = X.minSpin + (1 - X.minSpin) * q;
   O.s = X.kid[0] + Math.random() * (X.kid[1] - X.kid[0]);
   if (G.mode === 'battle') {
@@ -180,7 +186,7 @@ function slide(m, dt) {
   const k = max(0, v - X.friction * dt) / v;
   m.vx *= k;
   m.vz *= k;
-  if (wallAt(m.x + m.vx * dt, m.z + m.vz * dt)) {
+  if (wallAt(m.x + m.vx * dt, m.z + m.vz * dt) && !wallAt(m.x, m.z)) {
     if (v > 0.4) (m.s = max(0, m.s - 0.1)), bus.emit('sfx', { k: 'koma.hit', x: m.x, z: m.z, v: 0.6 });
     m.vx *= -0.4;
     m.vz *= -0.4;
@@ -190,6 +196,7 @@ function clash(M, O) {
   const d = hypot(M.x - O.x, M.z - O.z);
   if (d < X.hitR && G.t - G.hitAt > X.gap) {
     G.hitAt = G.t;
+    G.flash = T0;
     const dx = (M.x - O.x) / (d || 1),
       dz = (M.z - O.z) / (d || 1),
       a = M.s,
@@ -201,8 +208,8 @@ function clash(M, O) {
     const [w, l, s] = a >= b ? [M, O, -1] : [O, M, 1];
     l.vx += dx * kick * s;
     l.vz += dz * kick * s;
-    w.vx = w.vx * 0.35 - dx * 0.5 * s; // 当てた勢いは相手へ移る（今の版は勢いが残り、強く放つほど自分も輪の外へ出た）
-    w.vz = w.vz * 0.35 - dz * 0.5 * s;
+    w.vx -= dx * 0.5 * s;
+    w.vz -= dz * 0.5 * s;
     bus.emit('sfx', { k: 'koma.hit', x: M.x, z: M.z });
     talk.bubble(G.k.p, pick(SAY.hit));
   }
@@ -230,13 +237,46 @@ const wane = (t, dt) => {
   t.s -= (X.decay + X.decayK * t.s) * dt;
   if (t.s <= 0 && !t.fall) (t.s = 0), (t.fall = 0.01);
 };
+// 左が自分、右が相手。3Dの独楽と同じ速度と傾きを読む。
+function drawCloseup() {
+  const g=closeup, y=111;
+  g.fillStyle='#eaddc0';g.fillRect(0,0,500,158);
+  g.fillStyle='#c8b68b';g.fillRect(0,y,500,47);
+  const tops=[[mine,132,'鉄の童','#ad8729'],[G.k.top,368,'相手','#a24431']];
+  for (const [top,x,name,color] of tops) {
+    const strength=clamp(top.s,0,1), fall=clamp(top.fall,0,1),
+      tilt=fall*(x<250?-1:1)*1.5 + (fall?0:sin(T0*5)*max(0,.27-strength));
+    g.save();
+    g.translate(x,y);g.rotate(tilt);
+    g.beginPath();
+    g.moveTo(0,0);
+    for (const [r,h] of profile) g.lineTo(r*44,-h*32);
+    for (let i=profile.length-1;i>=0;i--) g.lineTo(-profile[i][0]*44,-profile[i][1]*32);
+    g.closePath();g.clip();
+    g.fillStyle='#af7e48';g.fillRect(-46,-80,92,81);
+    g.fillStyle='#e4ba77';
+    for(let j=0;j<8;j++) {
+      const a=j*PI/4+top.ang*.55;
+      if(cos(a)>0)g.fillRect(sin(a)*44-2,-80,4+3*strength,81);
+    }
+    g.fillStyle=color;g.fillRect(-46,-45,92,10);
+    g.restore();
+    g.fillStyle='#624b30';g.fillRect(x-48,119,96,4);
+    g.fillStyle=color;g.fillRect(x-48,119,96*strength,4);
+    g.font='17px sans-serif';g.textAlign='center';
+    g.fillStyle='#392d1e';g.fillText(name,x,146);
+  }
+  if(T0-(G.flash??-9)<.35) {
+    g.font='bold 19px sans-serif';g.fillStyle='#973f24';g.fillText('当たり',250,67);
+  }
+}
 export function tick(dt, eye) {
   eyeNow = eye;
   dt = min(dt, 0.1);
   T0 += dt;
   const h = clock.now().hour,
     s = !eye.room && !eye.fly && h >= X.hours[0] && h < X.hours[1] ? (clock.on('rain') === true ? [SHELTER] : SITES).find(([x, z]) => hypot(x - eye.x, z - eye.z) < X.near) : null;
-  if (G && (!s || !eye.walk || hypot(eye.x - mine.x, eye.z - mine.z) > 11)) leave();
+  if (G && (s !== site || !eye.walk || hypot(eye.x - mine.x, eye.z - mine.z) > 11)) leave();
   if (!s) {
     if (site) {
       site = null;
@@ -251,8 +291,18 @@ export function tick(dt, eye) {
   for (const k of kids) {
     post.show(k.p, true);
     k.top.g.visible = true;
+    const pose = k.p.m?.geometry.attributes.iW2;
+    if (pose) {
+      const since = T0 - k.launch;
+      const turn = G?.k === k && (G.phase === 'ready' || G.phase === 'charge') ? 1 : 1 - clamp(since / .7, 0, 1);
+      pose.setXY(0, 10, turn);
+      pose.needsUpdate = true;
+    }
     if (G?.k === k) continue;
-    if (k.top.fall >= 1) Object.assign(k.top, { fall: 0, s: X.kid[0] + Math.random() * (X.kid[1] - X.kid[0]) });
+    if (k.top.fall >= 1) {
+      k.launch = T0;
+      Object.assign(k.top, { fall: 0, s: X.kid[0] + Math.random() * (X.kid[1] - X.kid[0]) });
+    }
     wane(k.top, dt);
     draw(k.top, dt);
   }
@@ -261,7 +311,7 @@ export function tick(dt, eye) {
   const O = G.k.top,
     k = min(1, dt * 4);
   eye.pitch += (-0.55 - eye.pitch) * k;
-  eye.yaw += G.turn * dt * 0.9;
+  if (G.mode === 'battle' && G.phase === 'charge' && !G.pending) eye.yaw += G.turn * dt * 0.9;
   const idle = G.phase === 'ready' || G.phase === 'charge';
   if (idle) {
     // 自分の独楽の真後ろに立つ。向きを変えると、独楽のまわりを回る
@@ -305,6 +355,7 @@ export function tick(dt, eye) {
     arrow.position.set(mine.x - sin(eye.yaw) * 0.3, standY(mine.x, mine.z) + 0.05, mine.z - cos(eye.yaw) * 0.3);
     arrow.rotation.y = eye.yaw;
   }
+  drawCloseup();
   head.textContent = G.mode === 'battle' ? 'ぶつけ合い' : idle ? (S.best ? `最高 ${S.best.toFixed(1)}秒` : '長回し') : `${G.me.t.toFixed(1)}秒`;
   cue.textContent = G.phase === 'done' ? (G.win ? '勝ち' : '負け') + (G.me.out || G.op.out ? '（輪の外）' : '') : G.phase === 'spin' && G.t < 1.6 ? (G.q > 0.72 ? 'よい！' : G.q < 0.38 ? '弱い' : '') : '';
   bar.style.visibility = G.phase === 'charge' ? '' : 'hidden';
