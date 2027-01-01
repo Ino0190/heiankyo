@@ -1,6 +1,9 @@
+import * as player from '../player/sugata.js';
+import * as stage from '../player/play-camera.js';
 import { THREE, sin, cos, hypot, min, max, round } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
+import { standY } from '../people/body.js';
 import { scene } from '../presentation/scatter.js';
 import { Y } from '../world/terrain.js';
 import * as quest from './quest.js';
@@ -65,6 +68,7 @@ function open(S, eye) {
   cast();
 }
 function close() {
+  stage.end('fish');
   document.body.classList.remove('playing');
   talk.pause(false);
   F = null;
@@ -174,7 +178,7 @@ function between(o, a, b) {
   o.scale.set(1, l, 1);
   o.quaternion.setFromUnitVectors(UP, d.multiplyScalar(1 / l));
 }
-function draw(cam) {
+function draw() {
   if (!G) build();
   G.visible = true;
   const t = T / 1000,
@@ -186,8 +190,11 @@ function draw(cam) {
   // 影は手もとへ寄ってくる
   const sx = hx + fx * d - fz * side,
     sz = hz + fz * d + fx * side;
-  A.set(cam.position.x + fx * 0.5 - fz * 0.35, cam.position.y - 0.42, cam.position.z + fz * 0.5 + fx * 0.35); // 手もと
-  B.set(cam.position.x + fx * 2.9, cam.position.y + 0.15 + bend, cam.position.z + fz * 2.9); // 竿の先
+  const hands = player.hands();
+  const hand = hands.sort((a,b)=>(b.x-a.x)*fx+(b.z-a.z)*fz)[0];
+  if (hand) A.copy(hand);
+  else A.set(F.S.x + fx*.45 - fz*.3, standY(F.S.x,F.S.z)+1.05,F.S.z + fz*.45 + fx*.3);
+  B.set(A.x+fx*2.45, A.y+.57+bend, A.z+fz*2.45);
   between(G.pole, A, B);
   const out = p === 'landed' || p === 'done';
   A.set(p === 'fight' ? sx : hx, wy, p === 'fight' ? sz : hz);
@@ -225,7 +232,7 @@ addEventListener(
   true,
 );
 addEventListener('keyup', (e) => F?.phase === 'fight' && ['Space', 'Enter', 'KeyF'].includes(e.code) && F.press(false)());
-export function tick(now, dt, eye, cam) {
+export function tick(now, dt, eye) {
   T = now;
   eyeNow = eye;
   if (F) {
@@ -234,7 +241,9 @@ export function tick(now, dt, eye, cam) {
     if (F.phase === 'wait' && T > F.biteAt) (phase('bite', '来た！ 今、合わせろ！'), splash(1));
     else if (F.phase === 'bite' && T - F.since > 1100) phase('done', '遅かった。魚に逃げられた');
     else if (F.phase === 'fight') pull(dt);
-    return draw(cam);
+    stage.play('fish', F.hx,F.wy,F.hz,box);
+    player.act({ clip:'sit', t:1.1, yaw:Math.atan2(F.fx,F.fz), fix:true });
+    return;
   }
   near = null;
   const h = clock.now().hour;
@@ -243,6 +252,7 @@ export function tick(now, dt, eye, cam) {
   btn.hidden = !near;
   if (near) btn.textContent = '釣る';
 }
+export const render = () => F && draw();
 export const info = () => F && { phase: F.phase, state: F.state, dist: F.dist, ten: F.ten, fish: F.fish[0] };
 // 竿を貸す会話（文は今の版の釣り人のもの）
 export function load(L) {

@@ -1,5 +1,6 @@
-import { floors, floorRegions, floorAtPoint, upperAt, oldTop, columnFoot, postToDeck, postBase, postSeat } from './raised-floors.js';
+import { floors, floorRegions, floorAtPoint, upperAt, oldTop, columnFoot, postToDeck, postBase, postSeat, palaceDeck } from './raised-floors.js';
 import { frames, distantGables, vertexRuns } from './passage-frames.js';
+import { centers, parts } from './dairi-parts.js';
 import { palaces } from './estate-layout.js';
 import { Faces } from '../presentation/faces.js';
 
@@ -8,6 +9,18 @@ const timber=tint(0x76543e), dark=tint(0x513b2c), stone=tint(0xa19987), earth=ti
 const cream=tint(0xe0d7c4), bamboo=tint(0xcdb07b), binding=tint(0x506657);
 const dressed=new Map(palaces.map(r=>[r[0],r[7]]));
 const deckByCenter=new Map(floors.filter(r=>r.kind==='link'||r.kind==='pavilion').map(r=>[r.x+','+r.z,r]));
+const deckAtCenter = new Map(floors.filter(palaceDeck).map(r=>[r.x+','+r.z,r]));
+const palaceParts = centers.map(([x,z]) => deckAtCenter.get(x+','+z));
+export function markPalaceParts(name, data) {
+  const runs = parts[name];
+  if (!runs) return;
+  const owners = new Uint8Array(data.pos.length / 4);
+  for (let i = 0; i < runs.length; i += 3) {
+    const [start, count, owner] = [runs[i], runs[i+1], runs[i+2]];
+    owners.fill(owner, start, start + count);
+  }
+  data.palaceOwners = owners;
+}
 const roofFrames=frames.map(([x,z,lift])=>({deck:deckByCenter.get(x+','+z),lift}));
 const gables = new Map(distantGables.map(([i, rise]) => [roofFrames[i].deck, { frame: frames[i], rise }]));
 function addDistantGable(shape, r, { frame, rise }) {
@@ -142,7 +155,7 @@ function oldWall(r,lo,hi){
 export function raiseTile(name,o,data) {
   const [lod,a,b]=name.split('_').map(Number),n=lod===2?4:1;
   const regions=floorRegions(a*n,b*n,n);if(!regions.length)return;
-  const {pos,nor,color,idx,ranges}=data,[cx,cy,cz,unit]=o;
+  const {pos,nor,color,idx,ranges,palaceOwners}=data,[cx,cy,cz,unit]=o;
   const wallsHere=regions.filter(r=>r.wall);
   const known=new Map(), at=(i)=>{
     const key=pos[i]*65536+pos[i+2];
@@ -160,7 +173,10 @@ export function raiseTile(name,o,data) {
     let remove=false;
     if(rgb===0xc9a977){
       const r=floorAtPoint(x,z);
-      remove=!!r && Math.abs((lo[1]+hi[1])/2-oldTop(r,x,z))<1.15 && (hi[0]-lo[0]>.3||hi[2]-lo[2]>.3);
+      const owner = palaceOwners?.[idx[j]];
+      const deckVertex = v => (palaceOwners?.[v] ?? 0) > palaceParts.length;
+      remove = +deckVertex(idx[j]) + +deckVertex(idx[j+1]) + +deckVertex(idx[j+2]) >= 2;
+      remove ||= !!r && (!palaceDeck(r) || !palaceOwners || owner > 0) && Math.abs((lo[1]+hi[1])/2-oldTop(r,x,z))<1.15 && (hi[0]-lo[0]>.3||hi[2]-lo[2]>.3);
     }else if(rgb===0xa19987){
       const r=upperAt(x,z);remove=!!r && r.kind!=='house';
     }else if(hi[0]-lo[0]>2||hi[2]-lo[2]>2)remove=wallsHere.some(r=>oldWall(r,lo,hi));
@@ -174,15 +190,21 @@ export function raiseTile(name,o,data) {
     const vertex=i/4;
     if(run<runs.length && vertex>=runs[run]+runs[run+1])run+=3;
     const frame=run<runs.length && vertex>=runs[run] ? roofFrames[runs[run+2]] : null;
-    const r=frame?.deck??at(i);
-    if(!r)continue;
+    const code = palaceOwners?.[vertex] ?? 0;
+    const owner = code ? palaceParts[(code - 1) % palaceParts.length] : null;
+    const r = owner ?? frame?.deck ?? at(i);
+    if(!r || !owner && palaceDeck(r))continue;
     const m=nor[i+3],rgb=color[i]*65536+color[i+1]*256+color[i+2],x=cx+unit*pos[i],z=cz+unit*pos[i+2],y=cy+unit*pos[i+1];
     if([7,8,9,16,21].includes(m)||[0x809568,0x9b8a6b,0xa19987,0xa39c8d].includes(rgb))continue;
     const old=oldTop(r,x,z);
-    let dy=r.structureY-old+(frame?.lift??0);
+    // Corridor plaster still reaches the ground when its head moves with the roof.
+    if(owner && r.kind==='link' && rgb===0xe8e1d2 && y<old+.7)continue;
+    // Shift each source building as a whole. A gate beside a deck keeps its
+    // baked elevation, and neither roof borrows a neighbouring floor's offset.
+    let dy = owner ? r.structureY - r.old : r.structureY-old+(frame?.lift??0);
     if(y<old+.30){
       const timberPost=rgb===0x463b33||rgb===0x6b4b35||rgb===0xa64032;
-      const foot=timberPost ? columnFoot(x,z,y) : null;
+      const foot=timberPost ? columnFoot(x,z,y,owner) : null;
       if(foot!=null)dy=foot-y;
       else if(y<old-.25)continue;
     }

@@ -26,6 +26,7 @@ export const oldTop=(r,x,z)=>r.old+(x-r.x)*r.sx+(z-r.z)*r.sz;
 
 // 基壇を増し積みした高さを板床に使う。屋根と小壁の旧標高は別に保持する。
 const innerPalace = r => isHall(r) && r.x > 88 && r.x < 240 && r.z > -219 && r.z < -22;
+export const palaceDeck = r => innerPalace(r) || r.label === '内裏回廊' || r.label === '内裏内郭回廊';
 const openFoundation = r => r.kind === 'house' || innerPalace(r);
 const deck = r => r.kind !== 'approach' && r.kind !== 'step';
 const surveyedSteps = new Map();
@@ -140,8 +141,8 @@ export function upperAt(x,z) {
 }
 // At an overlap, a column can belong to the passage even when its foot
 // projects onto the verandah. Use the measured shaft, independently of the slab.
-export function columnFoot(x,z,y) {
-  for(const r of near(x,z)){
+export function columnFoot(x,z,y,owner) {
+  for(const r of owner ? [owner] : near(x,z)){
     if(y>oldTop(r,x,z)+.30 || !contains(r,x,z,.55))continue;
     if(r.posts.some(([px,pz,radius])=>Math.abs(px-x)<radius+.045 && Math.abs(pz-z)<radius+.045))
       return r.kind==='pavilion' ? Math.min(y,r.soil-.10) : postSeat(r);
@@ -150,7 +151,7 @@ export function columnFoot(x,z,y) {
 }
 export function displacedHeight(x,z,y) {
   const r=upperAt(x,z);
-  return r && y>oldTop(r,x,z)+.85 ? y+r.structureY-oldTop(r,x,z) : y;
+  return r && (!palaceDeck(r) || contains(r,x,z)) && y>oldTop(r,x,z)+.85 ? y+r.structureY-oldTop(r,x,z) : y;
 }
 export function floorBlocked(x,z,r=floorAtPoint(x,z)) {
   if(!r)return false;

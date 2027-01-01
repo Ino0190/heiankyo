@@ -1,3 +1,5 @@
+import * as player from '../player/sugata.js';
+import * as stage from '../player/play-camera.js';
 import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, floor, PI, clamp, lerp } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -191,6 +193,7 @@ function done() {
   if (m > S.best) (S.best = m), save();
   box.hidden = keys.hidden = true;
   pullBtn.classList.remove('on');
+  stage.end('tako');
   document.body.classList.remove('playing');
   talk.pause(false);
   if (best < GOAL) return;
@@ -332,6 +335,8 @@ export function tick(now, dt, eye) {
     }
     a.needsUpdate = true;
     if (F?.k === k) {
+      stage.play('tako',V.x,V.y,V.z,box);
+      player.act({ clip:'lift', t:F.on ? .72 : .55, yaw:Math.atan2(V.x-eye.x,V.z-eye.z), fix:true });
       const y = Math.atan2(eye.x - V.x, eye.z - V.z),
         p = Math.atan2(V.y - standY(eye.x, eye.z) - 1.6, hypot(V.x - eye.x, V.z - eye.z)),
         q = min(1, dt * (F.t < 1.5 ? 2.5 : 7)); // 遠くの凧は目を細めて見るので、遅れずに追う
@@ -339,6 +344,18 @@ export function tick(now, dt, eye) {
       eye.pitch += (min(1.4, p) - eye.pitch) * q;
     }
   }
+}
+export function render() {
+  if (!F?.k.m.visible) return;
+  const hand = player.hands()[0];
+  if (!hand) return;
+  const a = F.k.l.geometry.attributes.position;
+  const dx = hand.x-a.getX(0), dy = hand.y-a.getY(0), dz = hand.z-a.getZ(0);
+  for (let i=0;i<a.count;i++) {
+    const s = 1-i/(a.count-1);
+    a.setXYZ(i,a.getX(i)+dx*s,a.getY(i)+dy*s,a.getZ(i)+dz*s);
+  }
+  a.needsUpdate = true;
 }
 export const info = () => ({ kites: K.map((k) => ({ on: k.on, seen: k.m.visible, at: k.m.position.toArray().map((v) => +v.toFixed(1)), waka: [k.waka.x, k.waka.z] })), fly: F && { h: F.h, elev: F.elev, len: F.len, end: F.end, t: F.t }, ...S });
 export const start = (i) => fly(K[i]); // 検査用

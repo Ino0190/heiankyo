@@ -1,3 +1,4 @@
+import { playPose } from './play-poses.js';
 import { mark } from '../presentation/mado.js';
 import { THREE, sin, cos, min, max, floor, bytes, col as hex } from '../core/core.js';
 import { dress } from '../environment/air.js';
@@ -411,8 +412,10 @@ export function pose(o, clip, t, dt, face = {}) {
     b = (C.at + (C.loop ? (i + 1) % C.n : min(i + 1, C.n - 1))) * S,
     u = f - i,
     w = o.w * o.w * (3 - 2 * o.w);
+  const pose = clip === 'yumi' || clip === 'koma' ? (o.playFrame ??= new Float32Array(S)) : null;
+  const played = pose && playPose(o.H, o.kind, clip, t, pose, o.fr.subarray(0,S), face.shake);
   for (let k = 0; k < S; k++) {
-    const v = o.fr[a + k] * (1 - u) + o.fr[b + k] * u;
+    const v = played ? pose[k] : o.fr[a + k] * (1 - u) + o.fr[b + k] * u;
     o.now[k] = w >= 1 ? v : o.from[k] * (1 - w) + v * w;
   }
   if (o.kind === 'kumo') {

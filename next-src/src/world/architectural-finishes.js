@@ -89,6 +89,12 @@ export function finishArchitecture(unit, data, origin) {
     for (let n=t;n<t+3;n++) assign(n,tag);
   }
   if (copies.length) {
+    if (data.palaceOwners) {
+      const source = data.palaceOwners, owners = new Uint8Array(source.length + copies.length);
+      owners.set(source);
+      copies.forEach(([v], n) => { owners[source.length + n] = source[v]; });
+      data.palaceOwners = owners;
+    }
     for (const key of ['pos','nor','color']) {
       const original=data[key], expanded=new original.constructor(original.length+4*copies.length);
       expanded.set(original);

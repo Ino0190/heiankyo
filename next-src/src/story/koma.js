@@ -1,3 +1,6 @@
+import * as player from '../player/sugata.js';
+import { spins as motion } from '../people/play-poses.js';
+import * as stage from '../player/play-camera.js';
 import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, PI, clamp } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -112,6 +115,7 @@ function leave() {
   mine.g.visible = arrow.visible = false;
   box.hidden = true;
   eyeNow.pitch = 0;
+  stage.end('koma');
   document.body.classList.remove('playing');
   talk.pause(false);
 }
@@ -123,12 +127,17 @@ function down() {
   if (G?.phase === 'done') return start(G.k, G.mode);
   if (G?.phase !== 'ready') return;
   G.phase = 'charge';
+  G.pose = 0;
   G.t = 0;
   hit.textContent = '放す';
 }
 function release() {
-  if (G?.phase !== 'charge') return;
-  const v = charge(),
+  if (G?.phase !== 'charge' || G.pending) return;
+  G.pending = true;
+  G.launchPower = charge();
+}
+function spin() {
+  const v = G.launchPower,
     q = clamp(1 - Math.abs(v - (X.zone[0] + X.zone[1]) / 2) / 0.58, 0, 1),
     O = G.k.top;
   Object.assign(G, { phase: 'spin', q, v, t: 0 });
@@ -283,6 +292,14 @@ export function tick(dt, eye) {
       if (G.win) bus.emit('sfx', { k: 'oh', v: 0.7 });
     }
   }
+  const yaw = eye.yaw + PI;
+  stage.play('koma',mine.x,standY(mine.x,mine.z)+.18,mine.z,box);
+  if (G.pose != null) {
+    const limit = G.phase === 'charge' && !G.pending ? motion.hold : motion.end;
+    G.pose = min(limit, G.pose+dt);
+    if (G.pending && G.pose >= motion.release) { G.pending = false; spin(); }
+    player.act({ clip:'koma', t:G.pose, yaw, fix:true });
+  } else player.act({ clip:'idle', t:0, yaw, fix:true });
   arrow.visible = idle && G.mode === 'battle';
   if (arrow.visible) {
     arrow.position.set(mine.x - sin(eye.yaw) * 0.3, standY(mine.x, mine.z) + 0.05, mine.z - cos(eye.yaw) * 0.3);

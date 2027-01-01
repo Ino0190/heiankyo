@@ -1,3 +1,4 @@
+import * as stage from '../player/play-camera.js';
 import { THREE, sin, cos, hypot, min, max, floor, clamp, lerp, col, PI, abs } from '../core/core.js';
 import * as bus from '../core/bus.js';
 import * as clock from '../environment/clock.js';
@@ -5,7 +6,7 @@ import { scene } from '../presentation/scatter.js';
 import { bodies, nearShape, variants, standY } from '../people/body.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
-import { mari } from '../player/sugata.js';
+import { act as pose } from '../player/sugata.js';
 /* 蹴鞠：西朝集堂の東で、昼の間、官人6人が鞠を回している。輪に入ると、こちらへ来た鞠を、落ちてくる時に合わせて蹴り返す。
    場所・時刻・回し方・間合い・台詞は、今の版の蹴鞠（HEIAN_KEMARI・heianKemariRingStep）のまま。長さは m に直した
    見物の官人（頼みごと「鞠の会」の入口）は town.js の MORE */
@@ -58,7 +59,6 @@ const $ = (q) => ui.querySelector(q),
 
 let P = null, // 6人
   ball = null,
-  foot = null,
   K = null, // 鞠の動き { kind: self|pass|drop, h＝蹴る人, to＝受ける人, t0, dur, hi＝上がる高さ, … }
   t = 0,
   J = null, // 輪に入っている間だけ { on: walk|in, x, z, rally, best, mine }
@@ -86,10 +86,7 @@ function build() {
   });
   ball = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), new THREE.MeshLambertMaterial({ color: 14207397 }));
   ball.castShadow = true;
-  foot = new THREE.Group();
-  const iron = new THREE.MeshLambertMaterial({ color: 0x8b9298 });
-  foot.add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.5, 12).translate(0, 0.27, -0.1), iron), new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.32), iron));
-  scene.add(ball, foot);
+  scene.add(ball);
 }
 const sfx = (k, p, v) => bus.emit('sfx', { k, x: p.x, z: p.z, v });
 const say = (i, text) => talk.bubble(P[i].say, text);
@@ -132,7 +129,7 @@ function step() {
     }
   }
 }
-function draw(cam) {
+function draw() {
   const ph = clamp((t - K.t0) / K.dur, 0, 1),
     b = ball.position;
   if (K.kind === 'drop') {
@@ -166,16 +163,7 @@ function draw(cam) {
     p.m.geometry.attributes.iW.array[3] = up * (self ? 0.8 : 1.15);
     p.m.geometry.attributes.iW.needsUpdate = true;
   });
-  // 自分の足（蹴る間だけ。鞠の童は橙の靴）
-  foot.children[0].material.color.set(mari() ? 0xe35e31 : 0x8b9298);
-  const f = (t - footAt) / 0.45;
-  foot.visible = !!J && f >= 0 && f < 1;
-  if (foot.visible) {
-    const w = sin(PI * f),
-      yaw = eyeNow.yaw + PI;
-    foot.position.set(cam.position.x + sin(yaw) * (0.35 + 0.65 * w), standY(J.x, J.z) + 0.08 + 0.42 * w, cam.position.z + cos(yaw) * (0.35 + 0.65 * w));
-    foot.rotation.set(-0.9 * w, yaw, 0, 'YXZ');
-  }
+
 }
 const M = new THREE.Matrix4(),
   Q = new THREE.Quaternion(),
@@ -203,13 +191,14 @@ function leave() {
   if (J.best) bus.emit('note', { t: `蹴鞠の輪に入った。いちばん続いたのは${J.best}度。` });
   J = null;
   box.hidden = keys.hidden = true;
-  foot.visible = false;
+  stage.end('kemari');
   document.body.classList.remove('playing');
   talk.pause(false);
 }
 function kick() {
-  if (J?.on !== 'in') return;
+  if (J?.on !== 'in' || J.kick) return;
   footAt = t;
+  J.kickYaw = Math.atan2(ball.position.x-eyeNow.x,ball.position.z-eyeNow.z);
   const end = K.t0 + K.dur,
     note = (s) => Object.assign(J, { fb: s, fbAt: t });
   if (K.kind !== 'pass' || K.to !== ME) return;
@@ -220,13 +209,19 @@ function kick() {
   const good = abs(t - end) < X.sweet;
   let j = floor(rnd() * N);
   if (j === K.h) j = (j + 1) % N;
+  const from = {x:ball.position.x, z:ball.position.z};
+  J.kick = { j, from, good, msg:good ? 'よい！' : t < end ? '少し早い' : '少し遅い' };
+}
+function contact() {
+  const {j, from, good, msg} = J.kick;
+  J.kick = null;
   const b = ball.position;
-  Object.assign(K, { prev: K.h, h: ME, to: j, t0: t, dur: 1.5 + rnd() * 0.4, hi: 3 + rnd() * 1.5, from: { x: b.x, z: b.z } });
+  Object.assign(K, { prev: K.h, h: ME, to: j, t0: t, dur: 1.5 + rnd() * 0.4, hi: 3 + rnd() * 1.5, from });
   J.mine++;
   sfx('kemari.mine', b);
   const hit = TALK.count[J.rally + 1];
   if (hit || (good && rnd() < 0.75)) sfx('oh', b, hit ? 1 : 0.75);
-  note(good ? 'よい！' : t < end ? '少し早い' : '少し遅い');
+  Object.assign(J, {fb:msg, fbAt:t});
   best(++J.rally);
   if (good && !TALK.count[J.rally] && rnd() < 0.6) say(j, pick(TALK.good));
 }
@@ -265,7 +260,7 @@ function panel() {
     dot.style.left = pc(f);
   }
 }
-export function tick(dt, eye, cam) {
+export function tick(dt, eye) {
   eyeNow = eye;
   const h = clock.now().hour,
     d = hypot(eye.x - CX, eye.z - CZ),
@@ -273,7 +268,7 @@ export function tick(dt, eye, cam) {
   if (!on || (J && !eye.walk)) {
     if (J) leave();
     if (P) for (const p of P) p.m.visible = false;
-    if (ball) ball.visible = foot.visible = false;
+    if (ball) ball.visible = false;
     btn.hidden = true;
     if (!on) return;
   }
@@ -292,8 +287,9 @@ export function tick(dt, eye, cam) {
       say(floor(rnd() * N), pick(TALK.join));
     }
   } else if (J && hypot(eye.x - J.x, eye.z - J.z) > X.leave) leave(); // 歩いて離れたら、輪を出る
-  step();
-  draw(cam);
+  if (J?.kick && t-footAt >= .22) contact();
+  if (!J?.kick) step();
+  draw();
   if (J) {
     // 目で鞠を追う
     const b = ball.position,
@@ -304,7 +300,12 @@ export function tick(dt, eye, cam) {
       turn = Math.atan2(-dx, -dz) - eye.yaw;
     if (far > 1.6) eye.yaw += Math.atan2(sin(turn), cos(turn)) * k;
     eye.pitch += (clamp(Math.atan2(b.y - standY(eye.x, eye.z) - 1.6, far), -0.55, 0.32) - eye.pitch) * k;
-    if (J.on === 'in') panel();
+    if (J.on === 'in') {
+      stage.play('kemari', b.x, b.y, b.z, box);
+      const action = t-footAt;
+      pose({clip:action<.62?'kemari':'idle', t:action, yaw:action<.62?J.kickYaw:Math.atan2(dx,dz), fix:true});
+      panel();
+    }
   }
   btn.hidden = !!J || !eye.walk || d > NEAR || talk.isOpen();
 }

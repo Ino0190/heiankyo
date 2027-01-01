@@ -1,3 +1,5 @@
+import * as player from '../player/sugata.js';
+import * as stage from '../player/play-camera.js';
 import { saves } from '../core/save.js';
 import { THREE, sin, cos, hypot, min, max, PI } from '../core/core.js';
 import * as bus from '../core/bus.js';
@@ -224,6 +226,7 @@ function leave() {
   eyeNow.pitch = 0;
   P = null;
   panel.hidden = true;
+  stage.end('sugo');
   document.body.classList.remove('playing');
   talk.pause(false);
 }
@@ -427,6 +430,9 @@ export function tick(dt, eye) {
   }
   if (!P) return;
   P.t += dt;
+  const { x,z,a } = P.b.S.pose;
+  stage.play('sugo',x,standY(x,z)+.2,z,panel);
+  player.act({ clip:'sit', t:1.1, yaw:a, fix:true });
   const k = min(1, dt * 4);
   eye.up += (1.02 - eye.up) * k;
   eye.pitch += ((innerWidth < 600 ? -0.62 : -0.5) - eye.pitch) * k;

@@ -1,3 +1,4 @@
+import * as playCamera from './play-camera.js';
 import { driving } from './steady-drive.js';
 import { saves } from '../core/save.js';
 import { THREE, sin, cos, min, max, abs, floor, hypot, PI } from '../core/core.js';
@@ -80,6 +81,11 @@ function stray(eye, dt) {
   return Y(eye.x + off.x, eye.z + off.z) + floorAt(eye.x + off.x, eye.z + off.z) - Y(eye.x, eye.z) - floorAt(eye.x, eye.z);
 }
 export const body = () => B;
+export function hands() {
+  if (!B?.mesh.visible) return [];
+  const wrists = B.part.wrists || B.part.palms;
+  return wrists.map(i=>dou.point(B, i, ...B.mid[i], new THREE.Vector3()));
+}
 
 // ── 選ぶ ──
 const ui = document.createElement('div');
@@ -203,6 +209,16 @@ export function camera(cam, eye, feet, dt, zoom) {
   const cover = shelter(eye), size = bodyScale(cover);
   if (cover) cam.position.y -= (eye.room ? 1.6 : eye.up) * (1 - size);
   if (eye.room) return (U.uSee.value.w = 0), inside(cam, eye.room, dt);
+  const playing = playCamera.current();
+  if (eye.walk && playing) {
+    ready();
+    k = 1;
+    dist = DIST;
+    U.uSee.value.w = 0;
+    U.uEye.value.set(eye.x, feet + 1.6, eye.z);
+    playCamera.frame(cam, eye, feet, B?.height ?? 2.6, Y);
+    return true;
+  }
   const show = S.back && !!B && !!eye.walk && !eye.room && !eye.ride && !eye.tour && !talk.isOpen() && !carry.holding() && !document.body.classList.contains('playing');
   if (!eye.walk) k = 0;
   if (indoor) (indoor = false), (k = show ? 1 : 0), (lag = null); // 部屋から出た時は、すぐに外の目へ
@@ -285,7 +301,7 @@ export function tick(dt, eye, feet, air, nobori, tilt, landedOnRoof=false) {
   }
   airT = air ? airT + dt : 0;
   if (kumo()) squat(dt, clip, nobori,stable);
-  dou.pose(B, clip, t, dt, { smile: want?.smile });
+  dou.pose(B, clip, t, dt, { smile: want?.smile, shake: want?.shake });
   pop = min(1, pop + dt * 1.7);
   const m = B.mesh,
     soft = mari() ? 1 : 0,

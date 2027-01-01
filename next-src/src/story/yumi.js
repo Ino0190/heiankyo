@@ -8,6 +8,10 @@ import * as terrain from '../world/terrain.js';
 import * as quest from './quest.js';
 import * as talk from './talk.js';
 import * as post from './post.js';
+import * as player from '../player/sugata.js';
+import * as stage from '../player/play-camera.js';
+import { shots as motion } from '../people/play-poses.js';
+import { archers } from './archers.js';
 /* 弓：左右の近衛府・兵衛府の射場。朝と昼過ぎに舎人たちが稽古していて、空いている真ん中の立ち位置で三本射られる。
    場所・時刻・矢の落ち方・風・点数・舎人の言葉は、今の版の HEIAN_ARCH のまま（遠的の板の場所は data/matoba.json、的の絵は data/mato.png。tools/export_fune.mjs）
    黒星に累計3本中てると、横の遠的（約62m）も射られる。成績は heian2-yumi */
@@ -54,9 +58,9 @@ function bow() {
   body.castShadow = true;
   const st = [0, 1].map(() => new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1, 5), line));
   g.add(body, grip, ...st);
-  g.userData.pull = (p) => {
+  g.userData.pull = (p, hand, vibration = 0) => {
     body.scale.set(1, 1 - 0.05 * p, 1 + 0.6 * p);
-    const n = new THREE.Vector3(0, 0, 0.17 + 0.68 * p);
+    const n = new THREE.Vector3(vibration, 0, 0.17 + 0.36 * p).lerp(hand ?? new THREE.Vector3(0, 0, 0.17 + 0.36 * p), hand ? p : 0);
     [lo, hi].forEach((y, i) => {
       const tip = new THREE.Vector3(0, y * (1 - 0.05 * p), 0.17 * (1 + 0.6 * p)),
         d = tip.clone().sub(n);
@@ -64,7 +68,7 @@ function bow() {
       st[i].scale.y = d.length();
       st[i].quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
     });
-    g.userData.nock = n.z;
+    g.userData.nock = n;
   };
   g.userData.pull(0);
   g.visible = false;
@@ -189,32 +193,42 @@ function crew() {
     return o;
   });
 }
-const ROUND = 9.5; // 1本射る間：0〜3 つがえる、3〜5.2 引く、5.2〜6.6 保つ、6.6 放す
+const ROUND = 9.5;
 function practice(dt) {
   team.forEach((o, i) => {
-    const x = site.x + o.lane * LANE,
-      z = site.sz,
-      b = bows[i];
-    if (o.at !== site) post.put(o.p, x, z, PI), (o.at = site);
+    const x = site.x + o.lane * LANE, z = site.sz, b = bows[i];
+    if (o.at !== site) {
+      post.put(o.p, x, z, PI/2);
+      o.at = site;
+    }
     const was = o.ph;
-    o.ph = (o.ph + dt) % ROUND;
-    const pull = o.ph < 3 || o.ph > 6.6 ? 0 : min(1, (o.ph - 3) / 2.2),
-      raise = o.ph < 2 ? o.ph / 2 : o.ph > 7.6 ? max(0, 1 - (o.ph - 7.6)) : 1,
-      y = o.p.v.y;
-    b.visible = true;
-    b.userData.pull(pull);
-    b.position.set(x - 0.3, y + 0.95 + 0.33 * raise, z - 0.45 - 0.25 * raise);
-    b.rotation.set((1 - raise) * -0.5, 0, 0);
-    if (raise === 1 && o.ph < 6.6) held.push([new THREE.Vector3(x - 0.3, y + 1.3, z - 0.7 + b.userData.nock - 0.45), new THREE.Vector3(0, 0, -1)]);
-    if (was < 6.6 && o.ph >= 6.6) {
-      const far = rnd() < 0.72,
-        r = far ? Math.sqrt(rnd()) * 0.95 : 1.2 + rnd() * 0.8,
-        a = rnd() * PI * 2;
-      bus.emit('sfx', { k: 'yumi.tsuru', x, z, v: 0.7 });
-      const tx = x;
-      shoot([x - 0.3, y + 1.3, z - 1], hitAt(tx, terrain.Y(tx, site.tz) + FACE, site.tz, cos(a) * r, far ? sin(a) * r : -abs(sin(a) * r)), 1.6, A.fly, () => bus.emit('sfx', { k: r < 1.05 ? 'yumi.mato' : 'yumi.tsuchi', x: tx, z: site.tz, v: 0.8 }));
+    const moving = !G && (!talk.isOpen() || talk.partner() !== o.p);
+    if (moving) o.ph = (o.ph + dt) % ROUND;
+    const { grip, draw, pull } = archers(o.p, moving ? o.ph : ROUND);
+    setBow(b, grip, draw, 0, pull);
+    if (moving && o.ph >= .5 && o.ph < 2.4) nocked(b);
+    if (moving && was < 2.4 && o.ph >= 2.4) {
+      const good = rnd() < .72, r = good ? Math.sqrt(rnd())*.95 : 1.2+rnd()*.8, a = rnd()*PI*2;
+      bus.emit('sfx', { k:'yumi.tsuru', x, z, v:.7 });
+      shoot(b.position.toArray(), hitAt(x, terrain.Y(x,site.tz)+FACE, site.tz, cos(a)*r, good ? sin(a)*r : -abs(sin(a)*r)), 1.6, A.fly,
+        () => bus.emit('sfx', { k:good?'yumi.mato':'yumi.tsuchi', x, z:site.tz, v:.8 }));
     }
   });
+}
+const FWD = new THREE.Vector3(0,0,-1);
+function setBow(b, grip, hand, yaw, pull, t = -1) {
+  b.position.copy(grip);
+  b.rotation.set(8 * PI / 180, yaw, 0, 'YXZ');
+  b.updateMatrixWorld(true);
+  const knock = hand && pull ? b.worldToLocal(hand.clone()) : null;
+  if (knock) knock.z = Math.max(.17, knock.z);
+  const ring = t >= motion.release && t < 1.85 ? sin((t-motion.release)*90)*(1.85-t)*.11 : 0;
+  b.userData.pull(pull, knock, ring);
+}
+function nocked(b) {
+  const nock = b.localToWorld(b.userData.nock.clone());
+  const dir = b.position.clone().addScaledVector(FWD.clone().applyQuaternion(b.quaternion), .24).sub(nock).normalize();
+  held.push([nock.addScaledVector(dir,.45),dir]);
 }
 
 // ── 自分で射る ──
@@ -233,6 +247,7 @@ ui.innerHTML = `<style>
 #yumiBox .marks{display:flex;gap:6px;font-size:14px}#yumiBox .marks span{flex:1;text-align:center;padding:5px 0;border-radius:6px;background:rgba(255,255,255,.1);white-space:nowrap}
 #yumiBox .keys{display:flex;gap:8px}#yumiBox .keys button{flex:1;min-height:52px;font-size:17px;white-space:nowrap;touch-action:manipulation}#yumiBox .keys button:first-child{flex:2;font-size:20px;background:#c4432a}
 #yumiBtn[hidden],#yumiBox[hidden],#yumiBox button[hidden],#yumiBox p:empty{display:none}
+@media (max-height:620px){#yumiBox{gap:5px;padding:8px 12px}#yumiBox .row{grid-template-columns:100px 1fr}#yumiTgt{width:100px;height:100px}#yumiBox .keys button{min-height:40px}}
 @media (max-width:600px){#yumiBtn{left:calc(50% - 65px);padding:0 16px;font-size:16px}}
 </style><button id="yumiBtn" hidden>弓を射る</button><section id="yumiBox" hidden aria-label="弓"><h2></h2><div class="row"><div id="yumiTgt"><img src="data/mato.png" alt=""><i></i></div><div><p></p><div class="bar"><span></span></div><div class="marks"><span></span><span></span><span></span></div></div></div><p aria-live="polite"></p><div class="keys"><button>引く</button><button hidden>遠射</button><button>やめる</button></div></section>`;
 document.body.append(ui);
@@ -266,6 +281,9 @@ export function enter(far = false) {
   G.x = G.tx;
   G.z = G.tz + 41 * K().scale;
   G.m = Math.round(41 * K().scale);
+  G.pose = -1;
+  stage.play('yumi', G.tx, G.ty, G.tz, box);
+  player.face(PI/2);
   newWind();
   Object.assign(eyeNow, { x: G.x, z: G.z, yaw: 0 });
   document.body.classList.add('playing');
@@ -283,6 +301,7 @@ export function enter(far = false) {
 function leave() {
   eyeNow.fov = G.fov;
   eyeNow.pitch = 0;
+  stage.end('yumi');
   G = null;
   box.hidden = true;
   bows[4].visible = false;
@@ -308,7 +327,7 @@ function press() {
   if (!G || go.disabled) return;
   if (G.phase === 'done') return enter(G.far);
   if (G.phase === 'aim') {
-    Object.assign(G, { phase: 'draw', t: 0, wph: rnd() * 50 });
+    Object.assign(G, { phase: 'draw', t: 0, pose: 0, wph: rnd() * 50 });
     go.textContent = '放つ';
     msg.textContent = '';
     bus.emit('sfx', { k: 'yumi.hiku' });
@@ -324,9 +343,10 @@ function press() {
     g = G;
   Object.assign(G, { phase: 'fly', p: 0, wob: [wx, wy] });
   go.disabled = true;
-  bus.emit('sfx', { k: 'yumi.tsuru' });
-  const y = standY(G.x, G.z);
-  shoot([G.x - 0.1, y + 1.45, G.z - 1], hitAt(G.tx, G.ty, G.tz, dx, dy), G.far ? 3.3 : 2.2, A.fly * (G.far ? 1.35 : 1), () => g === G && landed(dx, dy, p, shake));
+  G.release = from => {
+    bus.emit('sfx', { k:'yumi.tsuru' });
+    shoot(from, hitAt(G.tx, G.ty, G.tz, dx, dy), G.far ? 3.3 : 2.2, A.fly * (G.far ? 1.35 : 1), () => g === G && landed(dx, dy, p, shake));
+  };
 }
 function landed(dx, dy, p, shake) {
   const r = hypot(dx, dy),
@@ -400,10 +420,10 @@ function show() {
   marks.forEach((m, i) => (m.textContent = G.shots[i] ? G.shots[i].pt + '点' : '・'));
 }
 
-export function tick(dt, eye, cam) {
+export function tick(dt, eye) {
   eyeNow = eye;
   if (!boards) return;
-  const near = eye.room || eye.fly ? null : SITES.find((s) => abs(eye.x - s.x) < DRAW && abs(eye.z - (s.sz + s.tz) / 2) < DRAW) || null;
+  const near = eye.room || eye.fly || eye.ride ? null : SITES.find((s) => abs(eye.x - s.x) < DRAW && abs(eye.z - (s.sz + s.tz) / 2) < DRAW) || null;
   if (G && (near !== G.site || !eye.walk)) leave();
   if (near !== site) {
     if (site?.g) site.g.visible = false;
@@ -433,31 +453,31 @@ export function tick(dt, eye, cam) {
     G.t += min(dt, 0.1);
     eye.x = G.x;
     eye.z = G.z;
-    // 的が画面の上のほうに見えるように、少し寄って下を向く
-    const k = min(1, dt * 3),
-      d = G.z - G.tz,
-      up = Math.atan2(G.ty - standY(G.x, G.z) - eye.up, d);
-    eye.fov += (22 - eye.fov) * k;
-    const lift = (innerWidth < 600 ? 0.24 : 0.2) * ((eye.fov * PI) / 180);
-    eye.yaw += (0 - eye.yaw) * k;
-    eye.pitch += (up - lift - eye.pitch) * k;
-    // 手もとの弓。寄って見ている分だけ遠くへ置き、いつも同じ大きさに見せる
-    const b = bows[4],
-      { p } = power(),
-      z = 1.15 * (Math.tan((25 * PI) / 180) / Math.tan((eye.fov * PI) / 360));
-    b.visible = G.phase !== 'done';
-    b.userData.pull(G.phase === 'draw' ? p : 0);
-    P.set(cam.aspect < 1 ? -0.2 : -0.42, 0.16, -z).applyQuaternion(cam.quaternion).add(cam.position);
-    b.position.copy(P);
-    b.quaternion.copy(cam.quaternion);
-    b.rotateZ(-0.12);
-    if (G.phase === 'aim' || G.phase === 'draw') {
-      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(b.quaternion);
-      held.push([P.clone().addScaledVector(dir, 0.45 - b.userData.nock), dir]);
-    }
+    if (G.phase==='draw') G.pose = min(motion.hold, G.t);
+    else if (G.pose >= 0) G.pose = min(motion.end,G.pose + min(dt,.1));
+    player.act({ clip:G.pose >= 0 ? 'yumi' : 'idle', t:max(0,G.pose), yaw:PI/2, fix:true, shake:power().shake });
     show();
   } else btn.hidden = !on || !eye.walk || talk.isOpen() || hypot(eye.x - site.x, eye.z - site.sz) > 9;
-  drawArrows(min(dt, 0.1));
+}
+export function render(dt) {
+  if (!site || !arrows) return;
+  if (G) {
+    const b = bows[4];
+    const hands = player.hands();
+    hands.sort((a,b) => a.z-b.z);
+    const grip = hands[0] || new THREE.Vector3(G.x-.45, standY(G.x,G.z)+1.05,G.z-.35);
+    b.visible = true;
+    const t = G.pose;
+    const pull = t >= .6 && t < motion.release ? THREE.MathUtils.smoothstep(t,.6,.8) : 0;
+    setBow(b, grip, hands[1], 0, pull, t);
+    if (t >= .3 && t < motion.release) nocked(b);
+    if (G.release && t >= motion.release) {
+      const release = G.release;
+      G.release = null;
+      release(b.position.clone().addScaledVector(FWD,.28).toArray());
+    }
+  }
+  drawArrows(min(dt,.1));
 }
 export { HOURS_ as HOURS };
 export const info = () => ({ site: site?.name || null, open: within(), arrows: stuck.length, S, G: G && { ...G, site: G.site.name } });

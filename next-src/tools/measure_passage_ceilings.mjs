@@ -1,12 +1,14 @@
 // Sample the finished near meshes over the changed frames, including roof overlaps
 // in neighbouring tiles. Store the same half-metre cells used by the roof queries.
 import fs from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { frames } from '../src/world/passage-frames.js';
-import { floors } from '../src/world/raised-floors.js';
+import { floors, floorAtPoint } from '../src/world/raised-floors.js';
 
 const output = new URL('../data/', import.meta.url);
-const data = fs.existsSync(new URL('tiles.json', output)) ? output : new URL('../../next/data/', import.meta.url);
+const publicData = new URL('../../next/data/', import.meta.url);
+const data = fs.existsSync(new URL('packs.json',publicData)) ? publicData : output;
+const palaceOnly = process.argv.includes('--palace');
 const read = name => fs.readFileSync(new URL(name, data));
 const info = JSON.parse(read('tiles.json'));
 const packIndex = fs.existsSync(new URL('packs.json', data)) ? JSON.parse(read('packs.json')) : {};
@@ -31,7 +33,7 @@ function mark(x,z,deck){
   cells.values.set((z-480*b)*480+x-480*a,{deck,top:-Infinity,low:Infinity});
   coarse.add(cellKey(Math.floor(x/32),Math.floor(z/32)));
 }
-for(const [x,z,,l,n,r,s] of frames){
+if (!palaceOnly) for(const [x,z,,l,n,r,s] of frames){
   const floor=decks.get(x+','+z).y;
   const left=x+l,right=x+r,north=z+n,south=z+s;
   for(let i=Math.ceil(2*left-.5);i<=Math.floor(2*right-.5);i++)
@@ -39,6 +41,13 @@ for(const [x,z,,l,n,r,s] of frames){
   for(let a=Math.floor((left-32)/240);a<=Math.floor((right+32)/240);a++)
     for(let b=Math.floor((north-32)/240);b<=Math.floor((south+32)/240);b++)sources.add('0_'+a+'_'+b);
 }
+// The four gate approaches and outer corridors overlap the inner halls in plan.
+for(let i=2*80;i<2*253;i++)for(let j=2*-225;j<2*-10;j++){
+  const r=floorAtPoint((i+.5)/2,(j+.5)/2);
+  mark(i,j,r?.y??-2);
+}
+sources.add('0_0_-1');sources.add('0_1_-1');
+
 let current;
 globalThis.onmessage=null;globalThis.postMessage=m=>{current=m;};
 await import('../src/world/worker.js');
@@ -79,6 +88,15 @@ for(const name of sources){
 // Each record contains a tile, a count, then sorted [cell, top, underside] entries.
 // Heights use the same decimetre origin as y_*.gz.
 const pages=[];
+if (palaceOnly) {
+  const previous=gunzipSync(fs.readFileSync(new URL('passage-ceilings.gz',output)));
+  for(let offset=0;offset<previous.length;){
+    const a=previous.readInt16LE(offset),b=previous.readInt16LE(offset+2);
+    const end=offset+8+8*previous.readUInt32LE(offset+4);
+    if(!patches.has(cellKey(a,b)))pages.push(previous.subarray(offset,end));
+    offset=end;
+  }
+}
 for(const {a,b,values} of patches.values()){
   if(!info['0_'+a+'_'+b])continue;
   const origin=info['0_'+a+'_'+b][4]-50;
