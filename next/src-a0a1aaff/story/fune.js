@@ -173,6 +173,21 @@ function place(b) {
 export const spot = (x, y, z, out = new THREE.Vector3()) => R && out.set(x, y, z).applyMatrix4(R.b.o.matrixWorld);
 export const heading = () => (R ? R.b.o.rotation.y : 0);
 export const riding = () => !!R;
+export function passenger() {
+  if (!R || !eyeNow?.ride) return null;
+  const { b, dir, phase, t, lat0, up, bridgeView } = R;
+  return {
+    hull:b.o,
+    side:(dir < 0 ? -1 : 1)*Math.sign(lat0 || 1),
+    bridge:bridgeView || 0,
+    boarding:phase==='board' ? min(1,t/.9) : 1,
+    duck:clamp((SIT-up)/(SIT-DUCK),0,1),
+  };
+}
+// Move the boat first so the rider and camera both use this frame's deck transform.
+export function advance(dt,eye) {
+  if (R && eye.ride) ride(dt,eye);
+}
 const open = () => clock.now().hour >= HOURS[0] && clock.now().hour < HOURS[1];
 
 // ── 頼む ──
@@ -350,7 +365,6 @@ export function tick(now, dt, eye) {
       (bd = d), (near = b);
   }
   btn.hidden = !near || talk.isOpen();
-  if (R) ride(dt, eye);
 }
 function ride(dt, eye) {
   const r = R,
@@ -391,6 +405,8 @@ function ride(dt, eye) {
   if (me && !r.duck && !r.quiet) tell(pick(r.pressed ? SAY.ducked : SAY.duck));
   if (!me && r.duck) (r.pressed = false), (r.said = false);
   r.duck = me;
+  const lowView = r.phase === 'go' && bridge(b.L,b.z,9+r.v*.45);
+  r.bridgeView = (r.bridgeView || 0) + (+lowView-(r.bridgeView || 0))*min(1,dt*4);
   duckBtn.hidden = !(soon || me) || !!r.pressed;
   r.up += ((me || r.pressed ? DUCK : SIT) - r.up) * min(1, dt * (r.pressed ? 6 : 9));
   place(b);

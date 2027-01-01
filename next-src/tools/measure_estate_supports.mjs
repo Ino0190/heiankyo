@@ -43,7 +43,7 @@ async function collect(lod,includeGenerated){
   const tileSize = lod===2 ? 960 : 240;
   const groups=new Map(), matches=new Map(), key=(x,z,side)=>Math.floor(x/side)+'_'+Math.floor(z/side);
   for(const r of decks){
-    const columns = r.posts.map(([x,z,rad])=>({x,z,rad,head:-Infinity,bottom:Infinity}));
+    const columns = r.posts.map(([x,z,rad])=>({x,z,rad,head:-Infinity,bottom:Infinity,seat:postSeat(r),stone:false}));
     matches.set(r,columns);
     for(const p of columns){
       const candidates=new Set([lod+'_'+key(r.x,r.z,tileSize)]);
@@ -62,7 +62,7 @@ async function collect(lod,includeGenerated){
     if(pack!==loaded){bytes=read(pack);loaded=pack;}
     const origin=tiles[name],[ox,oy,oz,u]=origin;
     await onmessage({data:{name,buf:bytes.subarray(offset,offset+len),origin,id:0}});
-    const {pos,idx,color}=current;
+    const {pos,nor,idx,color}=current;
     const nearby=new Map();
     for(const p of posts){
       const bb=new Set();
@@ -74,14 +74,22 @@ async function collect(lod,includeGenerated){
     }
     for(let j=0;j<idx.length;j+=3){
       const a=4*idx[j],b=4*idx[j+1],c=4*idx[j+2];
-      if(!columnColors.has((color[a]<<16)|(color[a+1]<<8)|color[a+2]))continue;
+      const rgb=(color[a]<<16)|(color[a+1]<<8)|color[a+2];
+      const stone=rgb===0xa19987&&nor[a+1]>120;
+      if(!stone&&!columnColors.has(rgb))continue;
       const lo=Math.min(pos[a+1],pos[b+1],pos[c+1]),hi=Math.max(pos[a+1],pos[b+1],pos[c+1]);
-      if((hi-lo)*u<1.10)continue;
+      if(stone ? lo!==hi : (hi-lo)*u<1.10)continue;
       const x0=ox+u*Math.min(pos[a],pos[b],pos[c]),x1=ox+u*Math.max(pos[a],pos[b],pos[c]),
         z0=oz+u*Math.min(pos[a+2],pos[b+2],pos[c+2]),z1=oz+u*Math.max(pos[a+2],pos[b+2],pos[c+2]);
-      if(x1-x0>.49||z1-z0>.49)continue;
+      const maxWidth=stone?.9:.49;
+      if(x1-x0>maxWidth||z1-z0>maxWidth)continue;
       for(const p of nearby.get(key((x0+x1)/2,(z0+z1)/2,1))??[]){
-        if(Math.max(Math.abs(x0-p.x),Math.abs(x1-p.x),Math.abs(z0-p.z),Math.abs(z1-p.z))>p.rad+.062)continue;
+        const reach=Math.max(Math.abs(x0-p.x),Math.abs(x1-p.x),Math.abs(z0-p.z),Math.abs(z1-p.z));
+        if(stone){
+          if(reach<p.rad*1.8+u && Math.abs(oy+u*lo-p.seat)<=u)p.stone=true;
+          continue;
+        }
+        if(reach>p.rad+.062)continue;
         p.head=Math.max(oy+u*hi,p.head);
         p.bottom=Math.min(oy+u*lo,p.bottom);
       }
@@ -95,10 +103,12 @@ const writing=process.argv.includes('--write');
 const {matches,count}=await collect(lod,lod!==0);
 const middle=writing ? (await collect(1,false)).matches : null;
 const supports=[];
-const absent=[], mismatched=[];
+const absent=[], mismatched=[], uncovered=[];
 for(const r of decks){
   const heights=matches.get(r).map(p=>p.head).filter(Number.isFinite).sort((a,b)=>a-b);
   if(heights.length<r.posts.length)absent.push([r.kind,r.label,r.x,r.z,r.posts.length-heights.length]);
+  const stones=matches.get(r).filter(p=>!p.stone);
+  if(stones.length)uncovered.push([r.label,r.x,r.z,stones.length]);
   const bad=matches.get(r).filter(p=>Number.isFinite(p.bottom)&&Math.abs(postSeat(r)-p.bottom)>.03);
   if(bad.length)mismatched.push([r.kind,r.x,r.z,bad.length,postSeat(r),bad[0].bottom]);
   const head=heights[Math.floor((heights.length-1)/2)];
@@ -108,11 +118,16 @@ for(const r of decks){
   const entry=[r.x,r.z,head==null?null:+head.toFixed(3),Math.floor(bed*1000)/1000];
   supports.push(skip?.length ? [...entry,skip] : entry);
 }
+if(process.argv.includes('--json')){
+  console.log(JSON.stringify({lod,tiles:count,columns:decks.reduce((n,r)=>n+r.posts.length,0),absent,mismatched,uncovered}));
+} else {
 console.log(decks.length,'floors;',decks.reduce((n,r)=>n+r.posts.length,0),'columns;',count,'tiles at LOD',lod);
 console.log(absent.length,'with missing heads',absent.slice(0,16));
 console.log(mismatched.length,'with unseated columns',mismatched.slice(0,16));
+console.log(uncovered.length,'with missing stones',uncovered.slice(0,16));
+}
 if(writing){
-  if(lod||absent.length||mismatched.length)throw new Error('The support table requires fully matched near geometry');
+  if(lod||absent.length||mismatched.length||uncovered.length)throw new Error('The support table requires fully matched near geometry');
   writeFileSync(output,'// tools/measure_estate_supports.mjs が近景と地形から実測した遠景用の柱上端と地盤。単位 m。\n'+
     '// 各行は [床の中心 x, z, 柱上端, 支持地盤, 中景で省かれた柱の番号（該当する場合）]。\nexport const estateSupports = [\n'+
     supports.map(v=>'  '+JSON.stringify(v)).join(',\n')+'\n];\n');

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { frames } from '../src/world/passage-frames.js';
+import { roofAreas } from '../src/world/roof-shape.js';
 import { floors, floorAtPoint } from '../src/world/raised-floors.js';
 
 const output = new URL('../data/', import.meta.url);
@@ -40,6 +41,14 @@ if (!palaceOnly && !suzakuinOnly) for(const [x,z,,l,n,r,s] of frames){
   const left=x+l,right=x+r,north=z+n,south=z+s;
   for(let i=Math.ceil(2*left-.5);i<=Math.floor(2*right-.5);i++)
     for(let j=Math.ceil(2*north-.5);j<=Math.floor(2*south-.5);j++)mark(i,j,floor);
+  for(let a=Math.floor((left-32)/240);a<=Math.floor((right+32)/240);a++)
+    for(let b=Math.floor((north-32)/240);b<=Math.floor((south+32)/240);b++)sources.add('0_'+a+'_'+b);
+}
+if (!palaceOnly && !suzakuinOnly) for(const [left,north,right,south] of roofAreas){
+  for(let i=Math.ceil(2*left-.5);i<=Math.floor(2*right-.5);i++)for(let j=Math.ceil(2*north-.5);j<=Math.floor(2*south-.5);j++){
+    const floor=floorAtPoint((i+.5)/2,(j+.5)/2);
+    if(floor)mark(i,j,floor.y);
+  }
   for(let a=Math.floor((left-32)/240);a<=Math.floor((right+32)/240);a++)
     for(let b=Math.floor((north-32)/240);b<=Math.floor((south+32)/240);b++)sources.add('0_'+a+'_'+b);
 }

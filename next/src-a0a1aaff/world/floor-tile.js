@@ -3,6 +3,7 @@ import { frames, distantGables, vertexRuns } from './passage-frames.js';
 import * as dairi from './dairi-parts.js';
 import * as suzakuin from './suzakuin-parts.js';
 import { estateSupports } from './estate-supports.js';
+import { roofRuns } from './roof-shape.js';
 import { palaces } from './estate-layout.js';
 import { Faces } from '../presentation/faces.js';
 
@@ -190,7 +191,7 @@ function oldWall(r,lo,hi){
   return (same(lo[0],a)&&same(hi[0],c)&&(same(lo[2],b)&&same(hi[2],d)||same(lo[2],hi[2])&&(same(lo[2],b)||same(lo[2],d))))||
     (same(lo[2],b)&&same(hi[2],d)&&same(lo[0],hi[0])&&(same(lo[0],a)||same(lo[0],c)));
 }
-export function raiseTile(name,o,data) {
+export function raiseTile(name,o,data,keepRoofShape=true) {
   const [lod,a,b]=name.split('_').map(Number),n=lod===2?4:1;
   const regions=floorRegions(a*n,b*n,n);if(!regions.length)return;
   const {pos,nor,color,idx,ranges,palaceOwners}=data,[cx,cy,cz,unit]=o;
@@ -225,10 +226,18 @@ export function raiseTile(name,o,data) {
   // Runs address the original baked vertices, including members crossing a tile edge.
   // Only column heads move with the rigid roof. Their feet still meet the deck supports.
   const runs=vertexRuns[name]??[];
-  let run=0;
+  const roofs=(keepRoofShape ? roofRuns[name] : null)??[];
+  let run=0, roof=0;
   for(let i=0;i<pos.length;i+=4){
     const vertex=i/4;
     if(run<runs.length && vertex>=runs[run]+runs[run+1])run+=3;
+    if(roof<roofs.length && vertex>=roofs[roof]+roofs[roof+1])roof+=3;
+    if(roof<roofs.length && vertex>=roofs[roof]){
+      const delta=roofs[roof+2];
+      pos[i+1]+=delta;
+      pos[i+3]+=Math.round(delta*unit*100);
+      continue;
+    }
     const frame=run<runs.length && vertex>=runs[run] ? roofFrames[runs[run+2]] : null;
     const code = palaceOwners?.[vertex] ?? 0;
     const owner = code ? palaceParts[(code - 1) % palaceSize] : null;

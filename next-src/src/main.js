@@ -173,6 +173,7 @@ export function frame(now, still) {
   U.uT.value = (now / 1000) % 3600;
   if (meguri.on()) meguri.step(dt);
   else if (!still) controls.tick(dt);
+  if (story && !meguri.on()) fune.advance(dt,eye);
   monban.check(dt, eye); // 内裏の門で止められたら、目を置く前に戻す
   const ground = terrain.Y(eye.x, eye.z),
     z = view.zoom,
@@ -200,7 +201,7 @@ export function frame(now, still) {
   cam.updateMatrixWorld();
   const feet = surface + (eye.lift || 0); // 足の高さ
   U.uEye.value.copy(cam.position);
-  if (sugata.camera(cam, eye, feet, dt, z)) cam.updateMatrixWorld();
+  if (sugata.camera(cam, eye, feet, dt, z, fune.passenger())) cam.updateMatrixWorld();
   hajimari.tick(dt, eye);
   hajimari.camera(cam, look);
   dekigoto.camera(cam);
@@ -319,7 +320,7 @@ tick.every('手ほどき', 0, (f) => tehodoki.tick(f.dt, f.eye, f.cam), told);
 tick.every('おまかせ', 0, (f) => omakase.tick(f.dt, f.eye), told);
 tick.every('風船の鞠', 0, (f) => mari.tick(f.dt, f.eye, f.feet), told);
 tick.every('ぶつかる', 0, (f) => butsukaru.tick(f.dt, f.eye, f.feet), told);
-tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru, tobu.tilt, tobu.onRoof()));
+tick.every('姿', 0, (f) => sugata.tick(f.dt, f.eye, f.feet, tobu.air(), noboru, tobu.tilt, tobu.onRoof(), fune.passenger()));
 tick.every('遊びの道具を手に置く', 0, (f) => { yumi.render(f.dt); fish.render(); tako.render(); }, told); // しぐさ・飛ぶ所のあと
 tick.every('土蜘蛛の糸', 0, () => noboru.silk());
 tick.every('市の高札', 500, (f) => fuda.tick(f.eye), told);
