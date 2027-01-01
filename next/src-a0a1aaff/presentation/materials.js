@@ -6,6 +6,7 @@ import { CANAL_SLOTS } from '../world/water.js';
 import { finish } from '../world/architectural-finishes.js';
 import { EAVES } from '../core/ledger.js';
 import { PROP_FINISH } from './prop-finishes.js';
+import { carriageWood, CARRIAGE_REED } from './carriage-finish.js';
 export { PROP_FINISH };
 
 /* 土壁と瓦の近景だけ、CC0の写真から取った明暗と微細な傾きを混ぜる。 */
@@ -592,6 +593,18 @@ if(vM>19.5){bool d=vM<20.5;vec2 p=d?vQ*2.-1.:vQ;float k=1.-smoothstep(.05,.22,fw
     s.fragmentShader = s.fragmentShader.replace('varying vec3 vW,vL;', 'varying vec3 vR;varying vec3 vW,vL;');
   };
 }
+// 朱雀大路の牛車は通行人と同じ周回シェーダーで動き、素材だけを車体用に重ねる。
+const avenueCart = base({ side: THREE.DoubleSide });
+avenueCart.userData.shadow = MAT.人.userData.shadow;
+avenueCart.onBeforeCompile = (shader) => {
+  MAT.人.onBeforeCompile(shader);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uCc0Wood;')
+    .replace('diffuseColor.rgb=C;', `${CARRIAGE_REED}${carriageWood(22)}\ndiffuseColor.rgb=C;`);
+};
+avenueCart.customProgramCacheKey = () => MAT.人.customProgramCacheKey() + '|avenue-cart-finish';
+MAT.牛車 = avenueCart;
+
 // 人体を先に描き、垂衣だけを通常のアルファ合成で重ねる。裏側からも衣が透ける。
 const silk = base({ side: THREE.DoubleSide, transparent: true, opacity: .49, depthWrite: false, color: 0xfffcf3 });
 silk.forceSinglePass = true;

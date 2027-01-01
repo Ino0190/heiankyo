@@ -4,6 +4,8 @@ import { U, AIR } from '../environment/air.js';
 import { Y } from '../world/terrain.js';
 import { roads } from '../world/land.js';
 import { oxcart } from './people.js';
+import { refineAvenueCart } from './kuruma.js';
+import { refinedFigures, timberDetails } from '../presentation/cc0-textures.js';
 import { robe, levels, variants, childShape } from './body.js';
 import { walkAt } from './day.js';
 import { openAt } from '../world/water.js';
@@ -166,13 +168,14 @@ export async function load() {
         MAT.人,
         { cell: 300, wide: 600, reach: 40, each: true }, // 1人ずつの距離で形を替える（区画ごとだと、600m四方の人がみな細かい形になる）
     );
+  const avenueCart = oxcart();
   scatter(
     carts,
     [
-      [oxcart(), 220],
+      [refinedFigures && avenueCart.isBufferGeometry ? refineAvenueCart(avenueCart, timberDetails) : avenueCart, 220],
       [oxcart(true), 1300],
     ],
-    MAT.人,
+    refinedFigures ? MAT.牛車 : MAT.人,
     { cell: 300, reach: 60 },
   );
   // 朱雀大路の端のかがり火は置かない（当時の大路に並べて焚く火はなかった。井内さん 2026-12-23）

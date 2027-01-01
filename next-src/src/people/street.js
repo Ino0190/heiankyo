@@ -3,12 +3,12 @@ import { THREE, sin, cos, PI, abs, min, max, floor, hypot, clamp, hash, gunzip }
 import { dress, U } from '../environment/air.js';
 import { base, AJIRO, HI, HI_HEAD } from '../presentation/materials.js';
 import { architectureMaterials, roomAndOx, refinedFigures, timberDetails } from '../presentation/cc0-textures.js';
-import { REED_WEAVE, REED_LIGHT } from '../presentation/reed-screen.js';
+import { carriageWood, CARRIAGE_REED } from '../presentation/carriage-finish.js';
 import { scene, scatter, UP, Q, V, V2, M4 } from '../presentation/scatter.js';
 import { MAT } from '../presentation/materials.js';
 import { robe, levels, standY } from './body.js';
 import { crowd } from './life.js';
-import { addParts, refineNearCarts } from './kuruma.js';
+import { addParts, refineStreetCarts } from './kuruma.js';
 import { wallAt } from '../world/solid.js';
 import * as clock from '../environment/clock.js';
 import * as yomawari from './yomawari.js';
@@ -154,22 +154,7 @@ const DRAFT_OX_COAT = `
    C*=1.+.16*(vn(vL.xz*10.+vL.y*4.)-.5)+hair*.17*nearFur;
  }
 `;
-const CARRIAGE_WOOD = architectureMaterials ? `
-if((vM>93.5&&vM<95.5)||(vM>91.5&&vM<92.5)){
- float close=1.-smoothstep(5.,19.,distance(vW,cameraPosition));
- if(close>.002){
-   bool wheel=vM>94.5;
-   vec2 q=vL.zy-vec2(0.,.95);
-   float r=length(q), a=atan(q.y,q.x);
-   float rim=wheel?smoothstep(.835,.90,r):0.;
-   vec2 uv=wheel?mix(vec2(r*1.10,a*.3183099),vec2(a*.7957747,r*3.),rim):vec2(vL.z*.68,(vL.x+vL.y)*2.);
-   if(vM<93.)uv=vec2(vL.y*.82,(vL.x+vL.z)*3.4);
-   float grain=texture2D(uCc0Wood,uv).r-.502;
-   C*=1.+1.15*close*grain;
-   float wear=rim*close*clamp(.34+1.55*grain,0.,1.);
-   C=mix(C,vec3(.074,.051,.033),wear*.74);
- }
-}` : '';
+
 
 // ── 形 ──
 const mat = dress(base({ side: 2 }), {
@@ -182,12 +167,8 @@ P.y+=gb<1.5?abs(sin(st+(gk<9.5?aG.z:aH2.x)))*.018:abs(sin(st*2.))*.012;}`,
   // 97 網代（竹を編んだ屋形） 98 八葉（網代に、大きい丸と8つの小さい丸の文を散らす） 96 檳榔毛（白い葉を裂いて葺いた屋形）
   paint: `if(vM>96.5){${AJIRO}${WEAVE_GRAIN}
 if(vM>97.5){vec2 p=vL.y>2.74?vec2(vL.z,vL.x):abs(vL.x)>.84?vL.zy-vec2(0.,1.92):vL.xy-vec2(0.,1.92);p/=.56;p.x+=.5*mod(floor(p.y+.5),2.);p=(fract(p+.5)-.5)*.56;float r=length(p),a=atan(p.y,p.x),w=fwidth(r)+.002,s=.7854,b=mod(a+s*.5,s)-s*.5;float d=min(r-.072,length(vec2(r*cos(b)-.155,r*sin(b)))-.034);C=mix(C,vec3(.80,.66,.20),(1.-smoothstep(-w,w,d))*.92);}}else if(vM>95.5){float u=vQ.x*42.,k=1.-smoothstep(.3,1.,fwidth(u));C*=vec3(.84,.79,.67)*mix(.9,1.-.3*h21(vec2(floor(u),3.))*step(.5,fract(u)),k);}
-${refinedFigures ? `
-if(vM>88.5&&vM<89.5){
- ${REED_WEAVE}${REED_LIGHT}
- if(fine>.52&&rib<.21&&yarn<.28)discard;
-}` : ''}
-${CARRIAGE_WOOD}${roomAndOx ? DRAFT_OX_COAT : ''}
+${refinedFigures ? CARRIAGE_REED : ''}
+${architectureMaterials ? carriageWood(95) : ''}${roomAndOx ? DRAFT_OX_COAT : ''}
 C*=.8+.3*smoothstep(0.,1.4,vL.y);${HI}`,
   fhead: HI_HEAD + (architectureMaterials ? 'uniform sampler2D uCc0Wood;' : ''),
 });
@@ -575,7 +556,7 @@ export async function load() {
   }
   D = j;
   A = addParts(D.parts, new Float32Array(b.buffer));
-  if(refinedFigures)A=refineNearCarts(D.parts,A,timberDetails);
+  if(refinedFigures)A=refineStreetCarts(D.parts,A,timberDetails);
   for (const k in D.routes) for (const R of D.routes[k]) ((R.s = lengths(R.p)), (R.L = R.s[R.s.length - 1]));
   D.nijo.groups.forEach((q, i) =>
     TROUPES.push({
