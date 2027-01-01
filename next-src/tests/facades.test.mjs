@@ -46,3 +46,14 @@ test('部材表に載った朱の小壁は白壁になり、同色の別の位�
     assert.equal(data.nor[3],shift?0:finish.plaster);
   }
 });
+test('寺社の板壁は幅と色味の違う板が重ならずに並ぶ',()=>{
+  const parts=[];
+  facadeParts(['plankwall',0,0,0,0,10.5,3.8,1],(...row)=>parts.push(row));
+  const boards=parts.filter(r=>Math.abs(r[7]-.048)<1e-9).sort((a,b)=>a[0]-b[0]);
+  const gaps=boards.slice(1).map((b,i)=>b[0]-b[5]/2-(boards[i][0]+boards[i][5]/2));
+  assert.ok(boards.length>20);
+  assert.ok(gaps.every(gap=>gap>0));
+  assert.ok(new Set(boards.map(b=>b[5].toFixed(2))).size>=6);
+  assert.ok(new Set(boards.map(b=>b[8])).size>=3);
+  assert.ok(boards[0][0]-boards[0][5]/2>=-5.25&&boards.at(-1)[0]+boards.at(-1)[5]/2<=5.25);
+});

@@ -5,9 +5,23 @@ function frame(box,u,v,out,w,h,size,c) {
   for(const sign of [-1,1]) box(u+sign*(w-size)/2,v+h/2,out,size,h,.10,c);
   for(const y of [v+size/2,v+h-size/2]) box(u,y,out,w-2*size,size,.10,c);
 }
+function boardSlices(u,w,nominal,seed){
+  const n=Math.max(2,Math.round(w/nominal)),step=w/n;
+  const hash=i=>{
+    const q=Math.sin(i*78.233+seed*19.647)*43758.5453;
+    return q-Math.floor(q);
+  };
+  const cut=i=>i===0||i===n?i:i+.34*(hash(i)-.5);
+  const spans=[];
+  for(let i=0;i<n;i++){
+    const a=cut(i),b=cut(i+1);
+    spans.push([u-w/2+(a+b)*step/2,(b-a)*step,hash(i+71)]);
+  }
+  return spans;
+}
 function leaf(box,u,v,out,w,h,colors) {
-  const n=Math.max(2,Math.round(w/.23)),step=w/n;
-  for(let i=0;i<n;i++) box(u-w/2+(i+.5)*step,v+h/2,out,step-.011,h,.048,colors[i%colors.length]);
+  for(const [x,width,shade] of boardSlices(u,w,.23,u+out+h))
+    box(x,v+h/2,out,width-.011,h,.048,colors[Math.floor(shade*colors.length)]);
 }
 function grille(box,u,v,out,w,h,redwood=false) {
   const trim=redwood?red:oak, size=Math.min(.105,h*.14);
@@ -48,11 +62,9 @@ function officer(box,w,h,d,grade,coarse) {
   const skirt=upper?.69:.58, plaster=upper?0xd6cbbb:0xc5b49b;
   function infill(place,centre,span,hasDoor) {
     place(centre,(head+.04)/2,.013,span-.10,head-.04,.025,plaster,1);
-    const n=Math.max(2,Math.round(span/.30)),step=span/n;
-    for(let j=0;!coarse && j<n;j++) {
-      const u=centre-span/2+step*(j+.5);
-      if(!hasDoor || Math.abs(u)>dw/2+step/2)
-        place(u,skirt/2+.09,.049,step-.012,skirt,.055,boards[j%boards.length]);
+    if(!coarse)for(const [u,width,shade] of boardSlices(centre,span,.30,span+centre+head)){
+      if(!hasDoor || Math.abs(u)>dw/2+width/2)
+        place(u,skirt/2+.09,.049,width-.012,skirt,.055,boards[Math.floor(shade*boards.length)]);
     }
     // 長押は戸口で切る。
     const left=centre-span/2,right=centre+span/2;

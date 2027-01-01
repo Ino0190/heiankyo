@@ -4,6 +4,7 @@ import { dress } from '../environment/air.js';
 import { localMaterials, architectureMaterials, roomAndOx, cityDetails, everydayDetails, auditedDetails } from './cc0-textures.js';
 import { CANAL_SLOTS } from '../world/water.js';
 import { finish } from '../world/architectural-finishes.js';
+import { templeFinish, eaveAxes } from '../world/temple-finishes.js';
 import { EAVES } from '../core/ledger.js';
 import { PROP_FINISH } from './prop-finishes.js';
 import { carriageWood, CARRIAGE_REED } from './carriage-finish.js';
@@ -318,11 +319,62 @@ export function propMaterial(options, instanced = false) {
   });
 }
 
+const BOARD_FINISH = `
+float plankEdge(float i,float seed){
+  return i+.37*(h21(vec2(i,seed))-.5);
+}
+// The two edges stay fixed along a whole board. Their different offsets make the widths uneven.
+vec3 plankSection(float x,float width,float seed){
+  float q=x/width,i=floor(q);
+  float a=plankEdge(i,seed),b=plankEdge(i+1.,seed);
+  if(q<a){b=a;i-=1.;a=plankEdge(i,seed);}
+  else if(q>=b){a=b;i+=1.;b=plankEdge(i+1.,seed);}
+  return vec3(i,(q-a)*width,(b-a)*width);
+}
+void standingBoards(inout vec3 c,vec2 q,float width,float seed,float strength){
+  float k=1.-smoothstep(.20,.78,fwidth(q.x)/width);
+  if(k<.002)return;
+  vec3 p=plankSection(q.x,width,seed);
+  vec2 id=vec2(p.x,seed);
+  float tone=h21(id+vec2(9.,3.))-.5,warm=h21(id+vec2(21.,5.))-.5;
+  float turn=h21(id+vec2(3.,31.))-.5;
+  float y=q.y*(.72+.30*h21(id+16.))+h21(id+43.)*21.;
+  float x=p.y*(.72+.6*h21(id+23.))+turn*.085*q.y+h21(id+7.)*15.;
+  float bends=.11*vn(vec2(x*5.1,y*.98));
+  float grain=vn(vec2((x+bends)*43.,y*1.25))-.5;
+  float lines=vn(vec2((x+bends)*14.,y*.75))-.5;
+  float edge=min(p.y,p.z-p.y),aa=max(.001,fwidth(q.x)*.62);
+  float seam=1.-smoothstep(.006-aa,.016+aa,edge);
+  float wear=1.+k*strength*(.22*tone+.15*grain+.12*lines-.32*seam);
+  c*=wear*(1.+vec3(.09,.013,-.09)*warm*k*strength);
+  ${everydayDetails?'c*=timberGrain(vec2(y*.81,x*2.95),.95*k*strength);':''}
+}
+`;
+const CLAY_FINISH = `
+void firedClay(inout vec3 c,vec2 tile,float detail){
+  float firing=h21(tile+vec2(17.,51.))-.5;
+  float tint=h21(tile+vec2(30.,9.))-.5;
+  c*=(1.+.21*firing*detail)*(1.+vec3(.104,.015,-.106)*tint*detail);
+}
+`;
+
+const templeAxis = `
+vec3 eaveAxis(float i) {
+  ${eaveAxes.slice(0,-1).map(([x,z],k)=>`if(i<${k+.5})return vec3(${x.toFixed(5)},0.,${z.toFixed(5)});`).join(' ')}
+  return vec3(${eaveAxes.at(-1)[0].toFixed(5)},0.,${eaveAxes.at(-1)[1].toFixed(5)});
+}
+`;
+
 /* 素材：物の種類ごとに1つ。光・霞・かがり火は dress() が全部に同じように着せる */
 // 瓦の列・垂木・板目・土壁の染みは、形ではなくここで描く。遠くなると自動で平均の色に溶ける
 export const SURFACE = `
 vec2 Q=abs(wn.y)>.97?vW.xz:vec2(abs(wn.x)>abs(wn.z)?vW.z:vW.x,vH/max(.25,length(wn.xz))); // 都の建物は東西南北にそろっているので、位置から模様の向きが決まる
 float M=vM;vec3 ax=abs(wn.x)>abs(wn.z)?vec3(0.,0.,1.):vec3(1.,0.,0.);if(M>12.5&&M<14.5){ax=M<13.5?vec3(1.,0.,0.):vec3(0.,0.,1.);Q.x=dot(vW,ax);M=1.;} // 隅のねじれた面は、列の向きを焼き込みの番号で決める
+if(M>${templeFinish.tile-.5} && M<${templeFinish.tile+3.5}){
+  ax=eaveAxis(M-${templeFinish.tile}.);
+  Q=vec2(dot(vW,ax),vW.y/max(.24,length(wn.xz)));
+  M=1.;
+}
 ${everydayDetails ? 'vec3 rawColor=C;' : ''}
 C=pow(C,vec3(2.2)); // タイルの色は画面の色（sRGB）で入っている
 float px=max(fwidth(Q.x),1e-5),py=max(fwidth(Q.y),1e-5);float g1=fbm(vW.xz*.9+vW.y*.7);
@@ -330,8 +382,13 @@ if(M>.5&&M<1.5){
 if(wn.y<-.2){float k=1.-smoothstep(.25,.8,px/.30);C=vec3(.20,.085,.05)*mix(.6,.30+.7*step(.42,fract(Q.x/.30)),k);} // 裏＝垂木と野地板
 else{float u=Q.x/.30,a=fract(u)-.5,q=a/.29,m=abs(q),k=1.-smoothstep(.12,.42,px/.30),up=1.-smoothstep(.94,1.02,m); // 丸瓦の列と、その間の平瓦の谷
 float lean=mix((abs(a)-.5)*-2.2*sign(a)*-1.,q*1.25,up),foot=mix(.42+.45*smoothstep(1.,1.55,m),.98-.40*q*q*q*q,up);
-float ky=1.-smoothstep(.06,.22,py/.36),jr=fract(Q.y/.36),jf=fract(Q.y/.18);float row=mix(.72+.28*smoothstep(0.,.35,jf),.78+.22*smoothstep(0.,.05,min(jr,1.-jr)),up);
-C*=mix(.74,foot,k)*mix(.95,row,k*ky);C*=.91+.18*mix(.5,h21(vec2(floor(u),floor(Q.y/.36))),k*ky);C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);
+float ky=1.-smoothstep(.06,.22,py/.36),col=floor(u);
+float overlap=.075*(h21(vec2(col,6.))-.5);
+float course=Q.y/.36+overlap,halfCourse=Q.y/.18-.12*mod(col,2.);
+float jr=fract(course),jf=fract(halfCourse),row=mix(.72+.28*smoothstep(0.,.35,jf),.78+.22*smoothstep(0.,.05,min(jr,1.-jr)),up);
+C*=mix(.74,foot,k)*mix(.95,row,k*ky);
+firedClay(C,vec2(col,floor(mix(halfCourse,course,up))),k*ky);
+C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);
 wn=normalize(wn+ax*lean*k);${TILE_FINISH}}}
 else if(M<2.5&&M>1.5&&wn.y<-.30){ // 檜皮の裏の野地板。柱から張り出す垂木は joinery.js の立体。
  C=vec3(.163,.092,.055)*(.88+.21*vn(vW.xz*2.6)); }
@@ -342,11 +399,9 @@ else if(M<2.5&&M>1.5){
    : 'float k=1.-smoothstep(.3,1.,py/.12);C*=mix(1.,.82+.3*fract(Q.y/.12),k);'}
 }
 else if(M<3.5&&M>2.5){
- float u=Q.x/.42,k=1.-smoothstep(.3,1.,px/.42);
- float id=h21(vec2(floor(u),floor(Q.y/1.8)+floor(vW.x/9.)*7.));
- C*=mix(.95,.68+.55*id,k)*(.80+.30*h21(floor(vW.xz/9.)))*(.8+.4*g1);
- C*=mix(1.,smoothstep(0.,.07,fract(u))*.5+.5,k);
- ${everydayDetails ? 'C*=timberGrain(vec2(Q.y*.66,Q.x*2.31),.87);' : ''}
+ float acrossPlane=floor((abs(wn.x)>abs(wn.z)?vW.x:vW.z)/3.0);
+ C*=.88+.24*g1;
+ standingBoards(C,vec2(Q.x,vW.y+vW.z*.19+vW.x*.17),.42,acrossPlane,.87);
 }
 else if(M<4.5&&M>3.5){
  float u=Q.x/.42,k=1.-smoothstep(.25,.8,px/.42);
@@ -355,12 +410,10 @@ else if(M<4.5&&M>3.5){
 }
 else if(M<5.5&&M>4.5){C*=.80+.36*fbm(vW.xz*.6+vW.y*vec2(1.7,.9));C*=mix(.62,1.,smoothstep(-.2,1.5,vH));${architectureMaterials ? 'if(abs(wn.y)<.5)plasterGrain(C,wn,Q,ax,1.);' : ''}}
 else if(M<6.5&&M>5.5){
- float u=Q.x/.26,k=1.-smoothstep(.3,1.,px/.26);
- C*=mix(.85,.62+.5*h21(vec2(floor(u),floor(vW.y))),k);
- ${everydayDetails ? `
- float seam=min(fract(u),1.-fract(u));
- C*=1.-.16*k*(1.-smoothstep(.012,.073,seam));
- C*=timberGrain(vec2(vW.y*.73,Q.x*2.48),1.21);` : ''}
+ bool level=abs(wn.y)>.82;
+ float plane=level?vW.y:(abs(wn.x)>abs(wn.z)?vW.x:vW.z);
+ vec2 q=level?vW.xz:vec2(Q.x,vW.y);
+ standingBoards(C,q,.26,floor(plane/3.0),1.);
 }
 else if(M<7.5&&M>6.5){
  vec2 q=Q/vec2(1.1,.5);
@@ -409,6 +462,49 @@ else if(abs(M-${finish.grille}.)<.5){ // 連子の奥の横桟。縦桟は焼成
  float bar=(1.-smoothstep(.020-aa,.020+aa,d))*(1.-smoothstep(.08,.22,fwidth(vW.y)));
  C=mix(vec3(.19,.153,.113),vec3(.54,.255,.129),bar)*(.94+.12*vn(Q*3.));
 }
+else if(M>${templeFinish.soffit-.5}&&M<${templeFinish.soffit+3.5}){
+  vec3 axis=eaveAxis(M-${templeFinish.soffit}.);
+  vec2 q=vec2(dot(vW,axis),dot(vW,axis.zyx*vec3(-1.,0.,1.)));
+  float t=q.x/.39,a=abs(fract(t+.5)-.5),blur=fwidth(t);
+  float showRafters=1.-smoothstep(28.,72.,length(vW-cameraPosition));
+  float rafter=mix(.27,(1.-smoothstep(.10,.24,a))*(1.-smoothstep(.17,.6,blur)),showRafters);
+  C=mix(vec3(.092,.048,.024),vec3(.19,.096,.047),rafter)*(.87+.24*vn(q*2.4));
+  ${auditedDetails?'weatheredWood(C,wn,q.yx*vec2(.72,2.8),cross(vec3(0.,1.,0.),axis),.93);':''}
+}
+else if(abs(M-${templeFinish.ridge}.)<.5){
+  float u=(Q.x+vW.y*.71)/.38, edge=abs(fract(u+.5)-.5);
+  float seam=(1.-smoothstep(.026,.12,edge))*(1.-smoothstep(.18,.53,fwidth(u)));
+  C*= (.89+.25*g1+.11*vn(vW.xz*4.))*(1.-.32*seam);
+  ${TILE_FINISH}
+}
+else if(abs(M-${templeFinish.grille}.)<.5){
+  float q=vW.x/.16, a=abs(fract(q+.5)-.5);
+  float slat=(1.-smoothstep(.135,.235,a))*(1.-smoothstep(.19,.62,fwidth(q)));
+  float crossbar=1.-smoothstep(.021,.052,abs(fract(vW.y/.57+.5)-.5)*.57);
+  float panel=max(slat,crossbar);
+  C=mix(C*.22,C*2.32,panel)*(.91+.19*vn(vec2(vW.x*15.,vW.y*.83)));
+  ${auditedDetails?'weatheredWood(C,wn,vec2(vW.y*.71,vW.x*2.6),vec3(0.,1.,0.),.62);':''}
+}
+else if(abs(M-${templeFinish.post}.)<.5||abs(M-${templeFinish.beam}.)<.5||abs(M-${templeFinish.door}.)<.5){
+  bool panel=abs(M-${templeFinish.door}.)<.5,upright=panel||abs(M-${templeFinish.post}.)<.5;
+  vec2 q=abs(wn.y)>.89 ? vW.xz : vec2(Q.x,vW.y);
+  vec2 grain=upright?q.yx:q;
+  float plane=abs(wn.x)>abs(wn.z)?vW.x:vW.z;
+  if(panel)standingBoards(C,q,.29,floor(plane/3.)+11.,1.);
+  C*=.88+.22*vn(grain*vec2(1.15,9.4));
+  if(upright)C*=mix(.71,1.,smoothstep(.08,1.09,vH));
+  ${auditedDetails?'weatheredWood(C,wn,grain*vec2(.67,2.6),upright?vec3(0.,1.,0.):ax,1.);':''}
+}
+else if(abs(M-${templeFinish.earth}.)<.5){
+  vec2 q=abs(wn.y)>.75?vW.xz:vec2(Q.x,vW.y);
+  float wash=vn(q*2.6), level=vn(q*vec2(3.7,11.4));
+  C*= (.79+.27*wash+.15*level)*mix(.76,1.,smoothstep(.06,.77,vH));
+  ${auditedDetails?`float mixAt=1.-smoothstep(8.,39.,distance(cameraPosition,vW));
+  vec3 soil=texture2D(uCc0Road,q*1.25).rgb-vec3(.502);
+  C*=1.+mixAt*soil.r*1.27;
+  vec3 across=cross(wn,ax);
+  wn=normalize(wn+mixAt*.28*(soil.g*ax+soil.b*across));`:''}
+}
 else if(M>16.5){ // 柱間の竹簾。近くではひごの隙間から奥が見え、遠くでは竹の色にまとまる。
  float u=abs(wn.x)>.5?vW.z:vW.x, t=vW.y*74., bundle=vW.y*18.;
  float fine=1.-smoothstep(.16,.64,fwidth(t)), thread=u*8.;
@@ -437,8 +533,9 @@ else if(M>14.5){ // 庶民の長屋の壁（今の版の heianRowWallPatch と�
   float n1=vn(vec2(u*2.2,h*2.2)),n2=vn(vec2(u*11.,h*5.)),st=vn(vec2(u*7.,h*.4+sd*9.));
   vec3 plaster=vec3(.92+.16*n1-.06*n2-.10*st)*(1.-.12*(1.-smoothstep(bl,bl+.5,h)))*(1.-.18*smoothstep(2.2,2.8,h));
   ${architectureMaterials ? 'plasterGrain(plaster,wn,vec2(u,h),ax,smoothstep(bl-.03,bl+.03,h));' : ''}
-  float bi=floor(u/.34),bf=fract(u/.34);vec3 boards=vec3(.80,.66,.50)*(.62+.16*h21(vec2(bi,sd*17.)))*(.9+.14*vn(vec2(u*22.,h*1.2+bi)));boards*=mix(1.,.55+.45*step(.06,bf),px2);
-  ${everydayDetails ? 'boards*=timberGrain(vec2(h*.76,u*2.82),1.53);' : ''}
+  vec3 boards=vec3(.58,.46,.35);
+  float face=abs(wn.x)>abs(wn.z)?vW.x:vW.z;
+  standingBoards(boards,vec2(u,h),.34,floor(face/3.)+7.,1.12);
   float si=floor(u/.52),sf=fract(u/.52);vec3 stone=vec3(.50,.48,.44)*(.7+.35*h21(vec2(si,sd*23.)))*(.8+.2*step(.05,sf));
   vec3 wf=mix(plaster,boards,step(.26,h)*(1.-step(bl,h)));wf=mix(wf,stone,1.-step(.26,h));
   float dp=abs(fract(u/2.2+sd)-.5)*2.2,post=(1.-step(.06,dp))*step(.26,h),beam=(1.-step(.05,abs(h-bl)))*step(.26,h);
@@ -485,17 +582,19 @@ export const HI_HEAD = 'uniform vec4 uHi[6];',
 export const MAT = {
   建物: dress(base({ side: 2 }), {
     paint: SURFACE, tile: true,
-    fhead: (localMaterials ? 'uniform sampler2D uCc0Wood;' : '') + PLASTER_GRAIN + TILE_GRAIN + CITY_FINISH_HEAD + TIMBER_HEAD + PLAIN_TIMBER_HEAD + WEATHERED_WOOD + AUDITED_ARCHITECTURE,
+    fhead: (localMaterials ? 'uniform sampler2D uCc0Wood;' : '') + PLASTER_GRAIN + TILE_GRAIN + CITY_FINISH_HEAD + TIMBER_HEAD + PLAIN_TIMBER_HEAD + WEATHERED_WOOD + AUDITED_ARCHITECTURE + templeAxis + BOARD_FINISH + CLAY_FINISH,
   }),
   小物: propMaterial(),
   配置小物: auditedDetails ? propMaterial(undefined, true) : null,
   // 丸瓦の列。iS=[軒からの距離, 線分の長さ]。36cm ごとの継ぎ目を描く
   丸瓦: dress(base(), {
     head: 'attribute vec2 iS;varying float vR;uniform vec3 uEye;',
-    fhead: 'varying float vR;' + TILE_GRAIN,
+    fhead: 'varying float vR;' + TILE_GRAIN + CLAY_FINISH,
     // 描く距離の端では、少しずつ瓦の面から出てくる（一度に出ると、歩くたびに屋根の模様が動いて見えた）
     move: 'float rk=1.-smoothstep('+(EAVES.reach*.62).toFixed(1)+','+(EAVES.reach-1).toFixed(1)+',distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,uEye));P.xy*=vec2(.35+.65*rk,rk);P.y-=.05*(1.-rk);I=iS.x+iS.y*P.z;vR=dot(instanceMatrix[3].xz,instanceMatrix[0].xz)/.30;',
-    paint: `float g1=fbm(vW.xz*.9+vW.y*.7),j=fract(vI/.36),k=1.-smoothstep(.05,.2,fwidth(vI));C*=.91+.18*mix(.5,h21(vec2(floor(vI/.36),floor(vR))),k);C*=mix(.96,.74+.24*smoothstep(0.,.05,min(j,1.-j)),k);C*=mix(.55,1.,smoothstep(-.01,.06,vL.y));C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);${TILE_FINISH}`,
+    paint: `float g1=fbm(vW.xz*.9+vW.y*.7),col=floor(vR),row=vI/.36;
+firedClay(C,vec2(col,floor(row)),1.-smoothstep(.05,.2,fwidth(vI)));
+float j=fract(row),k=1.-smoothstep(.05,.2,fwidth(vI));C*=mix(.96,.74+.24*smoothstep(0.,.05,min(j,1.-j)),k);C*=mix(.55,1.,smoothstep(-.01,.06,vL.y));C*=.78+.5*g1;C=mix(C,vec3(.10,.12,.06),smoothstep(.55,.8,fbm(vW.xz*.35+3.))*.35);${TILE_FINISH}`,
   }),
   瓦当: dress(base({ side: 2 }), {
     fhead: CREST,
