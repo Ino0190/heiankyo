@@ -13,7 +13,7 @@ export const sun = new THREE.DirectionalLight(0xffffff, 1),
   hemi = new THREE.HemisphereLight(0xffffff, 0x8a7252, 1),
   sky = { hour: 0, mist: 0, exposure: 1 };
 sun.castShadow = true;
-sun.shadow.bias = -0.00003;
+sun.shadow.bias = -0.00012; // 白砂と緩い屋根に出る自己影の細い縞を抑える
 sun.shadow.normalBias = 0.05; // 0.12 だと影が足もとから離れ、人が浮いて見えた（井内さん 2026-12-23）
 scene.add(sun, sun.target, hemi);
 // HOURS は春分ごろ（日の出6時・日の入り18時）の表。その日の日の出・日の入りに合わせて、表を引く刻をずらす（今の版と同じ考え方）
@@ -83,7 +83,13 @@ function setHour(h) {
   sky.mist = num(7) * lerp(0.6, 1, night);
   hemi.color.copy(U.uZen.value).lerp(U.uHaze.value, lerp(0.38, 0.62, day)).multiplyScalar(1.6);
   hemi.groundColor.copy(U.uHaze.value).multiply(col(0xa08a68)).multiplyScalar(lerp(0.95, 2.6, day));
-  hemi.intensity = num(5) * (night > 0.5 ? 4 : 2.1) * lerp(1, 1.35, cloud); // 曇りは空じゅうから回る光が勝つ
+  // 晴れた昼の回り込みを抑え、日の当たる面と陰の差を残す。
+  const cloudy = 1.0 - (1.0 - cloud) * (1.0 - cloud);
+  // 太陽が低い晴れた朝夕も、空の明るさをそのまま陰の明るさに使わない。
+  const lowSun = day * (1 - cloud) * (1 - THREE.MathUtils.smoothstep(alt, .12, .45));
+  const fill = num(5);
+  const ambient = lerp(fill, min(fill, .93), lowSun * .96);
+  hemi.intensity = ambient * (night > 0.5 ? 4 : lerp(1.9, 2.1, cloudy)) * lerp(1, 1.35, cloud);
   U.uNight.value = night;
   U.uFire.value = clamp((0.12 - alt) / 0.16, 0, 1);
   U.uSmoke.value = max(clamp(1 - abs(h - 6.6) / 1.7, 0, 1), clamp(1 - abs(h - 17.2) / 1.5, 0, 1));

@@ -3,7 +3,7 @@ import { PI } from './core.js';
 /* 台帳：手で決める数字はここに集める。単位はメートル、x=東、z=南。建物と木の配置は data/ にあり、ここには書かない */
 export const GATE_N = 686,
   GATE_S = 4543.2; // 朱雀門・羅城門の中心
-export const AVENUE = { from: 700, to: 4530, half: 42, willowX: 34.5, willowZ: 790, willowStep: 20.6 };
+export const AVENUE = { from: 700, to: 4530, half: 42, willowX: 34.52, willowZ: 748.8, willowStep: 20.6 };
 export const HOURS = [
   // 靄と霞は、朝夕も都の端まで見通せる濃さにとどめる（井内さん 2026-12-27）
   // 時刻, 天頂, 霞, 光の色, 光の強さ, 空の明るさ, 遠くの霞, 地表の靄

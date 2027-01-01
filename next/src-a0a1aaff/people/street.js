@@ -2,11 +2,13 @@ import * as kagari from '../world/kagari.js';
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, clamp, hash, gunzip } from '../core/core.js';
 import { dress, U } from '../environment/air.js';
 import { base, AJIRO, HI, HI_HEAD } from '../presentation/materials.js';
+import { architectureMaterials, roomAndOx, refinedFigures, timberDetails } from '../presentation/cc0-textures.js';
+import { REED_WEAVE, REED_LIGHT } from '../presentation/reed-screen.js';
 import { scene, scatter, UP, Q, V, V2, M4 } from '../presentation/scatter.js';
 import { MAT } from '../presentation/materials.js';
 import { robe, levels, standY } from './body.js';
 import { crowd } from './life.js';
-import { addParts } from './kuruma.js';
+import { addParts, refineNearCarts } from './kuruma.js';
 import { wallAt } from '../world/solid.js';
 import * as clock from '../environment/clock.js';
 import * as yomawari from './yomawari.js';
@@ -23,6 +25,7 @@ const NEAR = 30, // 歩いている時、ここまでは今の版の形。その
   SHADE = 70; // 影を落とす距離
 let D = null, // street.json
   A = null, // street.bin
+  draftOx = null,
   day = 0,
   lastHour = null;
 
@@ -116,24 +119,84 @@ function gyoretsu(g) {
 const CROSS = [0x6b4f33, 0x5a4a3a, 0x345d50, 0x6b4f33, 0x5a4a3a, 0x345d50, 0x6b4f33, 0x5a4a3a, 0x5a4a3a, 0x6b4f33]; // 東西の大路を行く車の色
 const NIJO = { near: 180, keep: 260, spawn: 220 }; // 二条大路の往来：大路から180mまで近づいた時だけ、左右260mの中を行き来する
 
+// 近くで見る網代の繊維と、轅・車輪の木目。同じ木の画像を編み目と部材の向きに沿って使う。
+const WEAVE_GRAIN = architectureMaterials ? `
+float fiberDetail=(1.-smoothstep(5.,17.,distance(vW,cameraPosition)))*k;
+if(fiberDetail>.002){
+ bool across=mod(c.x+c.y,4.)<2.;
+ vec2 strand=across?vQ.yx:vQ;
+ float fiber=texture2D(uCc0Wood,strand*vec2(.47,1.5)).r-.502;
+ float profile=3.14159*(across?e.x:e.y), crown=sin(profile);
+ float age=.46*vn(c*.44)+.54*vn(vL.xz*2.7+vL.y*.8);
+ C*=1.+fiberDetail*(1.05*fiber+.18*(crown-.63)+.25*(age-.5));
+ vec3 horizontal=normalize(cross(vec3(0.,1.,0.),wn)+vec3(.0001));
+ vec3 stripAcross=across?horizontal:cross(wn,horizontal);
+ wn=normalize(wn+.23*fiberDetail*cos(profile)*stripAcross);
+}` : '';
+// iG は実際に移動した距離の 5.5 倍。接地区間では蹄を同じ距離だけ後ろへ戻す。
+const DRAFT_OX_STEP = `
+ float stride=1.08, distanceRun=iG/5.5, contact=.65;
+ float cycle=fract(distanceRun/stride+aH2.x), swing=clamp((cycle-contact)/(1.-contact),0.,1.);
+ float z0=.5*stride*contact, z1=-z0;
+ float offset=cycle<contact?z0-cycle*stride:mix(z1,z0,swing*swing*(3.-2.*swing))
+              -stride*(1.-contact)*swing*(1.-swing)*(1.-2.*swing);
+ float lift=.14*pow(sin(3.14159265*swing),2.);
+ float bend=aH2.z*(1.-smoothstep(.10,.96,P.y)), knee=aH2.z*sin(3.14159265*smoothstep(.10,.94,P.y));
+ float side=aH2.w>.5?-1.:1.;
+ P.z+=offset*bend+side*.074*knee*sin(3.14159265*swing);
+ P.y+=lift*bend;
+ objectNormal.y+=objectNormal.z*offset*bend*(1.-bend)*3.2;
+`;
+const DRAFT_OX_COAT = `
+ if(vM>84.5&&vM<85.5){
+   float nearFur=1.-smoothstep(3.,15.,distance(cameraPosition,vW));
+   float hair=vn(vL.xy*vec2(87.,49.)+vL.z*73.)-.5;
+   C*=1.+.16*(vn(vL.xz*10.+vL.y*4.)-.5)+hair*.17*nearFur;
+ }
+`;
+const CARRIAGE_WOOD = architectureMaterials ? `
+if((vM>93.5&&vM<95.5)||(vM>91.5&&vM<92.5)){
+ float close=1.-smoothstep(5.,19.,distance(vW,cameraPosition));
+ if(close>.002){
+   bool wheel=vM>94.5;
+   vec2 q=vL.zy-vec2(0.,.95);
+   float r=length(q), a=atan(q.y,q.x);
+   float rim=wheel?smoothstep(.835,.90,r):0.;
+   vec2 uv=wheel?mix(vec2(r*1.10,a*.3183099),vec2(a*.7957747,r*3.),rim):vec2(vL.z*.68,(vL.x+vL.y)*2.);
+   if(vM<93.)uv=vec2(vL.y*.82,(vL.x+vL.z)*3.4);
+   float grain=texture2D(uCc0Wood,uv).r-.502;
+   C*=1.+1.15*close*grain;
+   float wear=rim*close*clamp(.34+1.55*grain,0.,1.);
+   C=mix(C,vec3(.074,.051,.033),wear*.74);
+ }
+}` : '';
+
 // ── 形 ──
 const mat = dress(base({ side: 2 }), {
   // aG=[付け根の高さ, 奥行き, 膝の高さ, 奥行き]、aH2=[歩みのずれ, 種類, 膝から下か, 後ろ脚か]。種類：0 動かない 1 人 2 牛 3 馬 4 犬 5 車輪 ＋10＝体（足なみで少し上下する）
   head: 'attribute vec4 aG;attribute vec4 aH2;attribute float iG;',
-  move: `float gk=aH2.y,gb=mod(gk,10.);if(gb>4.5){float a=iG/5.5/.95,y=P.y-aG.x,z=P.z-aG.y;P.y=aG.x+y*cos(a)-z*sin(a);P.z=aG.y+y*sin(a)+z*cos(a);}else if(gb>.5){float st=iG*(gb<1.5?1.:gb<2.5?.8:gb<3.5?1.:1.6),am=gb<1.5?.55:gb<2.5?.3:gb<3.5?.34:.5,q=st+aH2.x;
+  move: `float gk=aH2.y,gb=mod(gk,10.);if(gk>5.5&&gk<6.5){${DRAFT_OX_STEP}}else if(gb>4.5){float a=iG/5.5/.95,y=P.y-aG.x,z=P.z-aG.y;P.y=aG.x+y*cos(a)-z*sin(a);P.z=aG.y+y*sin(a)+z*cos(a);}else if(gb>.5){float st=iG*(gb<1.5?1.:gb<2.5?.8:gb<3.5?1.:1.6),am=gb<1.5?.55:gb<2.5?.3:gb<3.5?.34:.5,q=st+aH2.x;
 if(gk<9.5){if(aH2.z>.5){float fl=max(0.,cos(q))*(aH2.w>.5?-.55:.75),y=P.y-aG.z,z=P.z-aG.w;P.y=aG.z+y*cos(fl)-z*sin(fl);P.z=aG.w+y*sin(fl)+z*cos(fl);}
 float a=-sin(q)*am,y=P.y-aG.x,z=P.z-aG.y;P.y=aG.x+y*cos(a)-z*sin(a);P.z=aG.y+y*sin(a)+z*cos(a);}
 P.y+=gb<1.5?abs(sin(st+(gk<9.5?aG.z:aH2.x)))*.018:abs(sin(st*2.))*.012;}`,
   // 97 網代（竹を編んだ屋形） 98 八葉（網代に、大きい丸と8つの小さい丸の文を散らす） 96 檳榔毛（白い葉を裂いて葺いた屋形）
-  paint: `if(vM>96.5){${AJIRO}
+  paint: `if(vM>96.5){${AJIRO}${WEAVE_GRAIN}
 if(vM>97.5){vec2 p=vL.y>2.74?vec2(vL.z,vL.x):abs(vL.x)>.84?vL.zy-vec2(0.,1.92):vL.xy-vec2(0.,1.92);p/=.56;p.x+=.5*mod(floor(p.y+.5),2.);p=(fract(p+.5)-.5)*.56;float r=length(p),a=atan(p.y,p.x),w=fwidth(r)+.002,s=.7854,b=mod(a+s*.5,s)-s*.5;float d=min(r-.072,length(vec2(r*cos(b)-.155,r*sin(b)))-.034);C=mix(C,vec3(.80,.66,.20),(1.-smoothstep(-w,w,d))*.92);}}else if(vM>95.5){float u=vQ.x*42.,k=1.-smoothstep(.3,1.,fwidth(u));C*=vec3(.84,.79,.67)*mix(.9,1.-.3*h21(vec2(floor(u),3.))*step(.5,fract(u)),k);}
+${refinedFigures ? `
+if(vM>88.5&&vM<89.5){
+ ${REED_WEAVE}${REED_LIGHT}
+ if(fine>.52&&rib<.21&&yarn<.28)discard;
+}` : ''}
+${CARRIAGE_WOOD}${roomAndOx ? DRAFT_OX_COAT : ''}
 C*=.8+.3*smoothstep(0.,1.4,vL.y);${HI}`,
-  fhead: HI_HEAD,
+  fhead: HI_HEAD + (architectureMaterials ? 'uniform sampler2D uCc0Wood;' : ''),
 });
 const E3 = new THREE.Euler(),
   N3 = new THREE.Matrix3(),
   WOOD = new THREE.Color(0xd9c28a);
-const partOf = (name, lod) => (D.parts[name][lod].n ? D.parts[name][lod] : D.parts[name][1]); // 犬のように小さい物は、いちばん粗い形を作っていない
+const partOf = (name, lod) => !lod && name === '牛ame' && draftOx
+  ? draftOx
+  : (D.parts[name][lod].n ? D.parts[name][lod] : D.parts[name][1]); // 犬のように小さい物は、いちばん粗い形を作っていない
 function compose(members, lod) {
   const n = members.reduce((s, [p]) => s + partOf(p, lod).n, 0),
     out = { position: new Float32Array(n * 3), normal: new Float32Array(n * 3), color: new Float32Array(n * 3), aG: new Float32Array(n * 4), aH2: new Float32Array(n * 4), aM: new Float32Array(n), uv: new Float32Array(n * 2) };
@@ -142,25 +205,40 @@ function compose(members, lod) {
     const p = partOf(name, lod),
       skin = o.skin != null && new THREE.Color(o.skin).lerp(WOOD, 0.45),
       ph = o.ph || 0,
+      detailOx = p === draftOx,
+      raw = detailOx ? draftOx.data : A,
       kind = o.still ? 0 : p.legs[0]?.[5] || 0,
       s = o.s || [1, 1, 1],
+      carriage = architectureMaterials && /^(網代|檳榔)車/.test(name),
       m = new THREE.Matrix4().compose(V.set(-x * 0.1, (o.y || 0) * 0.1, -z * 0.1), Q.setFromEuler(E3.set(0, o.face ? Math.atan2(x, z) : 0, 0)), V2.set(...s));
     N3.getNormalMatrix(m);
     for (let i = 0; i < p.n; i++, k++) {
       const a = (p.at + i) * 12,
-        id = A[a + 9],
+        id = raw[a + 9],
         leg = kind && id && id < 90 ? p.legs[(id - 1) >> 1] : null;
-      V.set(A[a], A[a + 1], A[a + 2]).applyMatrix4(m).toArray(out.position, k * 3);
-      V.set(A[a + 3], A[a + 4], A[a + 5]).applyMatrix3(N3).normalize().toArray(out.normal, k * 3);
+      V.set(raw[a], raw[a + 1], raw[a + 2]).applyMatrix4(m).toArray(out.position, k * 3);
+      V.set(raw[a + 3], raw[a + 4], raw[a + 5]).applyMatrix3(N3).normalize().toArray(out.normal, k * 3);
       if (id === 97 && skin) skin.toArray(out.color, k * 3);
-      else out.color.set(A.subarray(a + 6, a + 9), k * 3);
+      else out.color.set(raw.subarray(a + 6, a + 9), k * 3);
+      if (detailOx && raw[a + 10]) out.aM[k] = 85;
       if (id === 96 || id === 97) (out.aM[k] = o.hachiyo ? 98 : id), out.uv.set(A.subarray(a + 10, a + 12), k * 2);
+      else if (carriage && id === 89) {
+        out.aM[k]=89;
+        out.uv.set(raw.subarray(a+10,a+12),k*2);
+      } else if (carriage && id === 92) out.aM[k]=92;
+      else if (carriage && id === 93) out.aM[k]=94;
+      else if (carriage && id === 98) out.aM[k] = 95;
+      // 焼成した車体で木の轅と受け材に使う暗い茶の材色。
+      else if (carriage && id === 0 && Math.abs(A[a + 6] - .050) < .002 && Math.abs(A[a + 7] - .026) < .002) out.aM[k] = 94;
       const dz = -z * 0.1;
-      if (leg) {
+      if (leg && detailOx) {
+        // 位相は左後、左前、右後、右前。頂点の高さは牛車一行のローカル座標でも同じ。
+        out.aH2.set([leg[4], 6, raw[a + 11], leg[6]], k * 4);
+      } else if (leg) {
         out.aG.set([leg[0], leg[1] + dz, kind === 1 ? ph : leg[2], leg[3] + dz], k * 4);
         out.aH2.set([ph + leg[4], kind, id % 2 ? 0 : 1, leg[6]], k * 4);
       } else if (id === 98 && !o.still) (out.aG.set([0.95, dz, 0, 0], k * 4), out.aH2.set([0, 5, 0, 0], k * 4));
-      else out.aH2.set([ph, kind ? 10 + kind : 0, 0, 0], k * 4);
+      else out.aH2.set([ph, kind && !detailOx ? 10 + kind : 0, 0, 0], k * 4);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -482,9 +560,22 @@ bus.on('talk.start', ({ body }) => body?.troupe && (body.troupe.hold = true));
 bus.on('talk.end', () => TROUPES.forEach((t) => (t.hold = false)));
 
 export async function load() {
-  const [j, b] = await Promise.all([fetch('data/street.json').then((r) => r.json()), gunzip('street.bin.gz')]);
+  const [j, b, detailed] = await Promise.all([
+    fetch('data/street.json').then((r) => r.json()), gunzip('street.bin.gz'),
+    refinedFigures ? gunzip('cc0/draft-ox-refined.bin.gz').catch((error) => {
+      console.warn('近景の牛を読み込めません', error);
+      return null;
+    }) : null,
+  ]);
+  if (detailed) {
+    const data = new Float32Array(detailed.buffer, detailed.byteOffset, detailed.byteLength / 4);
+    const phases = [0, .28, .5, .78];
+    const legs = j.parts.牛ame[0].legs.map((leg, i) => [leg[0], leg[1], leg[2], leg[3], phases[i], 2, leg[6]]);
+    draftOx = { data, at: 0, n: data.length / 12, legs };
+  }
   D = j;
   A = addParts(D.parts, new Float32Array(b.buffer));
+  if(refinedFigures)A=refineNearCarts(D.parts,A,timberDetails);
   for (const k in D.routes) for (const R of D.routes[k]) ((R.s = lengths(R.p)), (R.L = R.s[R.s.length - 1]));
   D.nijo.groups.forEach((q, i) =>
     TROUPES.push({

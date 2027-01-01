@@ -4,6 +4,7 @@ import * as eigo from './core/eigo.js';
 import { GATE_N, GATE_S, TREES, PERSON } from './core/ledger.js';
 import { U } from './environment/air.js';
 import { scene, pickLevels, touring } from './presentation/scatter.js';
+import { loadLocalMaterials } from './presentation/cc0-textures.js';
 import * as terrain from './world/terrain.js';
 import * as street from './people/street.js';
 import * as sound from './environment/sound.js';
@@ -337,7 +338,7 @@ tick.every('曲', 200, (f) => music.tick(f.eye), told);
 tick.every('話す相手', 0, (f) => talk.tick(f.now, f.eye, f.cam), told);
 const say = (t) => ($('wait').textContent = t);
 await eigo.load();
-await Promise.all([terrain.load(), clock.load(), water.load()]);
+await Promise.all([terrain.load(), clock.load(), water.load(), loadLocalMaterials()]);
 await hoshi.load();
 season.settle(); // その日の草木の様子
 U.uWillowNear.value = TREES.willow;

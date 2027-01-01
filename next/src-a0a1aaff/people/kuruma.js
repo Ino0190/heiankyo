@@ -1,4 +1,5 @@
-import { THREE, sin, cos, PI, hash } from '../core/core.js';
+import { THREE, sin, cos, PI, min, max, hash } from '../core/core.js';
+import { Mesh3 } from '../presentation/mesh.js';
 /* 牛車の格を見分けるための部品。今の版の牛車（street.bin の 網代車・網代車空）に重ねて使う。今の版に無い形なので、ここで作る（井内さん 2026-12-25「今の形を参考につくっていい」）
    - 女車の簾：女が乗る車は簾を下ろし、男が乗る車は上げる。内側には絹の帳（下簾）を下げ、物見の戸も閉める
    - 出衣：簾の下から、重ねた衣の裾をこぼす（出車）。はっきり分かる作法書は『満佐須計装束抄』（12世紀）で、昌泰三年にもあったかは推定
@@ -84,4 +85,101 @@ export function addParts(parts, A) {
   all.set(A);
   all.set(out, A.length);
   return all;
+}
+
+// 近景の車だけ、角形の軛と旧い簾を曲げ木と竹ひごへ差し替える。轅・車輪・屋形は元の部品。
+function addWoodenFrames(mesh, hasWindow){
+  const wood=lin(hasWindow?0x76513b:0x51362a);
+  // 物見の内法は既存モデルの開口に合わせる。巻いた簾とは別の部材。
+  if(hasWindow)for(const side of [-1,1]){
+    const x=.903*side;
+    for(const z of [-.354,.354])mesh.box(x,2.158,z,.044,.512,.045,wood,92,'nsewtb');
+    mesh.box(x,2.642,0,.046,.049,.753,wood,93,'nsewtb');
+    mesh.box(x,2.135,0,.062,.049,.759,wood,93,'nsewtb');
+  }
+  // 屋形を支える方立・上枠・踏板の木口が、前後の開口の少し内側に見える。
+  for(const side of [-1,1]){
+    const z=side*.969;
+    for(const x of [-.851,.851])mesh.box(x,1.296,z,.070,1.391,.073,wood,92,'nsewtb');
+    mesh.box(0,2.661,z,1.723,.063,.081,wood,93,'nsewtb');
+    mesh.box(0,1.272,side*.987,1.761,.052,.107,wood,93,'nsewtb');
+  }
+}
+
+function cartVertices(mesh){
+  const raw=[];
+  for(let j=0;j<mesh.m.length;j++){
+    const k=j*3, uv=j*2;
+    raw.push(...mesh.p.slice(k,k+3),...mesh.n.slice(k,k+3),...mesh.c.slice(k,k+3),
+      mesh.m[j],mesh.q[uv],mesh.q[uv+1]);
+  }
+  return raw;
+}
+
+export function refineNearCarts(parts,data,timber=false) {
+  const wood=lin(0x62412d), reed=lin(0xbda269), binding=lin(0x526358), cord=lin(0x846649);
+  const prepared=new Mesh3();
+  for (const side of [-1,1]) {
+    const z=side*.838, bottom=side===1?2.065:1.79, top=2.696, width=1.58;
+    prepared.sheet((u,v)=>{
+      const x=(u-.5)*width, hang=.031*sin(u*PI)*(1.-v);
+      return [[x, bottom+(top-bottom)*v-hang, z+side*.015*sin(v*PI)],u*width,v*(top-bottom)];
+    }, 12, 4, reed, 89, side < 0);
+    for (const x of [-.796,.796]) prepared.box(x,bottom-.002,z,.033,top-bottom+.008,.024,binding,0,'nsewtb');
+    prepared.box(0,top-.025,z,1.62,.029,.036,binding,0,'nsewtb');
+    prepared.sheet((u,v)=>{
+      const x=(u-.5)*1.632, a=v*PI*2, sag=.029*cos(x*PI/1.632);
+      return [[x,bottom-.008-sag+.041*cos(a),z+.044*sin(a)],u*1.632,v*.253];
+    },14,8,reed,89);
+    for(const x of [-.48,.48]) prepared.box(x,bottom-.084,z,.020,top-bottom+.08,.048,cord,0,'nsewtb');
+  }
+
+  // 軛の足は轅の先に残し、中央を牛の肩より少し前まで曲げる。
+  function bow(t) {
+    const u=2.*t-1., arch=max(0,cos(u*PI/2))**.72;
+    return [.566*u,1.115+.402*arch,5.177+.285*arch];
+  }
+  prepared.sheet((u,v)=>{
+    const [x,y,z]=bow(u), a=v*PI*2;
+    const A=bow(max(0,u-.004)),B=bow(min(1,u+.004));
+    const tangent=new THREE.Vector3(B[0]-A[0],B[1]-A[1],B[2]-A[2]).normalize();
+    const normal=new THREE.Vector3().crossVectors(tangent,new THREE.Vector3(0,0,1)).normalize();
+    const cross=new THREE.Vector3().crossVectors(tangent,normal).normalize();
+    return [[x+.045*cos(a)*normal.x+.035*sin(a)*cross.x,
+             y+.045*cos(a)*normal.y+.035*sin(a)*cross.y,
+             z+.045*cos(a)*normal.z+.035*sin(a)*cross.z],u,v];
+  },28,8,wood,93);
+  for(const sign of [-1,1]){
+    const x=.548*sign;
+    prepared.box(x,1.080,5.181,.11,.083,.13,wood,93,'nsewtb');
+    prepared.box(x,1.093,5.173,.116,.044,.143,cord,0,'nsewtb');
+  }
+  const accessory=cartVertices(prepared);
+  const frames=timber?[true,false].map(hasWindow=>{
+    const shape=new Mesh3();
+    addWoodenFrames(shape,hasWindow);
+    return cartVertices(shape);
+  }):null;
+  const edited=[];
+  const names=['網代車','網代車空','檳榔車','檳榔車空'];
+  for(const name of names){
+    const p=parts[name][0], at=data.length/12+edited.length/12;
+    for(let j=p.at; j<p.at+p.n; j+=3){
+      const k=j*12, z0=data[k+2], z1=data[k+14], z2=data[k+26];
+      const r=data[k+6], g=data[k+7], material=data[k+9];
+      const oldBow=material===0&&Math.min(z0,z1,z2)>=5.059&&(r<.014||Math.abs(r-.05)<.002);
+      const endAt=z=>Math.abs(z)>.813&&Math.abs(z)<.849;
+      const oldReeds=material===0&&Math.abs(r-.087)<.004&&Math.abs(g-.117)<.004&&[z0,z1,z2].every(endAt);
+      const oldReedRail=material===0&&Math.abs(r-.050)<.002&&Math.abs(g-.026)<.002&&[z0,z1,z2].every(endAt)
+        &&Math.max(Math.abs(data[k]),Math.abs(data[k+12]),Math.abs(data[k+24]))<.315;
+      if(!oldBow&&!oldReeds&&!oldReedRail) edited.push(...data.subarray(k,k+36));
+    }
+    edited.push(...accessory);
+    if(frames)edited.push(...frames[name.startsWith('網代')?0:1]);
+    parts[name][0]={ ...p, at, n:data.length/12+edited.length/12-at };
+  }
+  const result=new Float32Array(data.length+edited.length);
+  result.set(data);
+  result.set(edited,data.length);
+  return result;
 }
