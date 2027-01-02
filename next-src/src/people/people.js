@@ -1,6 +1,8 @@
 import { THREE, sin, cos, PI, abs, min, max, floor, hypot, round, clamp, lerp, hash, col } from '../core/core.js';
 import { Mesh3, K, S } from '../presentation/mesh.js';
 import { M, PEOPLE } from '../presentation/models.js';
+import { refinedFigures } from '../presentation/cc0-textures.js';
+import { addCarriageShafts } from './kuruma.js';
 // 近くで見る人の形：今の版の群衆から書き出した形（n 番目。無ければ新しい土台の形）
 export const personNear = (type, n = 0) => (PEOPLE[type]?.length ? PEOPLE[type][n % PEOPLE[type].length] : person(type));
 export const personKinds = (type) => Math.max(1, PEOPLE[type]?.length || 0);
@@ -193,8 +195,9 @@ export function oxcart(far) {
   for (const x of [-1, 1]) {
     B(x * 0.3, 1.5, 4.35, 0.3, 0.07, 0.08, col(0xcfc4ac));
     for (const z of [2.65, 3.95]) B(x * 0.24, 0, z, 0.17, 0.8, 0.2, ox, x > 0 === z > 3 ? 20 : 21);
-    B(x * 0.55, 0.85, 1.9, 0.08, 0.1, 3.6, lac);
+    if(!refinedFigures) B(x * 0.55, 0.85, 1.9, 0.08, 0.1, 3.6, lac);
   }
+  if(refinedFigures) addCarriageShafts(g,false,true);
   B(0, 1.05, 0, 1.55, 0.14, 2.5, lac);
   B(0, 1.15, -0.0, 1.45, 1.45, 2.2, col(0x7a6a45), S.板壁);
   for (const z of [-1.13, 1.13]) B(0, 1.2, z, 1.2, 1.25, 0.04, col(0x6d7c4a), S.垂木);

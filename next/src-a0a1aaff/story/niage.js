@@ -14,6 +14,11 @@ import * as talk from './talk.js';
 import * as carry from './carry.js';
 import * as fune from './fune.js';
 import { tagsAt } from './voices.js';
+import { Mesh3 } from '../presentation/mesh.js';
+import { refinedFigures } from '../presentation/cc0-textures.js';
+import { haulFinish, haulMaterial } from '../presentation/haul-finish.js';
+import { addPlainWheel, appendGeometry, packedCloth } from '../people/haul-shapes.js';
+import { axle } from '../people/freight.js';
 /* 河岸と荷揚げ：市の立つ日に、東市は堀川・西市は西堀川の岸へ荷舟が着き、人足が雁木（水ぎわへ下りる石段）を上り下りして荷を運ぶ。
    場所・荷の種類・人足の道と間合いは、今の版の HEIAN_KASHI のまま（0.1m単位をmに直した）。人足は今の人の形、俵は bale.js
    手伝い：河岸の人に声をかけると、俵を一つ渡される。光る輪まで運ぶ。1日3俵で、駄賃に米2つ（HEIAN_NIAGE）。俵を持つのは carry.js */
@@ -31,6 +36,7 @@ let S = { day: 0, n: 0, ...JSON.parse(saves.getItem(KEY) || '{}') },
 const box = (w, h, d, x, y, z, c, ry = 0) => [new THREE.BoxGeometry(w, h, d).rotateY(ry).translate(x, y, z), c],
   tube = (r, h, x, y, z, c, r2 = r) => [new THREE.CylinderGeometry(r, r2, h, 14).translate(x, y, z), c];
 const MAT = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); // 裏も描く：籠と舟の内側
+const haul = refinedFigures ? haulMaterial() : null;
 // 荷ひとつ。y は置く面。返すのは形の部品
 function goods(kind, x, y, z, ry, i) {
   if (kind === 'rice') return [];
@@ -65,6 +71,7 @@ function build(site) {
     cx = L.x,
     X = (d) => cx - site.s * d,
     parts = [],
+    cargoFinish = haul && new Mesh3(),
     bales = [], // [x, y, z, 向き]
     blocks = [],
     stations = [],
@@ -72,7 +79,20 @@ function build(site) {
     group = new THREE.Group();
   const put = (kind, x, y, z, ry, i) => {
     if (kind === 'rice') bales.push([x, y + 0.4, z, ry]);
-    else parts.push(...goods(kind, x, y, z, ry, i));
+    else if (cargoFinish && kind === 'cloth') {
+      const tint=col(C.cloth[(hash(x,z,i)*C.cloth.length)|0]);
+      packedCloth(cargoFinish,x,y+.139,z,1,.271,.65,tint,i);
+      packedCloth(cargoFinish,x+.023,y+.421,z+.015,.89,.296,.59,tint.clone().multiplyScalar(.79),i+1);
+    } else {
+      const load=goods(kind,x,y,z,ry,i);
+      if(cargoFinish){
+        for (const [shape,tint] of load.splice(0,2)) {
+          appendGeometry(cargoFinish,shape,col(tint),haulFinish.wicker);
+          shape.dispose();
+        }
+      }
+      parts.push(...load);
+    }
   };
   K.at.forEach((off, si) => {
     const z = K.z + off;
@@ -112,14 +132,31 @@ function build(site) {
       const qx = X(8.6),
         qz = z + 4.6,
         y0 = standY(qx, qz);
-      parts.push(box(1.4, 0.12, 3, qx, y0 + 0.85, qz, C.wood));
-      for (const s of [-1, 1]) {
-        parts.push([new THREE.TorusGeometry(0.72, 0.06, 6, 24).rotateY(PI / 2).translate(qx + s * 0.82, y0 + 0.76, qz + 0.3), C.dark], [new THREE.CylinderGeometry(0.11, 0.11, 0.24, 12).rotateZ(PI / 2).translate(qx + s * 0.82, y0 + 0.76, qz + 0.3), C.dark]);
-        for (let k = 0; k < 6; k++) parts.push([new THREE.BoxGeometry(0.05, 1.36, 0.06).rotateX((k * PI) / 6).translate(qx + s * 0.82, y0 + 0.76, qz + 0.3), 0x5a4326]);
-        parts.push(box(0.09, 0.09, 2.3, qx + s * 0.5, y0 + 0.85, qz - 2.6, C.wood));
+      const track = haul ? 1.02 : .82;
+      if (cargoFinish) {
+        const widths=[.24,.29,.21,.25,.23,.18];
+        let edge=qx-.70;
+        for(let k=0;k<widths.length;k++){
+          const width=widths[k];
+          cargoFinish.box(edge+width/2,y0+.79,qz,width-.006,.12,3,
+            col([0x8a6e45,0x7d6547,0x8b734f][k%3]),haulFinish.timber,'nsewtb');
+          edge+=width;
+        }
+        axle(cargoFinish,qx,y0+.76,qz+.3,track,.063);
+      } else parts.push(box(1.4,.12,3,qx,y0+.85,qz,C.wood));
+      for (const side of [-1,1]) {
+        const x=qx+side*track;
+        if (cargoFinish) {
+          addPlainWheel(cargoFinish,x,y0+.76,qz+.3,{radius:.78,width:.146,hubLength:.224});
+        } else {
+          const rim=new THREE.TorusGeometry(.72,.06,6,24).rotateY(PI/2).translate(x,y0+.76,qz+.3);
+          parts.push([rim,C.dark],[new THREE.CylinderGeometry(.11,.11,.24,12).rotateZ(PI/2).translate(x,y0+.76,qz+.3),C.dark]);
+          for (let k=0;k<6;k++) parts.push([new THREE.BoxGeometry(.05,1.36,.06).rotateX(k*PI/6).translate(x,y0+.76,qz+.3),0x6c5137]);
+        }
+        parts.push(box(.09,.09,2.3,qx+side*.5,y0+.85,qz-2.6,C.wood));
       }
-      parts.push(box(1.1, 0.07, 0.07, qx, y0 + 0.86, qz - 3.7, C.wood));
-      for (let i = 0; i < 3; i++) put(kind2, qx, y0 + 0.91, qz - 0.95 + i * 0.95, 0, i);
+      parts.push(box(1.1,.07,.07,qx,y0+.86,qz-3.7,C.wood));
+      for(let i=0;i<3;i++) put(kind2,qx,y0+.91,qz-.95+i*.95,0,i);
       blocks.push([qx - 1.1, qz - 3.8, qx + 1.1, qz + 1.6]);
     }
     const zt = z + 3 + n * 0.5;
@@ -140,6 +177,11 @@ function build(site) {
   const m = new THREE.Mesh(join(...parts), MAT);
   m.castShadow = m.receiveShadow = true;
   group.add(m);
+  if (cargoFinish?.m.length) {
+    const detail=new THREE.Mesh(cargoFinish.geo(),haul);
+    detail.castShadow=detail.receiveShadow=true;
+    group.add(detail);
+  }
   add((baleGeo ??= baleShape()), bales);
   if (boats.length) add(fune.hullGeo, boats);
   scene.add(group);

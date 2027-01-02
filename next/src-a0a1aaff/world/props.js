@@ -1,10 +1,11 @@
-import { THREE, hypot, floor } from '../core/core.js';
-import { gunzip } from '../core/core.js';
+import { THREE, hypot, floor, gunzip } from '../core/core.js';
 import { Y } from './terrain.js';
 import { MAT } from '../presentation/materials.js';
 import { namedPropFinish, placementFinish, PROP_FINISH } from '../presentation/prop-finishes.js';
 import { everydayDetails, auditedDetails } from '../presentation/cc0-textures.js';
 import { scene } from '../presentation/scatter.js';
+import { Mesh3 } from '../presentation/mesh.js';
+import { addPlainWheel } from '../people/haul-shapes.js';
 import * as clock from '../environment/clock.js';
 /* 暮らしの小物（竈まわりの箱・薪・灰壺・籠・空地の積み物）と牛舎の牛。今の版の置き場所のまま（tools/bake_props.mjs → data/q_a_b.gz）。
    形は数種類しか無いので、形ごとに InstancedMesh を1つだけ作り、目のまわりのタイルの物を詰め直す（描く回数は形の数だけ）。
@@ -13,6 +14,8 @@ import * as clock from '../environment/clock.js';
 const SIZE = 240;
 let S,
   have = new Set(),
+  wheelSource = -1,
+  wheelMesh = -1,
   at = new THREE.Vector3(1e9, 0, 0);
 const cells = new Map(), // 'a_b' → 読み終えた並び（Uint8Array）か null（読んでいる途中）
   meshes = [],
@@ -38,6 +41,13 @@ function meshFor(geometry, material, capacity) {
   if (material === MAT.配置小物)
     geometry.setAttribute('iPropFinish', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage));
   return mesh;
+}
+
+// 薪炭の荷車の外輪と輻。焼き込まれた球の配置・向き・寸法をそのまま使う。
+function placedWheel() {
+  const mesh = new Mesh3();
+  addPlainWheel(mesh,0,0,0,{radius:1,width:.91,hubLength:3.16,material:PROP_FINISH.wheel,tint:0xe3c9a6});
+  return mesh.geo();
 }
 
 export async function load() {
@@ -68,6 +78,18 @@ export async function load() {
     reach = Math.max(reach, s.far + 5);
     scene.add(m);
     meshes.push(m);
+  }
+  wheelSource = auditedDetails ? S.shapes.findIndex(s => s.kind === 'niguruma' && /sphere/.test(s.name)) : -1;
+  if (wheelSource >= 0) {
+    const m = meshFor(placedWheel(), MAT.小物, 32);
+    m.name = '薪炭の荷車・車輪';
+    m.castShadow = m.receiveShadow = true;
+    m.frustumCulled = m.matrixAutoUpdate = false;
+    m.userData.far = S.shapes[wheelSource].far;
+    m.count = 0;
+    wheelMesh = meshes.length;
+    meshes.push(m);
+    scene.add(m);
   }
 }
 const grow = (i, need) => {
@@ -160,8 +182,10 @@ export function tick(eye) {
             si = c.u[o + 19];
           if (hypot(x - eye.x, z - eye.z) > far[si]) continue;
           if (left.length && meshes[si].userData.far === 60 && left.some((q) => Math.abs(q.x - x) < 0.04 && Math.abs(q.z - z) < 0.04)) continue;
-          list[si].push(o, c);
-          n[si]++;
+          const isWheel = si === wheelSource && c.u[o+16] === 75 && c.u[o+17] === 56 && c.u[o+18] === 43;
+          const target = isWheel ? wheelMesh : si;
+          list[target].push(o, c);
+          n[target]++;
         }
     }
   }

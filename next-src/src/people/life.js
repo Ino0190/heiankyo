@@ -5,7 +5,7 @@ import { Y } from '../world/terrain.js';
 import { roads } from '../world/land.js';
 import { oxcart } from './people.js';
 import { refineAvenueCart } from './kuruma.js';
-import { refinedFigures, timberDetails } from '../presentation/cc0-textures.js';
+import { refinedFigures } from '../presentation/cc0-textures.js';
 import { robe, levels, variants, childShape } from './body.js';
 import { walkAt } from './day.js';
 import { openAt } from '../world/water.js';
@@ -172,7 +172,7 @@ export async function load() {
   scatter(
     carts,
     [
-      [refinedFigures && avenueCart.isBufferGeometry ? refineAvenueCart(avenueCart, timberDetails) : avenueCart, 220],
+      [refinedFigures && avenueCart.isBufferGeometry ? refineAvenueCart(avenueCart) : avenueCart, 220],
       [oxcart(true), 1300],
     ],
     refinedFigures ? MAT.牛車 : MAT.人,

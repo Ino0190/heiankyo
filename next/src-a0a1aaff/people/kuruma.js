@@ -1,8 +1,11 @@
-import { THREE, sin, cos, PI, min, max, hash } from '../core/core.js';
+import { THREE, sin, cos, PI, min, max } from '../core/core.js';
 import { Mesh3 } from '../presentation/mesh.js';
+import { cabin, carriageCabin, entrancePlane, footboard } from './carriage-body.js';
+import { haulFinish } from '../presentation/haul-finish.js';
+import { reshapeOx, oxOrnaments } from './draft-ox.js';
 /* 牛車の格を見分けるための部品。今の版の牛車（street.bin の 網代車・網代車空）に重ねて使う。今の版に無い形なので、ここで作る（井内さん 2026-12-25「今の形を参考につくっていい」）
    - 女車の簾：女が乗る車は簾を下ろし、男が乗る車は上げる。内側には絹の帳（下簾）を下げ、物見の戸も閉める
-   - 出衣：簾の下から、重ねた衣の裾をこぼす（出車）。はっきり分かる作法書は『満佐須計装束抄』（12世紀）で、昌泰三年にもあったかは推定
+   - 出衣：簾の下から衣の裾をこぼす（出車）。車室から踏板へ続き、左右の轅の間に二枚並べて垂らす。
    - 八葉の文（大きい丸を8つの小さい丸が囲む）は、形でなく street.js の素材で描く
    長さは今の版と同じ 0.1m 単位、前が -z。1頂点 12 個の並びも street.bin と同じ（位置3・法線3・色3・番号・uv2） */
 const FLOOR = 12.7, // 床の上
@@ -10,11 +13,13 @@ const FLOOR = 12.7, // 床の上
   BLIND = 8.3, // 簾の奥行き
   HALF = 8; // 簾の幅の半分
 const lin = (h) => new THREE.Color(h);
-// 重ねの色。外（いちばん下にこぼれる衣）から内へ
-export const KASANE = {
-  紅の薄様: [0xb3202c, 0xcf4a55, 0xe08a8c, 0xf0c4bf, 0xf6efe4],
-  松重: [0x3f6b35, 0x6d8f4a, 0xa9b56a, 0xb77a8c, 0x8c3f63],
+const HEM_COLORS = {
+  紅の薄様: 0xa04452,
+  松重: 0x526f49,
 };
+const streetYoke = { shoulder:5.572, height:1.483 };
+const avenueYoke = { shoulder:5.024, height:1.433 };
+const yokeRise = .071;
 const out = [];
 const tri = (a, b, c, col) => {
   const n = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a)).normalize();
@@ -39,37 +44,53 @@ function closed(lod) {
     box(s * 8.9, 24.1, 0, 0.35, 5, 7.2, 0x2b211b); // 物見の戸
   }
 }
-// 簾の下から踏板をこえて垂れる裾。左右に2人ぶん、前と後ろ
-const PATH = [[7.6, 14.1], [10.6, 13.7], [13.6, 13.2], [15.6, 12.6], [16.5, 11.2], [16.8, 9.4], [16.9, 8.2]];
-function hems(name, lod) {
-  const nu = [12, 4, 1][lod],
-    rows = [PATH, PATH.filter((_, i) => i % 2 === 0), [PATH[1], PATH[3], PATH[6]]][lod];
-  KASANE[name].forEach((hex, k) => {
-    if ((lod === 1 && k % 2) || (lod === 2 && k % 4)) return;
-    const c = lin(hex);
-    for (const s of [-1, 1])
-      for (const side of [-1, 1]) {
-        const at = (u, j) => {
-          const [z, y] = rows[j],
-            t = j / (rows.length - 1),
-            fold = sin(u * PI * 8 + k + side) * 0.16 * t, // 襞
-            droop = (1 - k * 0.17) * t; // 外の衣ほど長くこぼれる
-          return new THREE.Vector3(side * 3.4 + (u - 0.5) * (6.1 + 0.5 * t), y + k * 0.2 + (1 - droop) * t * 2.2 - t * t * 0.5 * cos((u - 0.5) * PI) + fold * 0.4 * hash(k, side + 2), s * (z - k * 0.12 * t + fold));
-        };
-        for (let j = 0; j < rows.length - 1; j++)
-          for (let i = 0; i < nu; i++) {
-            const a = at(i / nu, j),
-              b = at((i + 1) / nu, j),
-              d = at(i / nu, j + 1),
-              e = at((i + 1) / nu, j + 1);
-            tri(a, d, b, c);
-            tri(b, d, e, c);
-          }
-      }
-  });
+// 車室の床から敷居を越え、それぞれ一枚で踏板の外へ続く。
+function hems(hex,lod,newCabin) {
+  const mesh = new Mesh3();
+  const tint = lin(hex);
+  const width = newCabin ? .575 : .348;
+  const center = (width+.078)/2;
+  const radius = .022, lipSteps = lod ? 2 : 3, fallSteps = [8,5,3][lod];
+  for (const end of [-1,1]) {
+    const edge = newCabin ? (end>0 ? footboard.front : footboard.rear) : end>0 ? 1.372 : 1.592;
+    const top = newCabin ? footboard.top : end>0 ? 1.27 : 1.165;
+    const inside = newCabin ? [
+      [.65,cabin.floor+.054],[.920,cabin.floor+.054],[.954,cabin.floor+.101],
+      [entrancePlane-.049,cabin.floor+.168],[entrancePlane+.002,cabin.floor+.168],
+      [1.107,cabin.floor+.100],[1.190,cabin.floor+.027],[edge-.080,top+.007],[edge+.006-radius,top+.007],
+    ] : [[.69,1.319],[1.22,1.319],[edge-.060,top+.007],[edge+.006-radius,top+.007]];
+    const lipStart = inside.length-1, lipEnd = lipStart+lipSteps;
+    const heightSteps = lipEnd+fallSteps;
+    for (const side of [-1,1]) {
+      const fall = .551+(end===side?.017:0);
+      const shade = tint.clone().multiplyScalar(side>0?.90:1);
+      mesh.sheet((u,v) => {
+        const row = v*heightSteps;
+        const x = side*center+(u-.5)*width;
+        if (row<=lipStart) {
+          const i = Math.min(Math.floor(row),lipStart-1), t = row-i;
+          const [az,ay] = inside[i], [bz,by] = inside[i+1];
+          const z = az+(bz-az)*t, y = ay+(by-ay)*t;
+          return [[x,y,end*z],u*width,z-edge];
+        }
+        if (row<=lipEnd) {
+          const angle = (row-lipStart)/lipSteps*PI/2;
+          const y = top+.007-radius*(1-Math.cos(angle));
+          const z = end*(edge+.006-radius+radius*sin(angle));
+          return [[x,y,z],u*width,(angle-PI/2)*radius];
+        }
+        const t = (row-lipEnd)/fallSteps;
+        const wave = (.015*sin(5*PI*u+.71*t+side) + .007*sin(8*PI*u-.81*t))*t;
+        const y = top+.007-radius-fall*t-.019*sin(PI*u)*t*t;
+        const z = end*(edge+.006+.032*t+.023*sin(PI*t)+wave);
+        return [[x-(u-.5)*width*.038*t+side*.005*t,y,z],u*width,t*fall];
+      },[12,8,5][lod],heightSteps,shade,haulFinish.cloth,end>0);
+    }
+  }
+  for (const v of cartVertices(mesh)) out.push(v);
 }
 // 部品の表へ足す。戻り値は、後ろに足した頂点の並び
-export function addParts(parts, A) {
+export function addParts(parts, A, newCabin) {
   out.length = 0;
   const base = A.length / 12,
     make = (name, f) => {
@@ -79,65 +100,70 @@ export function addParts(parts, A) {
         return { at: base + at, n: out.length / 12 - at, legs: [] };
       });
     };
-  make('女車の簾', closed);
-  for (const k in KASANE) make('出衣' + k, (lod) => hems(k, lod));
+  if (!newCabin) make('女車の簾', closed);
+  else make('牛の飾り',lod=>{
+    for(const value of cartVertices(oxOrnaments(lod))) out.push(value);
+  });
+  for (const [name,hex] of Object.entries(HEM_COLORS)) make('出衣'+name, lod => hems(hex,lod,newCabin));
   const all = new Float32Array(A.length + out.length);
   all.set(A);
   all.set(out, A.length);
   return all;
 }
 
-// 近景の車だけ、角形の軛と旧い簾を曲げ木と竹ひごへ差し替える。轅・車輪・屋形は元の部品。
-function addWoodenFrames(mesh, hasWindow){
-  const wood=lin(hasWindow?0x76513b:0x51362a);
-  // 物見の内法は既存モデルの開口に合わせる。巻いた簾とは別の部材。
-  if(hasWindow)for(const side of [-1,1]){
-    const x=.903*side;
-    for(const z of [-.354,.354])mesh.box(x,2.158,z,.044,.512,.045,wood,92,'nsewtb');
-    mesh.box(x,2.642,0,.046,.049,.753,wood,93,'nsewtb');
-    mesh.box(x,2.135,0,.062,.049,.759,wood,93,'nsewtb');
-  }
-  // 屋形を支える方立・上枠・踏板の木口が、前後の開口の少し内側に見える。
-  for(const side of [-1,1]){
-    const z=side*.969;
-    for(const x of [-.851,.851])mesh.box(x,1.296,z,.070,1.391,.073,wood,92,'nsewtb');
-    mesh.box(0,2.661,z,1.723,.063,.081,wood,93,'nsewtb');
-    mesh.box(0,1.272,side*.987,1.761,.052,.107,wood,93,'nsewtb');
-  }
-}
-
-function cartVertices(mesh){
-  const raw=[];
-  for(let j=0;j<mesh.m.length;j++){
-    const k=j*3, uv=j*2;
-    raw.push(...mesh.p.slice(k,k+3),...mesh.n.slice(k,k+3),...mesh.c.slice(k,k+3),
-      mesh.m[j],mesh.q[uv],mesh.q[uv+1]);
+export function cartVertices(mesh) {
+  const raw = [];
+  for (let j = 0; j < mesh.m.length; j++) {
+    const k = j * 3, uv = j * 2;
+    raw.push(mesh.p[k],mesh.p[k+1],mesh.p[k+2],mesh.n[k],mesh.n[k+1],mesh.n[k+2],
+      mesh.c[k],mesh.c[k+1],mesh.c[k+2],mesh.m[j],mesh.q[uv],mesh.q[uv+1]);
   }
   return raw;
 }
 
-function carriageFittings(detailed) {
-  const wood=lin(0x62412d), reed=lin(0xbda269), binding=lin(0x526358), cord=lin(0x846649);
-  const prepared=new Mesh3();
+export function addCarriageShafts(mesh,detailed,shortCart=false,yokeZ=streetYoke.shoulder-yokeRise) {
+  const wood = lin(0x392a22);
+  const edge = shortCart ? .72 : cabin.halfWidth-.024;
+  const tip = shortCart ? 3.72 : yokeZ;
+  const start = shortCart ? 1.45 : 2.28;
+  const height = shortCart ? .945 : 1.127;
+  const tail = shortCart ? -1.78 : -2.075;
+  const bendSteps = detailed ? 12 : 5;
+  const stops = [tail,tail+.25,start];
+  for (let i=1;i<=bendSteps;i++) stops.push(start+(tip-start)*i/bendSteps);
+  const section = [[-.035,-.049],[.035,-.049],[.046,-.034],[.046,.034],
+    [.035,.049],[-.035,.049],[-.046,.034],[-.046,-.034]];
   for (const side of [-1,1]) {
-    const z=side*.838, bottom=side===1?2.065:1.79, top=2.696, width=1.58;
-    prepared.sheet((u,v)=>{
-      const x=(u-.5)*width, hang=.031*sin(u*PI)*(1.-v);
-      return [[x, bottom+(top-bottom)*v-hang, z+side*.015*sin(v*PI)],u*width,v*(top-bottom)];
-    }, detailed ? 12 : 3, detailed ? 4 : 1, reed, 89, side < 0);
-    for (const x of [-.796,.796]) prepared.box(x,bottom-.002,z,.033,top-bottom+.008,.024,binding,0,'nsewtb');
-    prepared.box(0,top-.025,z,1.62,.029,.036,binding,0,'nsewtb');
-    prepared.sheet((u,v)=>{
-      const x=(u-.5)*1.632, a=v*PI*2, sag=.029*cos(x*PI/1.632);
-      return [[x,bottom-.008-sag+.041*cos(a),z+.044*sin(a)],u*1.632,v*.253];
-    }, detailed ? 14 : 4, detailed ? 8 : 3, reed, 89);
-    for(const x of [-.48,.48]) prepared.box(x,bottom-.084,z,.020,top-bottom+.08,.048,cord,0,'nsewtb');
+    const rings = stops.map(z=>{
+      const t = Math.max(0,(z-start)/(tip-start)), curve = t*t*(3-2*t);
+      const x = side*(edge+(.548-edge)*curve);
+      const size = z===tail?.76:1-.14*curve;
+      return section.map(([dx,dy])=>[x+dx*size,height+dy*size-.010*curve,z]);
+    });
+    for(let n=0;n<rings.length-1;n++) {
+      for(let i=0;i<section.length;i++) {
+        const j = (i+1)%section.length;
+        mesh.quad(rings[n][i],rings[n][j],rings[n+1][j],rings[n+1][i],wood,93,.042,stops[n+1]-stops[n]);
+      }
+    }
+    const first=rings[0], last=rings.at(-1);
+    for(let i=1;i<section.length-1;i++){
+      mesh.tri(first[0],first[i+1],first[i],wood,93);
+      mesh.tri(last[0],last[i],last[i+1],wood,93);
+    }
   }
+}
 
-  // 軛の足は轅の先に残し、中央を牛の肩より少し前まで曲げる。
+function carriageFittings(detailed, placement = streetYoke) {
+  const wood=lin(0x62412d), cord=lin(0x846649);
+  const prepared=new Mesh3();
+  const foot = placement.shoulder-yokeRise;
+  addCarriageShafts(prepared,detailed,false,foot);
+  prepared.box(0,1.115,-1.482,1.702,.050,.220,wood,93,'nsewtb');
+  // 軛は牛の肩の頂部をまたぎ、両脚をその少し後ろで轅の先に結ぶ。
   function bow(t) {
     const u=2.*t-1., arch=max(0,cos(u*PI/2))**.72;
-    return [.566*u,1.115+.402*arch,5.177+.285*arch];
+    return [.548*u,1.115+(placement.height-1.115)*arch,foot+yokeRise*arch];
   }
   prepared.sheet((u,v)=>{
     const [x,y,z]=bow(u), a=v*PI*2;
@@ -145,76 +171,110 @@ function carriageFittings(detailed) {
     const tangent=new THREE.Vector3(B[0]-A[0],B[1]-A[1],B[2]-A[2]).normalize();
     const normal=new THREE.Vector3().crossVectors(tangent,new THREE.Vector3(0,0,1)).normalize();
     const cross=new THREE.Vector3().crossVectors(tangent,normal).normalize();
-    return [[x+.045*cos(a)*normal.x+.035*sin(a)*cross.x,
-             y+.045*cos(a)*normal.y+.035*sin(a)*cross.y,
-             z+.045*cos(a)*normal.z+.035*sin(a)*cross.z],u,v];
+    return [[x+.040*cos(a)*normal.x+.032*sin(a)*cross.x,
+             y+.040*cos(a)*normal.y+.032*sin(a)*cross.y,
+             z+.040*cos(a)*normal.z+.032*sin(a)*cross.z],u,v];
   }, detailed ? 28 : 10, detailed ? 8 : 4, wood, 93);
   for(const sign of [-1,1]){
     const x=.548*sign;
-    prepared.box(x,1.080,5.181,.11,.083,.13,wood,93,'nsewtb');
-    prepared.box(x,1.093,5.173,.116,.044,.143,cord,0,'nsewtb');
+    prepared.box(x,1.080,foot,.11,.083,.13,wood,93,'nsewtb');
+    prepared.box(x,1.093,foot-.008,.116,.044,.143,cord,0,'nsewtb');
   }
   return prepared;
 }
 
-function oldFitting(vertices, i, stride, r, g) {
+function removeOldCarriage(vertices, i, stride, id, r, g) {
+  if (id === 96 || id === 97 || id === 32) return true;
+  if (id !== 0) return false;
   const j = i + stride, k = j + stride;
-  const z0 = vertices[i + 2], z1 = vertices[j + 2], z2 = vertices[k + 2];
+  const z = [vertices[i+2],vertices[j+2],vertices[k+2]];
+  const y = [vertices[i+1],vertices[j+1],vertices[k+1]];
   const dark = r < .014;
   const timber = Math.abs(r - .050) < .002 && Math.abs(g - .026) < .002;
-  const halfWidth = Math.max(Math.abs(vertices[i]), Math.abs(vertices[j]), Math.abs(vertices[k]));
-  const yoke = (dark || timber) && Math.min(z0, z1, z2) >= 5.059 && Math.max(z0, z1, z2) < 5.26 &&
-    halfWidth < .62 && Math.min(vertices[i + 1], vertices[j + 1], vertices[k + 1]) >= (dark ? 1.057 : .93) &&
-    Math.max(vertices[i + 1], vertices[j + 1], vertices[k + 1]) < 1.53;
-  const end = z => Math.abs(z) > .813 && Math.abs(z) < .849;
-  const ends = end(z0) && end(z1) && end(z2);
-  const reeds = Math.abs(r - .087) < .004 && Math.abs(g - .117) < .004 && ends;
-  return yoke || reeds || (timber && ends && halfWidth < .315);
+  const halfWidth = Math.max(Math.abs(vertices[i]),Math.abs(vertices[j]),Math.abs(vertices[k]));
+  // 車軸と乗員を残す。焼成した轅などを作り直した部品に替える。
+  const housing = z.every(v=>Math.abs(v)<1.61) && halfWidth<.95 &&
+    Math.max(...y)>1.168 && (r<.12 && g<.125 || Math.abs(r-.4793)<.003);
+  const yoke = (dark || timber) && Math.min(...z)>=5.059 && Math.max(...z)<5.26 &&
+    halfWidth<.62 && Math.min(...y)>=(dark?1.057:.93) && Math.max(...y)<1.53;
+  const fringe = Math.abs(r-.5972)<.003 && Math.abs(g-.5089)<.003 && Math.max(...y)>2.48;
+  const oldCurtain = Math.max(...z.map(Math.abs)) < 1.053 && halfWidth < .41 &&
+    (Math.abs(r-.5776)<.003 && Math.abs(g-.1022)<.003 || Math.abs(r-.1946)<.003 && Math.abs(g-.0160)<.003);
+  const x = [vertices[i],vertices[j],vertices[k]];
+  const shaft = dark && halfWidth<.518 && Math.min(...y)>1.055 && Math.max(...y)<1.209 &&
+    (x.every(v=>v>.400)||x.every(v=>v<-.400)) && Math.max(...z)<5.189 &&
+    (Math.min(...z)<-1.366||Math.max(...z)>5.052);
+  const rearBrace = timber && halfWidth>.64 && halfWidth<.66 &&
+    Math.min(...z)>-1.596 && Math.max(...z)<-1.367 && Math.min(...y)>1.110 && Math.max(...y)<1.170;
+  return housing || yoke || fringe || oldCurtain || shaft || rearBrace;
 }
 
-export function refineStreetCarts(parts, data, timber = false) {
-  const fittings = [cartVertices(carriageFittings(true)), cartVertices(carriageFittings(false))];
-  const frames = timber ? [true, false].map(hasWindow => {
-    const shape = new Mesh3();
-    addWoodenFrames(shape, hasWindow);
-    return cartVertices(shape);
-  }) : null;
+// 輪木の内側を厚くし、車輪の径と轂を保つ。輻の端に同じ変形を掛けて継ぎ目をつなぐ。
+function dressedWheel(point, normal) {
+  const [x,y,z] = point, across = Math.abs(x);
+  const dy = y-.95, radius = Math.hypot(dy,z);
+  if (radius<.75||across<1.10||across>1.32) return [point,normal];
+  const radialScale = 1.62, axialScale = 1.31;
+  const r2 = .950 + (radius-.950)*radialScale, stretch = r2/radius;
+  const yr = dy/radius, zr = z/radius;
+  const [nx,ny,nz] = normal;
+  const r = (ny*yr+nz*zr)/radialScale;
+  const t = (nz*yr-ny*zr)/stretch;
+  const n = [nx/axialScale,r*yr-t*zr,r*zr+t*yr];
+  const length = Math.hypot(...n)||1;
+  return [[Math.sign(x)*(1.20+(across-1.20)*axialScale),.95+dy*stretch,z*stretch],n.map(v=>v/length)];
+}
+
+export function refineStreetCarts(parts, data) {
   const edited = [];
-  for (const name of ['網代車','網代車空','檳榔車','檳榔車空']) {
-    for (const lod of [0, 1]) {
-      const p = parts[name][lod];
-      if (!p.n) continue;
-      const at = data.length / 12 + edited.length / 12;
-      for (let j = p.at; j < p.at + p.n; j += 3) {
-        const i = j * 12;
-        if (data[i + 9] !== 0 || !oldFitting(data, i, 12, data[i + 6], data[i + 7]))
-          edited.push(...data.subarray(i, i + 36));
+  const yokes = [true,false,false].map(detail=>cartVertices(carriageFittings(detail)));
+  const add = (p,name,lod,closed) => {
+    const at = data.length / 12 + edited.length / 12;
+    for(let j=p.at;j<p.at+p.n;j+=3){
+      const i=j*12;
+      if (removeOldCarriage(data,i,12,data[i+9],data[i+6],data[i+7])) continue;
+      if (data[i+9]!==98) edited.push(...data.subarray(i,i+36));
+      else for(let v=i;v<i+36;v+=12){
+        const [point,n]=dressedWheel(data.subarray(v,v+3),data.subarray(v+3,v+6));
+        edited.push(...point,...n,...data.subarray(v+6,v+12));
       }
-      edited.push(...fittings[lod]);
-      if (frames) edited.push(...frames[name.startsWith('網代') ? 0 : 1]);
-      parts[name][lod] = { ...p, at, n: data.length / 12 + edited.length / 12 - at };
     }
+    const house=cartVertices(carriageCabin(name.startsWith('檳榔'),lod,closed));
+    for (const vertex of house) edited.push(vertex);
+    edited.push(...yokes[lod]);
+    return { ...p, at, n: data.length/12+edited.length/12-at };
+  };
+  for(const name of ['網代車','網代車空','檳榔車','檳榔車空']){
+    const original=parts[name];
+    parts[name]=original.map((p,lod)=>add(p,name,lod,false));
+    if(name.endsWith('空')) parts[name+'御簾']=original.map((p,lod)=>add(p,name,lod,true));
   }
-  const result = new Float32Array(data.length + edited.length);
+  const result=new Float32Array(data.length+edited.length);
   result.set(data);
-  result.set(edited, data.length);
+  result.set(edited,data.length);
   return result;
 }
 
-// 朱雀大路の周回車は牛と車輪を一枚の形に持つ。足と車輪の動きに使う番号は保つ。
-export function refineAvenueCart(geometry, timber = false) {
-  const fitted = carriageFittings(true);
-  if (timber) addWoodenFrames(fitted, true);
+// 朱雀大路の周回車でも、車輪と牛の脚のアニメーション番号を保つ。
+export function refineAvenueCart(geometry) {
+  const fitted = carriageCabin(false,0);
+  for(let i=0;i<fitted.m.length;i++) if(fitted.m[i]===97) fitted.m[i]=32;
+  const yoke=carriageFittings(true,avenueYoke);
+  for(const key of ['p','n','c','q','m']) for (const value of yoke[key]) fitted[key].push(value);
   const { position, normal, color, uv, aM } = geometry.attributes;
-  const at = (array, index, width) => array.subarray(index * width, (index + 1) * width);
-  for (let i = 0; i < position.count; i += 3) {
-    if (aM.getX(i) === 0 && oldFitting(position.array, i * 3, 3, color.getX(i), color.getY(i))) continue;
-    for (let j = i; j < i + 3; j++) {
-      fitted.p.push(...at(position.array, j, 3));
-      fitted.n.push(...at(normal.array, j, 3));
-      fitted.c.push(...at(color.array, j, 3));
-      fitted.q.push(...at(uv.array, j, 2));
-      fitted.m.push(aM.getX(j));
+  for (let i=0;i<position.count;i+=3){
+    const id=aM.getX(i), r=color.getX(i), g=color.getY(i);
+    if (removeOldCarriage(position.array,i*3,3,id,r,g)) continue;
+    const fur = position.getZ(i)>3.5 && (id===23 || id===24 || Math.abs(r-.0331)<.001 || Math.abs(r-.0685)<.001);
+    for (let j=i;j<i+3;j++){
+      const x=position.getX(j), y=position.getY(j), z=position.getZ(j);
+      const n=[normal.getX(j),normal.getY(j),normal.getZ(j)];
+      const [point,nn] = id===22 ? dressedWheel([x,y,z],n) : fur ? reshapeOx(x,y,z-4.6,n) : [[x,y,z],n];
+      fitted.p.push(point[0],point[1],point[2]+(fur?4.6:0));
+      fitted.n.push(...nn);
+      fitted.c.push(color.getX(j),color.getY(j),color.getZ(j));
+      fitted.q.push(fur?1:uv.getX(j),uv.getY(j));
+      fitted.m.push(fur && id===0 ? 85 : id);
     }
   }
   return fitted.geo();

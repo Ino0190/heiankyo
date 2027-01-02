@@ -8,6 +8,7 @@ import { templeFinish, eaveAxes } from '../world/temple-finishes.js';
 import { EAVES } from '../core/ledger.js';
 import { PROP_FINISH } from './prop-finishes.js';
 import { carriageWood, CARRIAGE_REED } from './carriage-finish.js';
+import { haulPaint } from './haul-finish.js';
 export { PROP_FINISH };
 
 /* 土壁と瓦の近景だけ、CC0の写真から取った明暗と微細な傾きを混ぜる。 */
@@ -700,7 +701,13 @@ avenueCart.onBeforeCompile = (shader) => {
   MAT.人.onBeforeCompile(shader);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform sampler2D uCc0Wood;')
-    .replace('diffuseColor.rgb=C;', `${CARRIAGE_REED}${carriageWood(22)}\ndiffuseColor.rgb=C;`);
+    .replace('diffuseColor.rgb=C;', `${CARRIAGE_REED}${carriageWood(22)}${haulPaint}
+if(vM>84.5&&vM<85.5||((vM==23.||vM==24.)&&vQ.x>.99)){
+  float skin=fract(vI*11.31), fur=vn(vL.xy*65.+vL.z*49.)-.5;
+  vec3 shade=skin<.33?vec3(2.64,1.27,.76):skin<.67?vec3(1.67,1.18,.86):vec3(.93,1.04,1.17);
+  C*=shade*(.93+.21*vn(vL.xz*13.+vL.y*4.)+.18*fur*(1.-smoothstep(3.,15.,distance(vW,cameraPosition))));
+}
+diffuseColor.rgb=C;`);
 };
 avenueCart.customProgramCacheKey = () => MAT.人.customProgramCacheKey() + '|avenue-cart-finish';
 MAT.牛車 = avenueCart;
