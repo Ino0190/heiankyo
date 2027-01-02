@@ -2,6 +2,7 @@ import { markPalaceParts, raiseTile } from './floor-tile.js';
 import { finishArchitecture } from './architectural-finishes.js';
 import { finishTemple } from './temple-finishes.js';
 import { dressTile } from './estate-fronts.js';
+import { stripGranaryCarts } from './freight-locations.js';
 // タイル1枚を読んで、GPU に渡せる配列にほどく。形式は tools/bake.py の pack() と対
 export async function decodeTile(buf) {
   const b = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -36,8 +37,9 @@ export async function decodeTile(buf) {
   }
   return {pos,nor,color,idx,ranges};
 }
-onmessage = async ({ data: { id, name, buf, origin } }) => {
+onmessage = async ({ data: { id, name, buf, origin, replaceCarts } }) => {
   const data=await decodeTile(buf);
+  if(replaceCarts) stripGranaryCarts(name,origin,data);
   markPalaceParts(name, data);
   finishArchitecture(origin[3], data, origin);
   dressTile(name, origin, data);

@@ -1,11 +1,11 @@
-import { THREE, hypot, floor, gunzip } from '../core/core.js';
+import { THREE, PI, hypot, floor, gunzip } from '../core/core.js';
 import { Y } from './terrain.js';
 import { MAT } from '../presentation/materials.js';
 import { namedPropFinish, placementFinish, PROP_FINISH } from '../presentation/prop-finishes.js';
-import { everydayDetails, auditedDetails } from '../presentation/cc0-textures.js';
+import { refinedFigures, everydayDetails, auditedDetails } from '../presentation/cc0-textures.js';
 import { scene } from '../presentation/scatter.js';
-import { Mesh3 } from '../presentation/mesh.js';
-import { addPlainWheel } from '../people/haul-shapes.js';
+import { freightGeometry, freightMaterial, freightDeck } from '../people/freight.js';
+import { granaryCarts, urbanCartPart } from './freight-locations.js';
 import * as clock from '../environment/clock.js';
 /* 暮らしの小物（竈まわりの箱・薪・灰壺・籠・空地の積み物）と牛舎の牛。今の版の置き場所のまま（tools/bake_props.mjs → data/q_a_b.gz）。
    形は数種類しか無いので、形ごとに InstancedMesh を1つだけ作り、目のまわりのタイルの物を詰め直す（描く回数は形の数だけ）。
@@ -14,16 +14,19 @@ import * as clock from '../environment/clock.js';
 const SIZE = 240;
 let S,
   have = new Set(),
-  wheelSource = -1,
-  wheelMesh = -1,
+  freightMesh = -1,
+  granary = null,
   at = new THREE.Vector3(1e9, 0, 0);
+const urbanFreight = new Map();
 const cells = new Map(), // 'a_b' → 読み終えた並び（Uint8Array）か null（読んでいる途中）
   meshes = [],
   M = new THREE.Matrix4(),
   P = new THREE.Vector3(),
   Q = new THREE.Quaternion(),
   Z = new THREE.Vector3(),
-  C = new THREE.Color();
+  C = new THREE.Color(),
+  shift = new THREE.Vector3(),
+  turnCart = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),PI);
 function finishOf(shape) {
   const { name, kind } = shape;
   if (kind === 'basket') return PROP_FINISH.basket;
@@ -43,11 +46,21 @@ function meshFor(geometry, material, capacity) {
   return mesh;
 }
 
-// 薪炭の荷車の外輪と輻。焼き込まれた球の配置・向き・寸法をそのまま使う。
-function placedWheel() {
-  const mesh = new Mesh3();
-  addPlainWheel(mesh,0,0,0,{radius:1,width:.91,hubLength:3.16,material:PROP_FINISH.wheel,tint:0xe3c9a6});
-  return mesh.geo();
+function showGranary(eye) {
+  if(!refinedFigures) return;
+  const near=hypot(eye.x+169.68,eye.z-863.94)<285;
+  if(near && !granary) {
+    granary=new THREE.InstancedMesh(freightGeometry('rice'),freightMaterial(),granaryCarts.length);
+    granary.name='穀倉院の荷車';
+    granaryCarts.forEach(({x,z},i)=>{
+      M.compose(P.set(x,Y(x,z),z),turnCart,Z.set(1,1,1));
+      granary.setMatrixAt(i,M);
+    });
+    granary.instanceMatrix.needsUpdate=true;
+    granary.castShadow=granary.receiveShadow=true;
+    scene.add(granary);
+  }
+  if(granary) granary.visible=near;
 }
 
 export async function load() {
@@ -79,18 +92,25 @@ export async function load() {
     scene.add(m);
     meshes.push(m);
   }
-  wheelSource = auditedDetails ? S.shapes.findIndex(s => s.kind === 'niguruma' && /sphere/.test(s.name)) : -1;
-  if (wheelSource >= 0) {
-    const m = meshFor(placedWheel(), MAT.小物, 32);
-    m.name = '薪炭の荷車・車輪';
-    m.castShadow = m.receiveShadow = true;
-    m.frustumCulled = m.matrixAutoUpdate = false;
-    m.userData.far = S.shapes[wheelSource].far;
-    m.count = 0;
-    wheelMesh = meshes.length;
-    meshes.push(m);
-    scene.add(m);
+  if (refinedFigures) {
+    if(S.shapes.some(s=>s.kind==='niguruma')) freightMesh = addFreightMesh('charcoal','薪炭の荷車',120);
+    if(S.shapes.some(s=>s.name==='小規模用途・box')) {
+      urbanFreight.set('rice',addFreightMesh('rice','町家の荷車',90));
+      urbanFreight.set('vegetables',addFreightMesh('vegetables','小市の荷車',90));
+    }
   }
+}
+
+function addFreightMesh(kind,name,far) {
+  const m=meshFor(freightGeometry(kind),freightMaterial(),16);
+  m.name=name;
+  m.castShadow=m.receiveShadow=true;
+  m.frustumCulled=m.matrixAutoUpdate=false;
+  m.userData={far,cart:kind};
+  m.count=0;
+  meshes.push(m);
+  scene.add(m);
+  return meshes.length-1;
 }
 const grow = (i, need) => {
   const o = meshes[i];
@@ -100,6 +120,7 @@ const grow = (i, need) => {
     m = meshFor(geometry, o.material, cap);
   Object.assign(m, { castShadow: o.castShadow, receiveShadow: true, frustumCulled: false, matrixAutoUpdate: false });
   m.userData = o.userData;
+  m.name = o.name;
   scene.remove(o);
   if (geometry !== o.geometry) o.geometry.dispose();
   o.dispose();
@@ -111,14 +132,20 @@ const EDGE = 95, // near の形を描く、いちばん遠い所
   PART = 8;
 function blocks(u) {
   const v = new DataView(u.buffer, u.byteOffset, u.byteLength),
-    out = [];
+    out = [], cartDecks = new Map(), produce = new Set();
   for (let o = 0; o < u.byteLength; o += 20) {
+    const shape = S.shapes[u[o + 19]];
+    const part = urbanFreight.size ? urbanCartPart(shape.name,v,o) : undefined;
+    if(part==='basket') produce.add(v.getUint32(o,true));
+    if(part==='deck') cartDecks.set(o,v.getUint32(o,true));
+    if(part && part!=='deck') continue;
     const i = floor((v.getUint16(o, true) / 65536) * PART),
       j = floor((v.getUint16(o + 2, true) / 65536) * PART),
       B = (out[j * PART + i] ??= { x: (i * SIZE) / PART, z: (j * SIZE) / PART, near: [], wide: [] });
-    (S.shapes[u[o + 19]].far > EDGE ? B.wide : B.near).push(o);
+    (shape.far > EDGE ? B.wide : B.near).push(o);
   }
-  return out.filter(Boolean);
+  for(const [offset,point] of cartDecks) cartDecks.set(offset,urbanFreight.get(produce.has(point)?'vegetables':'rice'));
+  return {blocks:out.filter(Boolean),cartDecks};
 }
 let pending = false,
   reach = 95,
@@ -142,6 +169,7 @@ export function has(o) {
 // 目が8m動いたら詰め直す（main.js の tick.every で 250ms おき）
 export function tick(eye) {
   if (!S) return;
+  showGranary(eye);
   const now = ['eastMarket', 'westMarket'].filter(selling).join();
   if (now !== open) (open = now), (pending = true);
   if (!pending && at.distanceTo(eye) < 8) return;
@@ -157,7 +185,7 @@ export function tick(eye) {
       if (!cells.has(k)) {
         cells.set(k, null);
         gunzip('q_' + k + '.gz').then((u) => {
-          cells.set(k, { a, b, u, blocks: blocks(u) });
+          cells.set(k, { a, b, u, ...blocks(u) });
           pending = true; // 届いたら次の回で詰め直す
         });
       }
@@ -182,8 +210,13 @@ export function tick(eye) {
             si = c.u[o + 19];
           if (hypot(x - eye.x, z - eye.z) > far[si]) continue;
           if (left.length && meshes[si].userData.far === 60 && left.some((q) => Math.abs(q.x - x) < 0.04 && Math.abs(q.z - z) < 0.04)) continue;
-          const isWheel = si === wheelSource && c.u[o+16] === 75 && c.u[o+17] === 56 && c.u[o+18] === 43;
-          const target = isWheel ? wheelMesh : si;
+          let target = c.cartDecks.get(o) ?? si;
+          if(freightMesh>=0 && S.shapes[si].kind==='niguruma') {
+            const rgb = (c.u[o+16]<<16)|(c.u[o+17]<<8)|c.u[o+18];
+            if(rgb===0x6e5035) target=freightMesh;
+            // 地面の荷物と牛に掛かる横棒は荷車の外の物。
+            else if(v.getInt16(o+4,true)>=600 && rgb!==0x5e4a36) continue;
+          }
           list[target].push(o, c);
           n[target]++;
         }
@@ -201,11 +234,20 @@ export function tick(eye) {
       P.set(x, Y(x, z) + v.getInt16(o + 4, true) / 1000, z);
       Q.set(v.getInt8(o + 6) / 127, v.getInt8(o + 7) / 127, v.getInt8(o + 8) / 127, v.getInt8(o + 9) / 127).normalize();
       Z.set(v.getInt16(o + 10, true) / 1000, v.getInt16(o + 12, true) / 1000, v.getInt16(o + 14, true) / 1000);
+      if(m.userData.cart) {
+        // 旧版の荷台の中心と進行方向を保って、地面に車輪を置く。
+        Q.multiply(turnCart);
+        if(si===freightMesh) Z.set(.92*Z.x/freightDeck.width,1.07,Z.z/freightDeck.length);
+        else Z.set(1,1,1);
+        shift.set(0,0,-freightDeck.z*Z.z).applyQuaternion(Q);
+        P.set(x+shift.x,Y(x,z),z+shift.z);
+      } else {
+        const r=c.u[o+16], g=c.u[o+17], b=c.u[o+18];
+        C.setRGB(Math.pow(r/255,2.2),Math.pow(g/255,2.2),Math.pow(b/255,2.2));
+        m.setColorAt(i,C);
+        if(tags) tags.setX(i,placementFinish(m.userData.finishKind,(r<<16)|(g<<8)|b));
+      }
       m.setMatrixAt(i, M.compose(P, Q, Z));
-      const r = c.u[o + 16], g = c.u[o + 17], b = c.u[o + 18];
-      C.setRGB(Math.pow(r / 255, 2.2), Math.pow(g / 255, 2.2), Math.pow(b / 255, 2.2));
-      m.setColorAt(i, C);
-      if (tags) tags.setX(i, placementFinish(m.userData.finishKind, (r << 16) | (g << 8) | b));
       i++;
     }
     m.count = i;

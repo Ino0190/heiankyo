@@ -3,6 +3,7 @@ import { screens } from './misu.js';
 import { openFronts } from './shinden.js';
 import { LOD } from '../core/ledger.js';
 import { MAT } from '../presentation/materials.js';
+import { refinedFigures } from '../presentation/cc0-textures.js';
 import { scene } from '../presentation/scatter.js';
 import { set as kage } from '../environment/kage.js';
 /* 建物：data/ のタイルを、遠・中・近の3段で出し入れする。どの建物がどこにあるかは、このファイルは知らない
@@ -26,7 +27,7 @@ const read = (name) =>
     const id = turn++; // 読んでいる途中の区画を、離れてまた近づいて読み直すことがあるので、名前ではなく番号で受け取る
     waiting.set(id, ok);
     const buf = await bytes(`${name}.bin.gz`);
-    workers[id % workers.length].postMessage({ id, name, buf, origin: info[name] }, [buf]);
+    workers[id % workers.length].postMessage({ id, name, buf, origin: info[name], replaceCarts: refinedFigures }, [buf]);
   });
 async function mesh(name) {
   const d = await read(name),

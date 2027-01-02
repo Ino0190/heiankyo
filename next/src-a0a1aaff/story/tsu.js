@@ -2,6 +2,8 @@ import { THREE, hypot, PI, sin, cos } from '../core/core.js';
 import { gunzip } from '../core/core.js';
 import * as clock from '../environment/clock.js';
 import { scene } from '../presentation/scatter.js';
+import { refinedFigures } from '../presentation/cc0-textures.js';
+import { freightGeometry, freightMaterial, freightDeck } from '../people/freight.js';
 import * as solid from '../world/solid.js';
 import * as post from './post.js';
 import * as talk from './talk.js';
@@ -40,6 +42,54 @@ let D = null,
 export async function load() {
   D = await (await fetch('data/tsu.json')).json();
 }
+function replacePortCarts(geom, origin, rgb) {
+  if(!refinedFigures) return [];
+  const pos = geom.attributes.position.array;
+  const found = D.wall.filter(([name])=>name.includes('荷車・荷台')).map(([name,x0,z0,x1,z1])=>({
+    x:(x0+x1)/2-origin[0], z:(z0+z1)/2-origin[2],
+    cargo:name.includes('積んでいる')?'rice-light':name.includes('出番')?'rice-heavy':'rice',
+    ground:null, faces:[],
+  }));
+  const colors = new Set([0x523f2e,0x816645,0xaf9152]);
+  const shade = i => (rgb[i*3]<<16)|(rgb[i*3+1]<<8)|rgb[i*3+2];
+  const inside = (i,q) => Math.abs(pos[i*3]-q.x)<1.48 &&
+    pos[i*3+2]>q.z-4.91 && pos[i*3+2]<q.z+2.16 && pos[i*3+1]>-2 && pos[i*3+1]<2.3;
+  for(let i=0;i<pos.length/3;i+=3) {
+    const paint=shade(i);
+    if(!colors.has(paint)||shade(i+1)!==paint||shade(i+2)!==paint) continue;
+    const q=found.find(q=>inside(i,q)&&inside(i+1,q)&&inside(i+2,q));
+    if(!q) continue;
+    q.faces.push(i);
+    if(paint===0x816645){
+      const base=Math.min(pos[i*3+1],pos[(i+1)*3+1],pos[(i+2)*3+1])-.9;
+      q.ground=q.ground===null?base:Math.min(q.ground,base);
+    }
+  }
+  const matched=found.filter(q=>q.ground!==null);
+  const hidden=new Set(matched.flatMap(q=>q.faces));
+  const idx = new Uint32Array(pos.length/3-hidden.size*3);
+  for(let i=0,at=0;i<pos.length/3;i+=3) {
+    if(hidden.has(i)) continue;
+    idx[at++]=i; idx[at++]=i+1; idx[at++]=i+2;
+  }
+  geom.setIndex(new THREE.BufferAttribute(idx,1));
+  const scale = new THREE.Vector3(.97,1,4/freightDeck.length);
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),PI);
+  const at = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  return [...new Set(matched.map(q=>q.cargo))].map(cargo=>{
+    const rows=matched.filter(q=>q.cargo===cargo);
+    const m=new THREE.InstancedMesh(freightGeometry(cargo),freightMaterial(),rows.length);
+    rows.forEach((q,i)=>{
+      m.setMatrixAt(i,matrix.compose(at.set(q.x,q.ground,q.z+freightDeck.z*scale.z),turn,scale));
+    });
+    m.name='鳥羽津の荷車';
+    m.userData.port=true;
+    m.castShadow=m.receiveShadow=true;
+    m.instanceMatrix.needsUpdate=true;
+    return m;
+  });
+}
+
 async function build() {
   const b = await gunzip('tsu.gz'),
     mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -52,13 +102,15 @@ async function build() {
     for (let i = 0; i < p.n * 3; i++) pos[i] = i2.getInt16(i * 2, true) / 100;
     q += p.n * 6;
     const n = new Int8Array(b.slice(q, (q += p.n * 3)).buffer);
-    for (let i = 0; i < p.n * 3; i++) c[i] = (b[q + i] / 255) ** 2;
+    const rgb=b.subarray(q,q+p.n*3);
+    for (let i = 0; i < p.n * 3; i++) c[i] = (rgb[i] / 255) ** 2;
     q += p.n * 3;
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(n, 3, true));
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     const m = new THREE.Mesh(g, mat);
     m.position.set(...p.at);
+    if(p.name==='tsu') for(const cart of replacePortCarts(g,p.at,rgb)) m.add(cart);
     m.castShadow = m.receiveShadow = true;
     m.userData.port = true; // 舟が川の面を測る時（fune.js）は数えない
     m.updateMatrixWorld(true);

@@ -23,7 +23,7 @@ globalThis.fetch = async url => new Response(readFileSync(new URL('../' + url, i
 const { THREE } = await import('../src/core/core.js');
 const { shapeOf, load, all } = await import('../src/people/street.js');
 const { cabin, entrancePlane, footboard } = await import('../src/people/carriage-body.js');
-const { freightWheel } = await import('../src/people/freight.js');
+const { freightWheel, freightGeometry } = await import('../src/people/freight.js');
 const { haulFinish } = await import('../src/presentation/haul-finish.js');
 const clock = await import('../src/environment/clock.js');
 await clock.load();
@@ -292,6 +292,22 @@ test('荷車は荷台との隙間に軸が通り、走る車輪だけが車軸�
       if (!lod && name === '荷車') assert.ok(straw.length > 100);
       if (name === '空荷車') assert.equal(straw.length, 0);
     }
+  }
+});
+
+test('走る荷車と置く荷車は、同じ車体と積荷の頂点を使う', () => {
+  for (const [name,cargo] of [['荷車','mixed'],['空荷車',null]]) {
+    for (const lod of [0,1,2]) {
+      const frozen = shapeOf(name,lod,true);
+      const shared = freightGeometry(cargo,lod);
+      assert.deepEqual(frozen.attributes.position.array,shared.attributes.position.array);
+      assert.deepEqual(frozen.attributes.aM.array,shared.attributes.aM.array);
+    }
+  }
+  const empty = freightGeometry(null,1).attributes.position.array;
+  for(const kind of ['rice','rice-light','rice-heavy','charcoal']) {
+    const cargo = freightGeometry(kind,1).attributes.position.array;
+    assert.deepEqual(cargo.subarray(0,empty.length),empty);
   }
 });
 
