@@ -21,7 +21,8 @@ const shoulderBase = cabin.beam-.071;
 const outerSide = cabin.halfWidth+.014;
 const bendLength = .27;
 const color = hex => new THREE.Color(hex);
-const coverPoint = (x,y,z) => [[x,y,z],z*.84-y*.51,y*.86+z*.51+x*.42];
+const sideCover = (x,y,z) => [[x,y,z],z,y-shoulderBase];
+const endCover = (x,y,z) => [[x,y,z],x,y-shoulderBase];
 
 function roof(mesh, biro, lod, cover) {
   const material = biro ? 96 : 97;
@@ -45,17 +46,18 @@ function roof(mesh, biro, lod, cover) {
     const tip = Math.max(0,(Math.abs(z)-bendStart)/bendLength);
     const rise = .167*(tip<=1 ? tip*tip : 2*tip-1);
     if (d <= .5) {
-      const t = 2*d;
-      return [side*(outerSide-corner)*t,shoulderBase+shoulder+rise+.021*(1-t*t)**2,z];
+      const t = 2*d, x=side*(outerSide-corner)*t;
+      return [x,shoulderBase+shoulder+rise+.021*(1-t*t)**2,z,x];
     }
     const angle = (d-.5)*PI;
-    return [side*(outerSide-corner+corner*sin(angle)),shoulderBase+(shoulder+rise)*Math.cos(angle),z];
+    const across=side*(outerSide-corner+angle*Math.hypot(corner,shoulder)*Math.SQRT1_2);
+    return [side*(outerSide-corner+corner*sin(angle)),shoulderBase+(shoulder+rise)*Math.cos(angle),z,across];
   };
   const inside = ([x,y,z]) => [x*.976,y-liningThickness,z];
   for (const inner of [false,true]) {
     mesh.sheet((u,v) => {
       const point = section(u,alongRoof(v));
-      return coverPoint(...(inner ? inside(point) : point));
+      return [inner?inside(point):point.slice(0,3),point[2],point[3]];
     },nx,nz,inner?lining:cover,inner?93:material,!inner);
   }
   for (const side of [-1,1]) {
@@ -64,12 +66,12 @@ function roof(mesh, biro, lod, cover) {
     mesh.sheet((u,v) => {
       const point = section(u,end);
       const [x,y] = inside(point);
-      return coverPoint(x+(point[0]-x)*v,y+(point[1]-y)*v,end);
+      return endCover(x+(point[0]-x)*v,y+(point[1]-y)*v,end);
     },nx,1,lining,93,side<0);
     mesh.sheet((u,v) => {
       const [x,y] = inside(section(u,opening));
       const foot = Math.min(headerTop,y);
-      return coverPoint(x,foot+(y-foot)*v,opening);
+      return endCover(x,foot+(y-foot)*v,opening);
     },nx,1,cover,material,side<0);
   }
 
@@ -187,7 +189,7 @@ export function carriageCabin(biro, lod, closed = false) {
     const sidePanel = (lo,hi,bottom,top) => {
       mesh.sheet((u,v) => {
         const z0 = lo+(hi-lo)*u, y0=bottom+(top-bottom)*v;
-        return coverPoint(side*outerSide,y0,z0);
+        return sideCover(side*outerSide,y0,z0);
       },1,1,panel,biro?96:97,side>0);
     };
     const sightZ=.73, sightLow=1.985, sightHigh=2.255;

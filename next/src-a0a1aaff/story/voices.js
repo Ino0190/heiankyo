@@ -52,7 +52,7 @@ const danceOf = (p) => {
   return o != null && dancing(o, v.x, v.z);
 };
 // odoriSelf＝つられて踊っている本人、odoriMiru＝それを見ている人、fueSelf＝笙や篳篥で加わった人（別に作った人なので shigusa.js が受け持ち、町の声には出ない）
-const OWN = { odoriSelf: danceOf, odoriMiru: (p) => quest.cond('odori', {}) === true && !danceOf(p), fueSelf: () => false, waiting: (p) => p.waiting, kugyo: (p) => p.master, kugyoWait: (p) => p.master && p.waiting };
+const OWN = { odoriSelf: danceOf, odoriMiru: (p) => quest.cond('odori', {}) === true && !danceOf(p), fueSelf: () => false, waiting: (p) => p.waiting, kugyo: (p) => p.master, passingCart: (p) => p.master && !p.lord && !p.waiting, kugyoWait: (p) => p.master && p.waiting };
 const cond = (c, at, hour, p) => {
   const words = String(c || '').split('&').map((w) => w.trim()).filter(Boolean);
   if (words.some((w) => OWN[w] && !OWN[w](p))) return false;
@@ -140,7 +140,8 @@ export function load(lines, places, crowd) {
   const moved = (kishitsu.load(L), kishitsu.moved());
   SAY = {};
   LIFE = {};
-  for (const s of L.say) {
+  const makeWay = { at:'any', who:'従者', if:'passingCart', t:'道を開けよ、お車のお通りだ' };
+  for (const s of [...L.say, makeWay]) {
     if (moved.has(s.t)) continue;
     if (s.life != null) for (const k of [].concat(s.life)) (LIFE[k] ||= []).push(s);
     if (s.life != null) continue;

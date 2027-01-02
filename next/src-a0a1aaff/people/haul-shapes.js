@@ -72,7 +72,42 @@ export function addPlainWheel(mesh,x,y,z,{
   }
 }
 
-export function packedBale(mesh,x,y,z,width,r){
+export const riceBaleSize = { length:.62, radius:.222, rest:.238 };
+let carriedRice;
+export function riceBaleGeometry() {
+  if(!carriedRice) {
+    const mesh=new Mesh3();
+    addRiceBale(mesh,0,0,0);
+    carriedRice=mesh.geo();
+  }
+  return carriedRice;
+}
+
+export function addRiceBale(mesh,x,y,z,lod=0) {
+  const {length,radius}=riceBaleSize;
+  if(lod===0) {
+    packedBale(mesh,x,y,z,length,radius);
+    return;
+  }
+  // 遠景では縄の出っ張りも含めた輪郭で描く。
+  const silhouette=lod===2?riceBaleSize.rest:radius;
+  const body=new THREE.CylinderGeometry(silhouette,silhouette,length,lod===1?12:8)
+    .rotateZ(PI/2).translate(x,y,z);
+  appendGeometry(mesh,body,color(0xa9905e),tag.straw);
+  body.dispose();
+  for(const side of [-1,1]) {
+    const end=new THREE.SphereGeometry(1,lod===1?8:6,lod===1?4:2,0,2*PI,0,PI/2)
+      .scale(radius*.93,.044,radius*.93).rotateZ(-side*PI/2).translate(x+side*length*.5,y,z);
+    appendGeometry(mesh,end,color(0xa58a53),tag.straw);
+    end.dispose();
+    if(lod===2) continue;
+    const rope=new THREE.TorusGeometry(radius+.006,.012,4,12).rotateY(PI/2).translate(x+side*length*.26,y,z);
+    appendGeometry(mesh,rope,hemp,tag.rope);
+    rope.dispose();
+  }
+}
+
+function packedBale(mesh,x,y,z,width,r){
   const c=color(0xa9905e);
   mesh.sheet((u,v)=>{
     const a=v*PI*2, rr=r*(.91+.09*sin(u*PI))*(1.+.031*sin(7*a+.8*u));
@@ -90,8 +125,8 @@ export function packedBale(mesh,x,y,z,width,r){
     appendGeometry(mesh,ring,hemp,tag.rope);ring.dispose();
   }
 }
-export function packedCloth(mesh,x,y,z,w,h,d,tint,seed){
-  const s=new THREE.SphereGeometry(1,16,10),p=s.attributes.position;
+export function packedCloth(mesh,x,y,z,w,h,d,tint,seed,lod=0){
+  const s=new THREE.SphereGeometry(1,[16,10,6][lod],[10,6,4][lod]),p=s.attributes.position;
   for(let i=0;i<p.count;i++){
     const a=p.getX(i),b=p.getY(i),c=p.getZ(i);
     const q=k=>Math.sign(k)*Math.abs(k)**.53;
@@ -99,10 +134,11 @@ export function packedCloth(mesh,x,y,z,w,h,d,tint,seed){
     p.setXYZ(i,x+q(a)*w/2*crease,y+q(b)*h/2*crease,z+q(c)*d/2*crease);
   }
   s.computeVertexNormals();appendGeometry(mesh,s,tint,tag.cloth);s.dispose();
+  if(lod===2) return;
   for(const k of [-.23,.23]){
     const u=x+w*k;
     cord(mesh,[[u,y-h*.32,z-d*.47],[u,y,z-d*.493],[u,y+h*.419,z-d*.32],
-    [u,y+h*.498,z],[u,y+h*.419,z+d*.32],[u,y,z+d*.493],[u,y-h*.32,z+d*.47]],.016,hemp,tag.rope,15);
+    [u,y+h*.498,z],[u,y+h*.419,z+d*.32],[u,y,z+d*.493],[u,y-h*.32,z+d*.47]],.016,hemp,tag.rope,lod?8:15);
   }
 }
 function crate(mesh,x,y,z,w,h,d){
@@ -116,13 +152,13 @@ function crate(mesh,x,y,z,w,h,d){
     mesh.box(x,y+.075,z+s*d*.501,w+.023,.065,.042,color(0x674c33),tag.timber,'nsewtb');
   }
 }
-export function roadLoads(){
+export function roadLoads(deckY,lod){
   const mesh=new Mesh3();
-  packedBale(mesh,0,1.51,-2.50,1.60,.325);
-  packedBale(mesh,-.04,1.56,-1.72,1.54,.36);
+  for(const z of [-2.52,-1.96]) for(const x of [-.45,.45])
+    addRiceBale(mesh,x,deckY+riceBaleSize.rest,z,lod);
   crate(mesh,-.40,1.198,-.79,.72,.58,.89);
-  packedCloth(mesh,.409,1.49,-.73,.77,.57,.88,color(0x9b845e),1);
-  packedCloth(mesh,.055,1.43,.27,1.58,.47,.87,color(0x7c745f),2);
-  packedCloth(mesh,-.23,1.72,.10,1.0,.22,.62,color(0x9a7859),3);
+  packedCloth(mesh,.409,1.49,-.73,.77,.57,.88,color(0x9b845e),1,lod);
+  packedCloth(mesh,.055,1.43,.27,1.58,.47,.87,color(0x7c745f),2,lod);
+  packedCloth(mesh,-.23,1.72,.10,1.0,.22,.62,color(0x9a7859),3,lod);
   return mesh;
 }

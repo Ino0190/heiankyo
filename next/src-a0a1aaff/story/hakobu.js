@@ -4,8 +4,7 @@ import * as clock from '../environment/clock.js';
 import { standY } from '../people/body.js';
 import * as terrain from '../world/terrain.js';
 import { join } from '../people/itonami.js';
-import { Mesh3 } from '../presentation/mesh.js';
-import { packedBale } from '../people/haul-shapes.js';
+import { riceBaleGeometry } from '../people/haul-shapes.js';
 import { freightMaterial } from '../people/freight.js';
 import { granaryCarts } from '../world/freight-locations.js';
 import * as quest from './quest.js';
@@ -73,11 +72,7 @@ const lay = { bag: () => new THREE.CylinderGeometry(0.23, 0.23, 0.64, 10).rotate
 // 担ぐ物 [形, 横, 高さ, 前]
 const PROP = {
   bag: () => [join([lay.bag(), BAG]), 0, 1.36, -0.12],
-  grain: () => {
-    const mesh=new Mesh3();
-    packedBale(mesh,0,0,0,.62,.222);
-    return [mesh.geo(),0,1.35,-.13];
-  },
+  grain: () => [riceBaleGeometry(),0,1.35,-.13],
   tub: () => [join([new THREE.CylinderGeometry(0.24, 0.2, 0.2, 16), 0x8a6238], [new THREE.CylinderGeometry(0.21, 0.21, 0.05, 16).translate(0, 0.1, 0), 0xefe6d0]), 0, 1.02, 0.42],
   jar: () => [join([new THREE.SphereGeometry(0.19, 14, 10).scale(1, 1.15, 1), 0x6e5a48], [new THREE.CylinderGeometry(0.1, 0.12, 0.09, 12).translate(0, 0.22, 0), 0x5a4838]), 0.2, 1.52, 0.02],
   cloth: () => [join([new THREE.BoxGeometry(0.3, 0.12, 0.62), 0xe6dcc4], [new THREE.BoxGeometry(0.28, 0.1, 0.6).translate(0, 0.11, 0), 0xa84a3c]), 0.2, 1.5, 0],

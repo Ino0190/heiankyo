@@ -171,7 +171,12 @@ float a=-sin(q)*am,y=P.y-aG.x,z=P.z-aG.y;P.y=aG.x+y*cos(a)-z*sin(a);P.z=aG.y+y*s
 P.y+=gb<1.5?abs(sin(st+(gk<9.5?aG.z:aH2.x)))*.018:abs(sin(st*2.))*.012;}`,
   // 97 網代（竹を編んだ屋形） 98 八葉（網代に、大きい丸と8つの小さい丸の文を散らす） 96 檳榔毛（白い葉を裂いて葺いた屋形）
   paint: `if(vM>96.5){${AJIRO}${WEAVE_GRAIN}
-if(vM>97.5){vec2 p=vL.y>2.61?vec2(vL.z,vL.x):vL.zy-vec2(0.,1.92);p/=.56;p.x+=.5*mod(floor(p.y+.5),2.);p=(fract(p+.5)-.5)*.56;float r=length(p),a=atan(p.y,p.x),w=fwidth(r)+.002,s=.7854,b=mod(a+s*.5,s)-s*.5;float d=min(r-.072,length(vec2(r*cos(b)-.155,r*sin(b)))-.034);C=mix(C,vec3(.80,.66,.20),(1.-smoothstep(-w,w,d))*.92);}}else if(vM>95.5){float u=vQ.x*42.,k=1.-smoothstep(.3,1.,fwidth(u));C*=vec3(.84,.79,.67)*mix(.9,1.-.3*h21(vec2(floor(u),3.))*step(.5,fract(u)),k);}
+if(vM>97.5){vec2 p=vL.y>2.61?vec2(vL.z,vL.x):vL.zy-vec2(0.,1.92);p/=.56;p.x+=.5*mod(floor(p.y+.5),2.);p=(fract(p+.5)-.5)*.56;float r=length(p),a=atan(p.y,p.x),w=fwidth(r)+.002,s=.7854,b=mod(a+s*.5,s)-s*.5;float d=min(r-.072,length(vec2(r*cos(b)-.155,r*sin(b)))-.034);C=mix(C,vec3(.80,.66,.20),(1.-smoothstep(-w,w,d))*.92);}}else if(vM>95.5){
+  float u=vQ.x*42.,k=1.-smoothstep(.29,.91,fwidth(u));
+  float blade=floor(u),f=fract(u),seam=1.-smoothstep(.028,.15,min(f,1.-f));
+  float tone=h21(vec2(blade,3.))-.5,grain=vn(vec2(blade*.57,vQ.y*8.))-.5;
+  C*=vec3(.84,.79,.67)*(.93+k*(.22*tone+.13*grain-.19*seam));
+}
 ${refinedFigures ? CARRIAGE_REED : ''}
 ${architectureMaterials ? carriageWood(95) : ''}${roomAndOx ? DRAFT_OX_COAT : ''}${refinedFigures ? haulPaint : ''}
 C*=.8+.3*smoothstep(0.,1.4,vL.y);${HI}`,
@@ -550,7 +555,7 @@ function folkOf(t) {
       body: { x: -1e6, z: -1e6, troupe: t }, // 話している間は、一行ごと止まる
       get waiting() { return t.form === 'parked'; },
       master: !!t.gyoretsu,
-      lord: t.gyoretsu?.name,
+      lord: t.gyoretsu?.id ? t.gyoretsu.name : undefined,
       biro: !!t.biro,
     });
   });

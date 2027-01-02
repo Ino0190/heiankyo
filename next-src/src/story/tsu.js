@@ -4,6 +4,7 @@ import * as clock from '../environment/clock.js';
 import { scene } from '../presentation/scatter.js';
 import { refinedFigures } from '../presentation/cc0-textures.js';
 import { freightGeometry, freightMaterial, freightDeck } from '../people/freight.js';
+import { riceBaleGeometry } from '../people/haul-shapes.js';
 import * as solid from '../world/solid.js';
 import * as post from './post.js';
 import * as talk from './talk.js';
@@ -133,7 +134,8 @@ async function build() {
   solid.patch(x0 - 1, z0, D.water[0][2], z1, null);
 }
 const bale = () => {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.64, 12).rotateZ(PI / 2), new THREE.MeshLambertMaterial({ color: 12032602 }));
+  const m=refinedFigures ? new THREE.Mesh(riceBaleGeometry(),freightMaterial())
+    : new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.64, 12).rotateZ(PI / 2), new THREE.MeshLambertMaterial({ color: 12032602 }));
   m.castShadow = true;
   m.visible = false;
   scene.add(m);

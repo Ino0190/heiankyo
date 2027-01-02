@@ -9,7 +9,10 @@ globalThis.Worker ??= class {};
 
 const element = () => ({
   style: {}, dataset: {}, classList: { add() {}, remove() {}, contains: () => false },
-  addEventListener() {}, append() {}, appendChild(child) { return child; },
+  addEventListener() {}, append() {}, after() {}, insertAdjacentHTML() {}, prepend() {}, remove() {},
+  appendChild(child) { return child; }, querySelectorAll: () => Array.from({ length: 18 }, element), getContext: () => ({}),
+  get children() { return [element(), element(), element(), element(), element()]; },
+  get firstChild() { return element(); }, get firstElementChild() { return element(); },
   setAttribute() {}, getAttribute: () => null, querySelector: () => element(),
 });
 globalThis.document ??= {
@@ -21,9 +24,14 @@ globalThis.window ??= { localStorage: { getItem: () => null } };
 Object.defineProperty(globalThis, 'localStorage', { value: window.localStorage });
 globalThis.fetch = async url => new Response(readFileSync(new URL('../' + url, import.meta.url)));
 const { THREE } = await import('../src/core/core.js');
-const { shapeOf, load, all } = await import('../src/people/street.js');
+const { shapeOf, load, all, folk } = await import('../src/people/street.js');
 const { cabin, entrancePlane, footboard } = await import('../src/people/carriage-body.js');
-const { freightWheel, freightGeometry } = await import('../src/people/freight.js');
+const { freightDeck, freightWheel, freightGeometry } = await import('../src/people/freight.js');
+const { Mesh3 } = await import('../src/presentation/mesh.js');
+const { addRiceBale, riceBaleGeometry } = await import('../src/people/haul-shapes.js');
+const repeat = globalThis.setInterval;
+globalThis.setInterval = (...args) => repeat(...args).unref();
+const voices = await import('../src/story/voices.js').finally(() => { globalThis.setInterval = repeat; });
 const { haulFinish } = await import('../src/presentation/haul-finish.js');
 const clock = await import('../src/environment/clock.js');
 await clock.load();
@@ -322,4 +330,82 @@ test('肩を太くしても蹄の高さが揃い、青毛、栗毛、赤みの�
     return color.getX(aM.array.indexOf(85));
   });
   assert.ok(samples[0] < samples[1] && samples[1] < samples[2]);
+});
+
+test('牛車の表皮を側面・妻・屋根の向きに沿わせる', () => {
+  const close = (x,y) => Math.abs(x-y)<1e-5;
+  for(const [name,material] of [['網代車',97],['檳榔車',96]]) for(const lod of [0,1,2]) {
+    const { position, normal, uv, aM } = shapeOf(name,lod,true).attributes;
+    const counts = {side:0,end:0,roof:0};
+    for(let i=0;i<position.count;i++) {
+      if(aM.getX(i)!==material) continue;
+      const x=position.getX(i), y=position.getY(i), z=position.getZ(i);
+      if(y<cabin.beam-.08 && Math.abs(normal.getX(i))>.995) {
+        assert.ok(close(uv.getX(i),z) && close(uv.getY(i),y-(cabin.beam-.071)));
+        counts.side++;
+      } else if(close(Math.abs(z),entrancePlane) && Math.abs(normal.getZ(i))>.999) {
+        assert.ok(close(uv.getX(i),x));
+        counts.end++;
+      } else if(y>cabin.beam+.06 && Math.abs(x)<.58 && Math.abs(z)<.93) {
+        assert.ok(close(uv.getX(i),z) && close(uv.getY(i),x));
+        counts.roof++;
+      }
+    }
+    assert.ok(Object.values(counts).every(n=>n>0),name);
+  }
+});
+
+test('荷台の俵は人夫が担ぐ俵の寸法と揃え、見る距離が変わっても並ぶ数を保つ', () => {
+  const carried = riceBaleGeometry();
+  carried.computeBoundingBox();
+  const expected = carried.boundingBox.getSize(new THREE.Vector3());
+  const close = (a,b) => Math.abs(a-b)<.035;
+  for(const lod of [0,1,2]) {
+    const bunch=freightGeometry(null,lod).attributes.position.count;
+    for(const [kind,n,baleLod] of [
+      ['rice-light',6,Math.max(1,lod)], ['rice',12,Math.max(1,lod)],
+      ['rice-heavy',22,Math.max(1,lod)], ['mixed',4,lod],
+    ]) {
+      const single=new Mesh3();
+      addRiceBale(single,0,0,0,baleLod);
+      const size=single.m.length;
+      const { position } = freightGeometry(kind,lod).attributes;
+      if(kind!=='mixed') assert.equal(position.count,bunch+n*size);
+      const centers = new Set();
+      for(let j=0;j<n;j++) {
+        const box=new THREE.Box3();
+        for(let i=bunch+j*size;i<bunch+(j+1)*size;i++)
+          box.expandByPoint(new THREE.Vector3().fromBufferAttribute(position,i));
+        const span=box.getSize(new THREE.Vector3()), p=box.getCenter(new THREE.Vector3());
+        assert.ok(close(span.x,expected.x) && close(span.y,expected.y) && close(span.z,expected.z),
+          [kind,lod,...span,...expected].join(' '));
+        assert.ok(box.min.y>=freightDeck.top-.02);
+        centers.add([p.x,p.y,p.z].map(v=>v.toFixed(2)).join());
+      }
+      assert.equal(centers.size,n);
+    }
+  }
+});
+
+test('牛車の供は行列番号や街路名を呼ばず、名のある車だけ主人の呼び名を使う', () => {
+  voices.load({ say: [{ at:'any', who:'従者', if:'kugyo', t:'道をあけよ、{master}のお車である' }] },{}, {});
+  const groups=all().filter(t=>t.gyoretsu);
+  const state=groups.map(t=>[t.seen,t.d,t.form]);
+  try {
+    for(const t of groups) Object.assign(t,{ seen:true,d:0,form:'m' });
+    for(const p of folk(20).filter(p=>p.master && p.who==='従者')) {
+      p.tags=new Set(['any']);
+      if(p.body.troupe.gyoretsu.id) {
+        assert.equal(p.lord,p.body.troupe.gyoretsu.name);
+        assert.equal(voices.lineFor(p,10,'passingCart'),null);
+        assert.equal(voices.lineFor(p,10,'kugyo'),'道をあけよ、'+p.lord+'のお車である');
+      } else {
+        assert.equal(p.lord,undefined);
+        assert.equal(voices.lineFor(p,10,'kugyo'),null);
+        assert.equal(voices.lineFor(p,10,'passingCart'),'道を開けよ、お車のお通りだ');
+      }
+    }
+  } finally {
+    groups.forEach((t,i)=>[t.seen,t.d,t.form]=state[i]);
+  }
 });

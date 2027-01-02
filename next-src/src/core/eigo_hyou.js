@@ -1,6 +1,7 @@
 /* 英語の表。1行に「日本語⇥英語」。{} は入れかわる所（英語の側は順に入る。順が違う時は {2} のように書く）。引き方は core/eigo.js
    ここに書くのは、今の版の英訳（heian-lines-en.js と data/eigo.json）に無い言葉だけ。前半が画面の言葉、後半が町の人の台詞・名・礼の品 */
 export default String.raw`
+道を開けよ、お車のお通りだ	Make way! A carriage is passing!
 鞠の童の準備ができたら、もう一度押してください。	Try again when Balloon Girl is ready.
 河岸に着いた。近くの人に話しかけよう。	You reached the wharf. Talk to someone nearby.
 夜の都を歩いた	Walked the capital at night

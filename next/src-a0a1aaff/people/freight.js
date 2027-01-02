@@ -1,7 +1,7 @@
 import { THREE, PI } from '../core/core.js';
 import { Mesh3 } from '../presentation/mesh.js';
 import { haulFinish as tag, haulMaterial } from '../presentation/haul-finish.js';
-import { addPlainWheel, appendGeometry, packedBale, roadLoads } from './haul-shapes.js';
+import { addPlainWheel, addRiceBale, appendGeometry, riceBaleSize, roadLoads } from './haul-shapes.js';
 import { cartVertices } from './kuruma.js';
 
 const color = hex => new THREE.Color(hex);
@@ -60,22 +60,19 @@ function addCargo(mesh,kind,lod) {
     addVegetables(mesh,lod);
     return;
   }
-  if (kind === 'mixed' && lod===0) {
-    const packed=roadLoads();
+  if (kind === 'mixed') {
+    const packed=roadLoads(freightDeck.top,lod);
     for(const key of ['p','n','c','q','m']) for(const value of packed[key]) mesh[key].push(value);
     return;
   }
   if (kind !== 'charcoal') {
-    const n=kind==='rice-light'?2:kind==='rice-heavy'?5:3;
-    for(let i=0;i<n;i++){
-      const z=i<3 ? -2.60+i*1.28 : -1.98+(i-3)*1.33;
-      const y=freightDeck.top+.34+(i>=3?.57:0);
-      if(lod) {
-        const bale = new THREE.CylinderGeometry(.33,.34,1.61,8).rotateZ(PI/2).translate(0,y,z);
-        appendGeometry(mesh,bale,color(0xa9905e),tag.straw);
-        bale.dispose();
-      } else packedBale(mesh,i>=3?.07:0,y,z,1.61,.34);
-    }
+    const y=freightDeck.top+riceBaleSize.rest;
+    const rows=kind==='rice-light'?3:6, step=.52;
+    const first=freightDeck.z-(rows-1)*step*.5;
+    for(let i=0;i<rows;i++) for(const side of [-1,1])
+      addRiceBale(mesh,side*.43,y,first+i*step,Math.max(1,lod));
+    if(kind==='rice-heavy') for(let i=0;i<rows-1;i++) for(const side of [-1,1])
+      addRiceBale(mesh,side*.43,y+.37,first+(i+.5)*step,Math.max(1,lod));
     return;
   }
   for (let i=0;i<8;i++) {
