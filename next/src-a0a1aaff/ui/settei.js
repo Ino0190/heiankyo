@@ -36,15 +36,18 @@ document.head.insertAdjacentHTML(
 const btn = Object.assign(document.createElement('button'), { id: 'menuBtn', textContent: '☰', hidden: true }),
   box = Object.assign(document.createElement('section'), { id: 'menu', hidden: true });
 btn.setAttribute('aria-label', 'メニュー');
+btn.setAttribute('aria-controls', box.id);
+btn.setAttribute('aria-expanded', 'false');
 box.setAttribute('aria-label', 'メニュー');
 document.body.append(btn, box);
 const el = (t, x) => Object.assign(document.createElement(t), { textContent: x });
 function row(list) {
   const r = el('div', '');
   r.className = 'row';
-  for (const [t, on, f] of list) {
+  for (const [t, on, f, lang] of list) {
     const b = el('button', t);
     if (on != null) b.setAttribute('aria-pressed', !!on);
+    if (lang) b.lang = lang;
     b.onclick = f;
     r.append(b);
   }
@@ -54,7 +57,16 @@ function draw() {
   if (box.hidden) return;
   const G = gekiga.OPT,
     set = (o) => () => (gekiga.set(o), draw());
+  const language = en ? 'Language' : '表示言語';
+  const languages = row([
+    ['日本語', !en, () => en && choose('ja'), 'ja'],
+    ['English', en, () => !en && choose('en'), 'en'],
+  ]);
+  languages.setAttribute('role', 'group');
+  languages.setAttribute('aria-labelledby', 'menu-language');
   box.replaceChildren(
+    Object.assign(el('h3', language), { id: 'menu-language' }),
+    languages,
     ...(imported || canInherit() ? [
       el('h3', imported ? 'プレイ記録（旧版から引き継ぎ）' : 'プレイ記録'),
       ...(!imported && !hasSnapshot() ? [el('p', '初回に旧版の記録をコピーします。以後は別々に保存します。')] : []),
@@ -71,8 +83,6 @@ function draw() {
     row(Object.entries(talk.VOICES).map(([k, v]) => [v.ja, k === talk.voice().k, () => (talk.setVoice(k), draw())])),
     el('h3', '見回す向き'),
     row([['ふつう', !controls.LOOK.inv, () => (controls.setLook(false), draw())], ['逆', controls.LOOK.inv, () => (controls.setLook(true), draw())]]),
-    el('h3', '言葉'),
-    Object.assign(row([['日本語', !en, () => en && choose('ja')], ['English', en, () => en || choose('en')]]), { lang: 'ja' }),
     ...(rokuga.can() ? [el('h3', '動画'), row([rokuga.on() ? ['録画を止める', true, () => (rokuga.stop(), open(false))] : ['録画する', null, () => (rokuga.start(), open(false))]])] : []),
     el('h3', '案内'),
     row([['見どころめぐり', null, () => (open(false), meguri.start())], ['練習', null, () => (open(false), tehodoki.start())]]),
@@ -80,6 +90,7 @@ function draw() {
 }
 export function open(v = box.hidden) {
   box.hidden = !v;
+  btn.setAttribute('aria-expanded', String(v));
   draw();
 }
 btn.onclick = () => open();
